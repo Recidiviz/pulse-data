@@ -32,6 +32,11 @@ from recidiviz.sentence_calculator.models.rules import (
     ReductionTarget,
     TermMultiplierRule,
 )
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaOffenseCategory,
+    ArizonaOffenseGroup,
+    ArizonaSentence,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
@@ -85,9 +90,9 @@ def _sentence(
     """Returns a Nevada sentence with the given fields.
 
     SentenceGraph compares active sentences with NvSentenceWithSortableEndDate,
-    whose tie-breaks require a Nevada offense category and group. Most tests
-    don't care which ones, so they default to a mid-severity category and a
-    non-severe group.
+    whose tie-breaks read the sentence's severity_rank. Most tests don't care
+    which Nevada category and group that comes from, so they default to a
+    mid-severity category and a non-severe group.
     """
     # Pylint known false positive
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
@@ -184,6 +189,32 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph(
             [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100))]
         )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(result.path_sentence_ids, ["S1"])
+        self.assertEqual(result.total_days.value, 100)
+
+    def test_single_arizona_sentence_returns_its_own_term_length(self) -> None:
+        """The graph compares the controlling sentence to itself through its
+        severity_rank, so a sentence from any state must get through."""
+        sentence = ArizonaSentence(  # pylint: disable=abstract-class-instantiated
+            sentence_id="S1",
+            min_term=Term(days=100),
+            max_term=Term(days=100),
+            start_date=date(2024, 1, 1),
+            offense_category=ArizonaOffenseCategory.CLASS_4,
+            offense_group=ArizonaOffenseGroup.OTHER,
+            offense_date=date(2023, 6, 1),
+            date_sentenced=date(2024, 1, 1),
+            statute="13-1802",
+            subsection=None,
+            is_flat=False,
+            is_community_supervision_imposed=True,
+            is_prison_a_condition_of_probation=False,
+        )
+        graph = SentenceGraph([sentence])
 
         result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
 

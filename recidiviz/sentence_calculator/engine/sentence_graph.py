@@ -284,11 +284,9 @@ class SentenceGraph:
         # readable and the practical cost of all the sorting is very low: though
         # there may be many sentences in a graph, there are unlikely to be many
         # consecutive sentences running at once.
-        # TODO(NV-9): Right now this only works for Nevada sentences, because
-        # NvSentenceWithSortableEndDate's tie-break requires Nevada offense categories
-        # and groups, and the expiry check below always compares the controlling
-        # sentence to itself. This will resolve naturally when this implementation is
-        # made NV-specific, at which point this note can be removed.
+        # TODO(NV-9): The expiry check below always compares the controlling
+        # sentence to itself. This will resolve naturally when this implementation
+        # is made NV-specific, at which point this note can be removed.
         active_sentences: list[NvSentenceWithSortableEndDate] = []
         # TODO(NV-9): This is slightly cleaner as not a tuple, but just sort by end
         # date in the lambda

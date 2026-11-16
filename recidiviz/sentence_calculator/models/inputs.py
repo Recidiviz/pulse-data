@@ -153,6 +153,13 @@ class Sentence(abc.ABC):
     def offense_group(self) -> OffenseGroup:
         """Offense type grouping (e.g. violence, sex) for this sentence."""
 
+    @abc.abstractmethod
+    def severity_rank(self) -> tuple[int, ...]:
+        """Returns a sort key for the sentence's severity, where a lower key is
+        more severe. The sentence graph breaks a tie between sentences that end
+        on the same date in favor of the more severe one, and only the state's
+        subclass knows how its categories and groups rank."""
+
 
 @attr.define(frozen=True, kw_only=True)
 class SentenceCalculationInput:

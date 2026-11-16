@@ -105,3 +105,10 @@ class ArizonaSentence(Sentence):
     """Whether the prison term was imposed as a condition of probation (ARS
     13-901). The regime files compute these sentences differently from a prison
     sentence."""
+
+    def severity_rank(self) -> tuple[int, ...]:
+        """Returns the same rank for every Arizona sentence. Arizona's time
+        computation rules pick the ruling sentence by its release date and have
+        no severity order, so the sentence graph has nothing to break a tie on.
+        The macro's tie-break order is not confirmed; OBT-56089 tracks it."""
+        return (0,)

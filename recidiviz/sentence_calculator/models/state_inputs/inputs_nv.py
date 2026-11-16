@@ -119,15 +119,21 @@ class NevadaSentence(Sentence):
         default=False, validator=attr_validators.is_bool
     )
 
+    def severity_rank(self) -> tuple[int, ...]:
+        """Returns the offense group rank, then the category rank, each with
+        lower meaning more severe."""
+        return (
+            nevada_group_severity_rank(self.offense_group),
+            nevada_category_severity_rank(self.offense_category),
+        )
+
 
 @total_ordering
 @attr.define(frozen=True, kw_only=True)
 class NvSentenceWithSortableEndDate:
     """A Sentence paired with its computed end date, sortable by end date with
-    Nevada severity as a tie-breaker.
+    the sentence's own severity_rank as a tie-breaker.
 
-    This class would be generalizable to other states, were those states to
-    implement sorted offense categories and groups.
     This is a wrapper rather than a subclass so that sentence fields don't need to be
     copied individually and kept in sync should the fields on Sentence change.
     """
@@ -150,19 +156,14 @@ class NvSentenceWithSortableEndDate:
         """Returns True if this sentence is more severe than the other sentence.
 
         Severity is determined by the following criteria:
-        1. Higher offense group
-        2. If offense groups are equally severe, higher offense category
-        3. If offense categories are equally severe, lower sentence ID (to ensure
-           deterministic ordering)
+        1. The sentence's severity_rank, which the state's Sentence subclass
+           defines (for Nevada, offense group then offense category)
+        2. If the ranks tie, lower sentence ID (to ensure deterministic ordering)
         """
-        self_group_rank = nevada_group_severity_rank(self.sentence.offense_group)
-        other_group_rank = nevada_group_severity_rank(other.sentence.offense_group)
-        if self_group_rank != other_group_rank:
-            return self_group_rank < other_group_rank
-        if self.sentence.offense_category != other.sentence.offense_category:
-            return nevada_category_severity_rank(
-                self.sentence.offense_category
-            ) < nevada_category_severity_rank(other.sentence.offense_category)
+        self_rank = self.sentence.severity_rank()
+        other_rank = other.sentence.severity_rank()
+        if self_rank != other_rank:
+            return self_rank < other_rank
         return self.sentence.sentence_id < other.sentence.sentence_id
 
     def __lt__(self, other: "NvSentenceWithSortableEndDate") -> bool:
