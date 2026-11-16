@@ -60,6 +60,7 @@ US_TX_NEEDS_EDGE_CASE_HOME_CONTACT_CRITERIA_GROUP = StateSpecificTaskCriteriaGro
         "last_contact_date",
         "causal_date",
         "criteria_name",
+        "scheduled_contact_dates",
     ],
     reasons_aggregate_function_override={
         "contact_cadence": "STRING_AGG",
@@ -67,9 +68,12 @@ US_TX_NEEDS_EDGE_CASE_HOME_CONTACT_CRITERIA_GROUP = StateSpecificTaskCriteriaGro
     reasons_aggregate_function_use_ordering_clause={
         "contact_cadence",
     },
-    # Surface the single criteria_name tied to the latest causal_date, so the
-    # exported task names the most recent trigger (matching the MAX causal_date).
-    reasons_aggregate_pick_latest_by={"criteria_name": "causal_date"},
+    # A client can have several triggers open at once; take these fields from the
+    # trigger with the latest causal_date, which is the one the task displays.
+    reasons_aggregate_pick_latest_by={
+        "criteria_name": "causal_date",
+        "scheduled_contact_dates": "causal_date",
+    },
 )
 
 VIEW_BUILDER = ComplianceTaskEligibilitySpansBigQueryViewBuilder(
