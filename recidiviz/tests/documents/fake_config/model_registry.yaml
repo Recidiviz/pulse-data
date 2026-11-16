@@ -1,9 +1,10 @@
 # A fake model registry used in unit tests, exercising valid edge cases:
 # multiple families, a family shared by two base models, multiple pinned
-# versions, a base model with no parameters, integer bounds on a FLOAT
-# parameter, values at exact range boundaries, an int value for a FLOAT
-# parameter, an omitted optional parameter, a config with no parameters, and a
-# STRING_ENUM parameter with MINIMAL and non-MINIMAL thinking level values.
+# versions, a base model with no parameters, a base model with a location
+# override, integer bounds on a FLOAT parameter, values at exact range
+# boundaries, an int value for a FLOAT parameter, an omitted optional
+# parameter, a config with no parameters, and a STRING_ENUM parameter
+# with MINIMAL and non-MINIMAL thinking level values.
 
 model_families:
   acme:
@@ -35,6 +36,7 @@ base_models:
 
   acme-large:
     family: acme
+    location: us-east5
     is_thinking_model: true
     input_token_limit: 200000
     supports_structured_output: true

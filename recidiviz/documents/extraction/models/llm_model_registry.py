@@ -37,6 +37,9 @@ from recidiviz.utils.yaml_dict import YAMLDict
 
 MODEL_REGISTRY_FILENAME = "model_registry.yaml"
 
+# Vertex AI region requests are routed to.
+DEFAULT_VERTEX_AI_LOCATION = "us"
+
 THINKING_BUDGET_TOKENS_PARAMETER_NAME = "thinking_budget_tokens"
 """Name of the tunable parameter that caps a thinking model's internal
 reasoning tokens. A value of 0 disables thinking; omitting it uses
@@ -387,6 +390,16 @@ class BaseLLMModel:
     )
     """The model family this model belongs to."""
 
+    location: str = attr.ib(
+        default=DEFAULT_VERTEX_AI_LOCATION,
+        validator=attr_validators.is_non_empty_str,
+    )
+    """Vertex AI location that requests to this model go to (e.g. us-central1). Defaults
+    to DEFAULT_VERTEX_AI_LOCATION. Set this if the model is not available in
+    the default location according to
+    https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/locations#google-models.
+    """
+
     is_thinking_model: bool = attr.ib(validator=attr_validators.is_bool)
     """Whether this model generates thinking tokens by default."""
 
@@ -491,6 +504,8 @@ class BaseLLMModel:
         base_model = cls(
             name=name,
             family=model_families_by_name[family_name],
+            location=yaml_dict.pop_optional("location", str)
+            or DEFAULT_VERTEX_AI_LOCATION,
             is_thinking_model=yaml_dict.pop("is_thinking_model", bool),
             input_token_limit=yaml_dict.pop("input_token_limit", int),
             supports_structured_output=yaml_dict.pop(
@@ -644,6 +659,10 @@ class LLMModelConfig:
                 != THINKING_LEVEL_MINIMAL
             )
         return True
+
+    @property
+    def location(self) -> str:
+        return self.base_model.location
 
     @property
     def input_token_limit(self) -> int:

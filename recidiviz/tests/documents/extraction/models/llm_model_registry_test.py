@@ -108,6 +108,7 @@ _ACME_SMALL = BaseLLMModel(
 _ACME_LARGE = BaseLLMModel(
     name="acme-large",
     family=_ACME_FAMILY,
+    location="us-east5",
     is_thinking_model=True,
     input_token_limit=200000,
     supports_structured_output=True,
@@ -386,6 +387,7 @@ class LLMModelConfigTest(TestCase):
         self.assertEqual(200000, config.input_token_limit)
         self.assertTrue(config.supports_structured_output)
         self.assertTrue(config.supports_implicit_caching_in_batch)
+        self.assertEqual("us-east5", config.location)
 
     def test_model_not_in_known_pinned_versions_raises(self) -> None:
         with self.assertRaisesRegex(

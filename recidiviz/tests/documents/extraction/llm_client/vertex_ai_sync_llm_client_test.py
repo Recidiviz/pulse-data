@@ -152,6 +152,15 @@ class VertexAISyncLLMClientTest(TestCase):
     def _last_generate_config(self) -> types.GenerateContentConfig:
         return self.mock_generate_content.call_args.kwargs["config"]
 
+    def test_client_uses_model_config_location(self) -> None:
+        VertexAISyncLLMClient(
+            model_config=load_llm_model_registry().get_model_config(
+                "GEMINI_3_5_FLASH_MINIMAL_THINKING"
+            )
+        )
+
+        self.assertEqual("us", self.mock_genai_client_cls.call_args.kwargs["location"])
+
     def test_success_maps_content_and_tokens(self) -> None:
         self.mock_generate_content.return_value = _response()
 

@@ -50,9 +50,6 @@ from recidiviz.documents.extraction.models.llm_model_registry import (
 )
 from recidiviz.utils import metadata
 
-# Vertex AI region requests are routed to.
-DEFAULT_VERTEX_AI_LOCATION = "us-central1"
-
 # JSON mime type for schema-constrained structured output.
 JSON_RESPONSE_MIME_TYPE = "application/json"
 
@@ -145,7 +142,6 @@ class VertexAISyncLLMClient(SyncLLMClient):
         self,
         *,
         model_config: LLMModelConfig,
-        location: str = DEFAULT_VERTEX_AI_LOCATION,
     ) -> None:
         if model_config.api_provider is not LLMAPIProvider.VERTEX_AI:
             raise ValueError(
@@ -158,7 +154,7 @@ class VertexAISyncLLMClient(SyncLLMClient):
         self._client = genai.Client(
             vertexai=True,
             project=metadata.project_id(),
-            location=location,
+            location=model_config.location,
         )
         self._cache = VertexContextCacheManager(
             client=self._client,
