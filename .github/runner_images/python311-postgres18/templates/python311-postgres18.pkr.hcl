@@ -87,6 +87,12 @@ source "amazon-ebs" "build-x64" {
   source_ami     = "${data.amazon-ami.runs-on-ami-x64.id}"
   ssh_username   = "ubuntu"
   subnet_id      = "${var.subnet_id}"
+  # The RunsOn VPC subnets do not auto-assign public IPs, and Packer connects
+  # over SSH from outside the VPC.
+  associate_public_ip_address = true
+  # Restricts the temporary security group's SSH rule to the public IP of the
+  # machine running Packer; the default is 0.0.0.0/0.
+  temporary_security_group_source_public_ip = true
   user_data_file = "${path.root}/../scripts/build/user_data.sh"
 }
 
@@ -100,6 +106,12 @@ source "amazon-ebs" "build-arm64" {
   source_ami     = "${data.amazon-ami.runs-on-ami-arm64.id}"
   ssh_username   = "ubuntu"
   subnet_id      = "${var.subnet_id}"
+  # The RunsOn VPC subnets do not auto-assign public IPs, and Packer connects
+  # over SSH from outside the VPC.
+  associate_public_ip_address = true
+  # Restricts the temporary security group's SSH rule to the public IP of the
+  # machine running Packer; the default is 0.0.0.0/0.
+  temporary_security_group_source_public_ip = true
   user_data_file = "${path.root}/../scripts/build/user_data.sh"
 }
 
