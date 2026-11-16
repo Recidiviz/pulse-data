@@ -17,6 +17,7 @@
 """Defines a BigQueryViewBuilder that can be used to define task completion events of a
 given type. These views are used as inputs to a task eligibility spans view.
 """
+
 from enum import Enum
 from typing import List, Optional, Sequence, Union
 
@@ -175,6 +176,7 @@ class TaskCompletionEventType(Enum):
         "CASE_TYPE_DOWNGRADE_FROM_ELECTRONIC_MONITORING"
     )
     TRANSFER_PRISON_FACILITY = "TRANSFER_PRISON_FACILITY"
+    COMPLETE_THINKING_FOR_A_CHANGE = "COMPLETE_THINKING_FOR_A_CHANGE"
 
     @property
     def system_type(self) -> WorkflowsSystemType:
@@ -199,6 +201,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.INCARCERATION_ASSESSMENT_2026_POLICY_COMPLETED,
             TaskCompletionEventType.GOOD_TIME_REINSTATED,
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
+            TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_LIMITED_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_PAROLE,
@@ -276,6 +279,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.CUSTODY_LEVEL_UPGRADE_2026_POLICY,
             TaskCompletionEventType.FACE_TO_FACE_CONTACT,
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
+            TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
         ]:
             return DecarceralImpactType.NO_DECARCERAL_IMPACT
         if self in [
@@ -410,6 +414,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.FACE_TO_FACE_CONTACT,
             TaskCompletionEventType.CUSTODY_LEVEL_UPGRADE_2026_POLICY,
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
+            TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
         ]:
             return False
         raise ValueError(
@@ -455,6 +460,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.GRANTED_WORK_RELEASE,
             TaskCompletionEventType.KUDOS_SMS_SENT,
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
+            TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.OVERRIDE_TO_CONDITIONAL_LOW_RISK_SUPERVISION,
             TaskCompletionEventType.OVERRIDE_TO_LOW_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,

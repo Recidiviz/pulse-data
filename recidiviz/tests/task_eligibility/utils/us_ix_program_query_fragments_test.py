@@ -1,0 +1,874 @@
+# Recidiviz - a data platform for criminal justice reform
+# Copyright (C) 2026 Recidiviz, Inc.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# =============================================================================
+"""Tests for the helpers in us_ix_program_query_fragments.py."""
+
+import unittest
+from datetime import date
+
+from google.cloud import bigquery
+
+from recidiviz.big_query.big_query_address import BigQueryAddress
+from recidiviz.calculator.query.state.views.reference.us_ix_core_program import (
+    UsIxCoreProgram,
+)
+from recidiviz.calculator.query.state.views.sessions.assessment_score_sessions import (
+    ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER,
+)
+from recidiviz.calculator.query.state.views.sessions.compartment_level_1_super_sessions import (
+    COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER,
+)
+from recidiviz.task_eligibility.task_completion_event_big_query_view_builder import (
+    TaskCompletionEventType,
+)
+from recidiviz.task_eligibility.utils.us_ix_program_query_fragments import (
+    us_ix_completed_program_completion_event_view_builder,
+    us_ix_completion_event_type_for_program,
+    us_ix_intake_lsir_score_at_least_criteria_view_builder,
+    us_ix_not_completed_program_criteria_view_builder,
+)
+from recidiviz.tests.big_query.big_query_emulator_test_case import (
+    BigQueryEmulatorTestCase,
+)
+from recidiviz.tests.task_eligibility.task_eligibility_big_query_emulator_utils import (
+    load_data_for_task_completion_event_view,
+)
+
+_INTAKE_LSIR_SCORE_AT_LEAST_10_VIEW_BUILDER = (
+    us_ix_intake_lsir_score_at_least_criteria_view_builder(
+        criteria_name="US_IX_INTAKE_LSIR_SCORE_AT_LEAST_10",
+        description="Intake LSI-R score of at least 10 test description",
+        min_lsir_score_inclusive=10,
+    )
+)
+
+_STATE_PROGRAM_ASSIGNMENT_ADDRESS = BigQueryAddress(
+    dataset_id="normalized_state", table_id="state_program_assignment"
+)
+_STATE_PROGRAM_ASSIGNMENT_SCHEMA = [
+    bigquery.SchemaField("state_code", "STRING"),
+    bigquery.SchemaField("person_id", "INTEGER"),
+    bigquery.SchemaField("program_id", "STRING"),
+    bigquery.SchemaField("participation_status", "STRING"),
+    bigquery.SchemaField("discharge_date", "DATE"),
+]
+
+
+class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
+    """Tests for us_ix_completion_event_type_for_program"""
+
+    def test_tfac(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.TFAC),
+        )
+
+    def test_program_without_a_completion_event_type_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^No completion event type for program \[ART\]. Add a "
+            r"TaskCompletionEventType member for it and return it here.$",
+        ):
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.ART)
+
+
+class UsIxIntakeLsirScoreAtLeastCriteriaTest(BigQueryEmulatorTestCase):
+    """Tests for us_ix_intake_lsir_score_at_least_criteria_view_builder"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertSetEqual(
+            {
+                COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+                ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            },
+            _INTAKE_LSIR_SCORE_AT_LEAST_10_VIEW_BUILDER.build().parent_tables,
+        )
+        self.create_mock_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                bigquery.SchemaField("state_code", "STRING"),
+                bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("start_date", "DATE"),
+                bigquery.SchemaField("end_date_exclusive", "DATE"),
+                bigquery.SchemaField("compartment_level_1", "STRING"),
+            ],
+        )
+        self.create_mock_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                bigquery.SchemaField("state_code", "STRING"),
+                bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("assessment_date", "DATE"),
+                bigquery.SchemaField("score_end_date_exclusive", "DATE"),
+                bigquery.SchemaField("assessment_type", "STRING"),
+                bigquery.SchemaField("assessment_class", "STRING"),
+                bigquery.SchemaField("assessment_score", "INTEGER"),
+            ],
+        )
+
+    def _run_criterion_query_test(self, expected_result: list[dict]) -> None:
+        self.run_query_test(
+            f"""
+            SELECT * EXCEPT (reason), TO_JSON_STRING(reason) AS reason
+            FROM ({_INTAKE_LSIR_SCORE_AT_LEAST_10_VIEW_BUILDER.build().view_query})
+            ORDER BY person_id, start_date
+            """,
+            expected_result=expected_result,
+        )
+
+    def test_intake_score_at_threshold_meets_criterion_and_one_below_does_not(
+        self,
+    ) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 10,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 9,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": True,
+                    "reason": '{"lsir_score":10,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 10,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":9,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 9,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+            ]
+        )
+
+    def test_lsir_after_intake_does_not_change_criterion(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": date(2025, 8, 1),
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 14,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2025, 8, 1),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 7,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": True,
+                    "reason": '{"lsir_score":14,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 14,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+            ]
+        )
+
+    def test_lsir_within_90_days_of_admission_is_the_intake_lsir(self) -> None:
+        """The 90th day after a 2025-01-10 admission is 2025-04-10."""
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": date(2025, 4, 9),
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 7,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2025, 4, 9),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 14,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": True,
+                    "reason": '{"lsir_score":14,"lsir_assessment_date":"2025-04-09"}',
+                    "reason_v2": {
+                        "lsir_score": 14,
+                        "lsir_assessment_date": "2025-04-09",
+                    },
+                },
+            ]
+        )
+
+    def test_lsir_more_than_90_days_after_admission_is_not_the_intake_lsir(
+        self,
+    ) -> None:
+        """The 90th day after a 2025-01-10 admission is 2025-04-10."""
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": date(2025, 4, 11),
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 7,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2025, 4, 11),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 14,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":7,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 7,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+            ]
+        )
+
+    def test_incarceration_shorter_than_90_days_ignores_lsir_after_release(
+        self,
+    ) -> None:
+        """They're released on 2025-02-20, before their 90th day, so the LSI-R from
+        2025-03-15, after release, isn't their intake LSI-R."""
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": date(2025, 2, 20),
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": date(2025, 3, 15),
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 14,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2025, 3, 15),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 7,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": date(2025, 2, 20),
+                    "meets_criteria": True,
+                    "reason": '{"lsir_score":14,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 14,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+            ]
+        )
+
+    def test_each_incarceration_has_its_own_intake_lsir(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2021, 3, 1),
+                    "end_date_exclusive": date(2022, 3, 1),
+                    "compartment_level_1": "INCARCERATION",
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2021, 2, 1),
+                    "score_end_date_exclusive": date(2024, 11, 2),
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 14,
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 7,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2021, 3, 1),
+                    "end_date": date(2022, 3, 1),
+                    "meets_criteria": True,
+                    "reason": '{"lsir_score":14,"lsir_assessment_date":"2021-02-01"}',
+                    "reason_v2": {
+                        "lsir_score": 14,
+                        "lsir_assessment_date": "2021-02-01",
+                    },
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":7,"lsir_assessment_date":"2024-11-02"}',
+                    "reason_v2": {
+                        "lsir_score": 7,
+                        "lsir_assessment_date": "2024-11-02",
+                    },
+                },
+            ]
+        )
+
+    def test_no_lsir_does_not_meet_criterion(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":null,"lsir_assessment_date":null}',
+                    "reason_v2": {
+                        "lsir_score": None,
+                        "lsir_assessment_date": None,
+                    },
+                },
+            ]
+        )
+
+    def test_other_assessment_types_are_ignored(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "STATIC_99",
+                    "assessment_class": "RISK",
+                    "assessment_score": 30,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":null,"lsir_assessment_date":null}',
+                    "reason_v2": {
+                        "lsir_score": None,
+                        "lsir_assessment_date": None,
+                    },
+                },
+            ]
+        )
+
+    def test_other_assessment_classes_are_ignored(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "SOCIAL",
+                    "assessment_score": 30,
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"lsir_score":null,"lsir_assessment_date":null}',
+                    "reason_v2": {
+                        "lsir_score": None,
+                        "lsir_assessment_date": None,
+                    },
+                },
+            ]
+        )
+
+    def test_supervision_is_ignored(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "SUPERVISION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 30,
+                },
+            ],
+        )
+        self._run_criterion_query_test(expected_result=[])
+
+    def test_other_states_are_ignored(self) -> None:
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_XX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_XX",
+                    "person_id": 1,
+                    "assessment_date": date(2024, 11, 2),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 30,
+                },
+            ],
+        )
+        self._run_criterion_query_test(expected_result=[])
+
+
+class UsIxCompletedProgramCompletionEventTest(BigQueryEmulatorTestCase):
+    """Tests for us_ix_completed_program_completion_event_view_builder"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.view_builder = us_ix_completed_program_completion_event_view_builder(
+            UsIxCoreProgram.TFAC
+        )
+        self.assertSetEqual(
+            {_STATE_PROGRAM_ASSIGNMENT_ADDRESS},
+            self.view_builder.build().parent_tables,
+        )
+        self.create_mock_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS, _STATE_PROGRAM_ASSIGNMENT_SCHEMA
+        )
+
+    def _run_completion_event_query_test(self, expected_result: list[dict]) -> None:
+        self.run_query_test(
+            f"""
+            SELECT *
+            FROM ({self.view_builder.build().view_query})
+            ORDER BY person_id, completion_event_date
+            """,
+            expected_result=expected_result,
+        )
+
+    def test_only_successful_discharges_count(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_UNSUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+            ],
+        )
+        self._run_completion_event_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": date(2026, 4, 2),
+                },
+            ],
+        )
+
+    def test_successful_discharge_without_a_date_does_not_count(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": None,
+                },
+            ],
+        )
+        self._run_completion_event_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": date(2026, 4, 2),
+                },
+            ],
+        )
+
+    def test_other_program_completions_do_not_count(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: ART",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+            ],
+        )
+        self._run_completion_event_query_test(expected_result=[])
+
+    def test_same_day_completions_produce_one_event(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "JPA-T4C",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+            ],
+        )
+        self._run_completion_event_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": date(2026, 4, 2),
+                },
+            ],
+        )
+
+    def test_other_states_are_ignored(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_XX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2026, 4, 2),
+                },
+            ],
+        )
+        self._run_completion_event_query_test(expected_result=[])
+
+
+class UsIxNotCompletedProgramCriteriaTest(BigQueryEmulatorTestCase):
+    """Tests for us_ix_not_completed_program_criteria_view_builder"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.view_builder = us_ix_not_completed_program_criteria_view_builder(
+            UsIxCoreProgram.TFAC
+        )
+
+    def test_completion_span_starts_at_first_completion_and_stays_open(self) -> None:
+        load_data_for_task_completion_event_view(
+            emulator=self,
+            completion_event_view_builder=(
+                us_ix_completed_program_completion_event_view_builder(
+                    UsIxCoreProgram.TFAC
+                )
+            ),
+            task_completion_data=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": date(2024, 3, 1),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": date(2025, 6, 1),
+                },
+            ],
+        )
+        self.run_query_test(
+            f"""
+            SELECT * EXCEPT (reason), TO_JSON_STRING(reason) AS reason
+            FROM ({self.view_builder.build().view_query})
+            """,
+            expected_result=[
+                # The second completion doesn't start a new span.
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2024, 3, 1),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2024-03-01"}',
+                    "reason_v2": {"program_completion_date": "2024-03-01"},
+                },
+            ],
+        )

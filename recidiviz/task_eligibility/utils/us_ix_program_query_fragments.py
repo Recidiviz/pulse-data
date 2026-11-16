@@ -1,0 +1,304 @@
+# Recidiviz - a data platform for criminal justice reform
+# Copyright (C) 2026 Recidiviz, Inc.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# =============================================================================
+"""Helpers that build the criteria, completion events, and NEEDS_<program>
+eligibility spans for IDOC's program assignment rules. Each program's rule
+lives in its own eligibility spans file, such as needs_tfac.py.
+"""
+
+import attr
+from google.cloud import bigquery
+
+from recidiviz.calculator.query.bq_utils import list_to_query_string
+from recidiviz.calculator.query.state.views.reference.us_ix_core_program import (
+    UsIxCoreProgram,
+)
+from recidiviz.calculator.query.state.views.sessions.assessment_score_sessions import (
+    ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER,
+)
+from recidiviz.calculator.query.state.views.sessions.compartment_level_1_super_sessions import (
+    COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER,
+)
+from recidiviz.common import attr_validators
+from recidiviz.common.constants.states import StateCode
+from recidiviz.ingest.views.dataset_config import NORMALIZED_STATE_DATASET
+from recidiviz.task_eligibility.candidate_populations.general import (
+    incarceration_population,
+)
+from recidiviz.task_eligibility.reasons_field import ReasonsField
+from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
+    SingleTaskEligibilitySpansBigQueryViewBuilder,
+)
+from recidiviz.task_eligibility.task_completion_event_big_query_view_builder import (
+    StateSpecificTaskCompletionEventBigQueryViewBuilder,
+    TaskCompletionEventType,
+)
+from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
+    StateAgnosticTaskCriteriaBigQueryViewBuilder,
+    StateSpecificTaskCriteriaBigQueryViewBuilder,
+    TaskCriteriaBigQueryViewBuilder,
+)
+
+LSIR_SCORE_REASON_FIELD_NAME = "lsir_score"
+LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME = "lsir_assessment_date"
+PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME = "program_completion_date"
+
+# The intake LSI-R is the one in effect this many days after admission, which leaves
+# time for an LSI-R given at RDU.
+INTAKE_LSIR_DAYS_AFTER_ADMISSION = 90
+
+
+def us_ix_intake_lsir_score_at_least_criteria_view_builder(
+    *,
+    criteria_name: str,
+    description: str,
+    min_lsir_score_inclusive: int,
+) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+    """Returns a criteria builder that is met for a whole incarceration when the
+    person's intake LSI-R total score is at least min_lsir_score_inclusive. The
+    intake LSI-R is the one in effect INTAKE_LSIR_DAYS_AFTER_ADMISSION days after the
+    incarceration starts, or on its last day if it's shorter. Later LSI-Rs during
+    the same incarceration don't change it.
+
+    For example, with min_lsir_score_inclusive of 25, someone admitted on 2025-01-10
+    with an LSI-R of 27 from 2024-11-02 and a new LSI-R of 19 on 2025-08-01 meets the
+    criterion for the whole incarceration:
+
+        start_date,end_date,meets_criteria,lsir_score,lsir_assessment_date
+        2025-01-10,,True,27,2024-11-02
+
+    Someone with no LSI-R by then doesn't meet it, and the reasons show a NULL score.
+    """
+    super_sessions = (
+        COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    assessment_score_sessions = (
+        ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    query_template = f"""
+WITH incarcerations AS (
+    SELECT
+        state_code,
+        person_id,
+        start_date,
+        end_date_exclusive,
+        LEAST(
+            DATE_ADD(start_date, INTERVAL {INTAKE_LSIR_DAYS_AFTER_ADMISSION} DAY),
+            DATE_SUB(IFNULL(end_date_exclusive, "9999-12-31"), INTERVAL 1 DAY)
+        ) AS intake_lsir_date,
+    FROM `{super_sessions}`
+    WHERE state_code = 'US_IX'
+        AND compartment_level_1 = 'INCARCERATION'
+),
+intake_lsirs AS (
+    SELECT
+        incarcerations.state_code,
+        incarcerations.person_id,
+        incarcerations.start_date,
+        lsir.assessment_score,
+        lsir.assessment_date,
+    FROM incarcerations
+    JOIN `{assessment_score_sessions}` lsir
+        ON lsir.state_code = incarcerations.state_code
+        AND lsir.person_id = incarcerations.person_id
+        AND lsir.assessment_type = 'LSIR'
+        AND lsir.assessment_class = 'RISK'
+        AND incarcerations.intake_lsir_date >= lsir.assessment_date
+        AND incarcerations.intake_lsir_date < IFNULL(lsir.score_end_date_exclusive, "9999-12-31")
+)
+SELECT
+    incarcerations.state_code,
+    incarcerations.person_id,
+    incarcerations.start_date,
+    incarcerations.end_date_exclusive AS end_date,
+    IFNULL(intake_lsirs.assessment_score >= {min_lsir_score_inclusive}, FALSE) AS meets_criteria,
+    TO_JSON(STRUCT(
+        intake_lsirs.assessment_score AS {LSIR_SCORE_REASON_FIELD_NAME},
+        intake_lsirs.assessment_date AS {LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME}
+    )) AS reason,
+    intake_lsirs.assessment_score AS {LSIR_SCORE_REASON_FIELD_NAME},
+    intake_lsirs.assessment_date AS {LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME},
+FROM incarcerations
+LEFT JOIN intake_lsirs
+    USING (state_code, person_id, start_date)
+"""
+    return StateSpecificTaskCriteriaBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        criteria_name=criteria_name,
+        criteria_spans_query_template=query_template,
+        description=description,
+        meets_criteria_default=False,
+        reasons_fields=[
+            ReasonsField(
+                name=LSIR_SCORE_REASON_FIELD_NAME,
+                type=bigquery.enums.StandardSqlTypeNames.INT64,
+                description="Total score on the person's intake LSI-R",
+            ),
+            ReasonsField(
+                name=LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME,
+                type=bigquery.enums.StandardSqlTypeNames.DATE,
+                description="Date of the person's intake LSI-R",
+            ),
+        ],
+    )
+
+
+def us_ix_completion_event_type_for_program(
+    program: UsIxCoreProgram,
+) -> TaskCompletionEventType:
+    """Returns the completion event type for successfully completing program."""
+    if program is UsIxCoreProgram.TFAC:
+        return TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE
+    raise ValueError(
+        f"No completion event type for program [{program.value}]. Add a "
+        f"TaskCompletionEventType member for it and return it here."
+    )
+
+
+def us_ix_completed_program_completion_event_view_builder(
+    program: UsIxCoreProgram,
+) -> StateSpecificTaskCompletionEventBigQueryViewBuilder:
+    """Returns a completion event builder for the dates someone successfully
+    completes program under any of its Atlas course names.
+    """
+    query_template = f"""
+SELECT DISTINCT
+    state_code,
+    person_id,
+    discharge_date AS completion_event_date,
+FROM `{{project_id}}.{NORMALIZED_STATE_DATASET}.state_program_assignment`
+WHERE state_code = 'US_IX'
+    AND participation_status = 'DISCHARGED_SUCCESSFUL'
+    AND program_id IN ({list_to_query_string(program.course_names, quoted=True)})
+    AND discharge_date IS NOT NULL
+"""
+    return StateSpecificTaskCompletionEventBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        completion_event_type=us_ix_completion_event_type_for_program(program),
+        completion_event_query_template=query_template,
+        description=(
+            f"Shows the dates someone in Idaho successfully completes {program.value}, "
+            f"one row per person per completion date."
+        ),
+    )
+
+
+def us_ix_not_completed_program_criteria_view_builder(
+    program: UsIxCoreProgram,
+) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+    """Returns a criteria builder, named US_IX_NOT_COMPLETED_<program>, that is met
+    until someone first completes program. Eligibility spans only use a completion
+    event to label why a span ended, so a NEEDS_<program> span ends at completion
+    only because of this criterion.
+    """
+    completion_events = us_ix_completed_program_completion_event_view_builder(
+        program
+    ).table_for_query.format_address_for_query_template()
+    query_template = f"""
+SELECT
+    state_code,
+    person_id,
+    MIN(completion_event_date) AS start_date,
+    CAST(NULL AS DATE) AS end_date,
+    FALSE AS meets_criteria,
+    TO_JSON(STRUCT(
+        MIN(completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
+    )) AS reason,
+    MIN(completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
+FROM `{completion_events}`
+GROUP BY state_code, person_id
+"""
+    return StateSpecificTaskCriteriaBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        criteria_name=f"US_IX_NOT_COMPLETED_{program.value}",
+        criteria_spans_query_template=query_template,
+        description=(
+            f"Shows the spans of time when someone in Idaho has not yet completed "
+            f"{program.value}. The span that doesn't meet the criterion starts on "
+            f"their first completion and never ends."
+        ),
+        meets_criteria_default=True,
+        reasons_fields=[
+            ReasonsField(
+                name=PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME,
+                type=bigquery.enums.StandardSqlTypeNames.DATE,
+                description="Date the person first completed the program",
+            ),
+        ],
+    )
+
+
+@attr.define(frozen=True, kw_only=True)
+class UsIxProgramAssignmentRule:
+    """The criteria under which IDOC assigns someone a core program. Builds that
+    program's NEEDS_<program> eligibility spans, which end when the person
+    completes the program.
+    """
+
+    program: UsIxCoreProgram = attr.ib(validator=attr.validators.in_(UsIxCoreProgram))
+    """The program this rule assigns."""
+
+    criteria_view_builders: list[TaskCriteriaBigQueryViewBuilder] = attr.ib(
+        validator=[
+            attr_validators.is_non_empty_list,
+            attr.validators.deep_iterable(
+                member_validator=attr.validators.instance_of(
+                    (
+                        StateSpecificTaskCriteriaBigQueryViewBuilder,
+                        StateAgnosticTaskCriteriaBigQueryViewBuilder,
+                    )
+                )
+            ),
+        ]
+    )
+    """Criteria someone must meet to need the program, such as an intake LSI-R
+    score of at least 25 for TFAC."""
+
+    @property
+    def task_name(self) -> str:
+        return f"NEEDS_{self.program.value}"
+
+    @property
+    def completion_event_view_builder(
+        self,
+    ) -> StateSpecificTaskCompletionEventBigQueryViewBuilder:
+        """Returns the program's completion event, which labels the end of a
+        NEEDS_<program> span."""
+        return us_ix_completed_program_completion_event_view_builder(self.program)
+
+    @property
+    def not_completed_criteria_view_builder(
+        self,
+    ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+        """Returns the program's US_IX_NOT_COMPLETED_<program> criterion, which ends
+        a NEEDS_<program> span when the person completes the program."""
+        return us_ix_not_completed_program_criteria_view_builder(self.program)
+
+    def eligibility_spans_view_builder(
+        self, *, description: str
+    ) -> SingleTaskEligibilitySpansBigQueryViewBuilder:
+        """Returns the NEEDS_<program> eligibility spans."""
+        return SingleTaskEligibilitySpansBigQueryViewBuilder(
+            state_code=StateCode.US_IX,
+            task_name=self.task_name,
+            description=description,
+            candidate_population_view_builder=incarceration_population.VIEW_BUILDER,
+            criteria_spans_view_builders=[
+                *self.criteria_view_builders,
+                self.not_completed_criteria_view_builder,
+            ],
+            completion_event_builder=self.completion_event_view_builder,
+        )

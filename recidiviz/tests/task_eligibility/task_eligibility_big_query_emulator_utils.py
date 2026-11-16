@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Util methods for Task Eligibility Big Query Emulator Tests."""
+
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -27,6 +28,7 @@ from recidiviz.task_eligibility.task_candidate_population_big_query_view_builder
 )
 from recidiviz.task_eligibility.task_completion_event_big_query_view_builder import (
     StateAgnosticTaskCompletionEventBigQueryViewBuilder,
+    TaskCompletionEventBigQueryViewBuilder,
     TaskCompletionEventType,
 )
 from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
@@ -115,7 +117,7 @@ def load_data_for_candidate_population_view(
 
 def load_data_for_task_completion_event_view(
     emulator: BigQueryEmulatorTestCase,
-    completion_event_view_builder: StateAgnosticTaskCompletionEventBigQueryViewBuilder,
+    completion_event_view_builder: TaskCompletionEventBigQueryViewBuilder,
     task_completion_data: List[Dict[str, Any]],
 ) -> None:
     emulator.create_mock_table(
