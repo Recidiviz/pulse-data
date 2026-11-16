@@ -12,30 +12,33 @@ effective_date: "1986-08-13"
 # months.
 use_calendar_term_conversion: true
 
-# TODO(OBT-56088): Replace the stand-ins with credit rates of 1 day for every 2 days
-# served and 1 day for every 3 days served once the engine can read one.
+# Credits accrue on every day served, jail credit included, rounded up to the
+# whole day.
 # TODO(OBT-56088): From 1990-09-27, some statutes earn nothing until a quarter of
-# the time to parole eligibility is served. A multiplier cannot delay the start
+# the time to parole eligibility is served. A credit rate cannot delay the start
 # of earning, so that wait is not encoded yet.
-term_multipliers:
+credit_rates:
   - name: flat_time_no_credits
     description: >-
       A flat-time sentence earns no release credits, so the full term is
       served.
     when:
       condition: flat_time
-    multiplier: 1.0
+    rate: 0
+    per_unit: 1
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
   - name: one_for_three_release_credits
     description: >-
       One day of release credit for every three days served, for a sentence
-      with parole eligibility at two thirds of the term. The term is complete
-      once three quarters of it is served, so the multiplier is 0.75.
+      with parole eligibility at two thirds of the term.
     when:
       condition: two_thirds_parole
-    multiplier: 0.75
+    rate: 1
+    per_unit: 3
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
@@ -43,9 +46,10 @@ term_multipliers:
   - name: one_for_two_release_credits
     description: >-
       One day of release credit for every two days served, for a sentence with
-      parole eligibility at half the term. The term is complete once two
-      thirds of it is served, so the multiplier is 2/3.
-    multiplier: 0.666666667
+      parole eligibility at half the term.
+    rate: 1
+    per_unit: 2
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always

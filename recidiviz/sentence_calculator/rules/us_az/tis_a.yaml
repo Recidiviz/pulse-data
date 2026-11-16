@@ -11,29 +11,28 @@ effective_date: "1994-01-01"
 # months.
 use_calendar_term_conversion: true
 
-# For a sentence with no discipline, the day-by-day calculation serves
-# ceil(6/7 of the term) days. The engine truncates the multiplied term, and
-# 0.857142857 is just under 6/7, so every release credit date from this
-# stand-in falls one day before the day-by-day date.
-# TODO(OBT-56088): Replace the stand-in with a credit rate of 1 day for every 6 days
-# served once the engine can read one, and confirm with ADCRR whether ACIS rounds
-# the days served up or down.
-term_multipliers:
+# Release credits accrue on every day served, jail credit included, so a term
+# is complete once six sevenths of it is served, rounded up to the whole day.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether ACIS rounds
+# the days served up or down. The engine rounds up.
+credit_rates:
   - name: flat_time_no_credits
     description: >-
       A flat-time sentence earns no release credits, so the full term is
       served.
     when:
       condition: flat_time
-    multiplier: 1.0
+    rate: 0
+    per_unit: 1
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
   - name: one_for_six_release_credits
-    description: >-
-      One day of earned release credit for every six days served. The term is
-      complete once six sevenths of it is served, so the multiplier is 6/7.
-    multiplier: 0.857142857
+    description: One day of earned release credit for every six days served.
+    rate: 1
+    per_unit: 6
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
