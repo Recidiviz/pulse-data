@@ -20,6 +20,7 @@ import unittest
 from mock import patch
 
 from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
+from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.big_query.big_query_view_column import Integer, String
 from recidiviz.big_query.big_query_view_sandbox_context import (
@@ -78,6 +79,32 @@ class WithMetadataBigQueryViewTest(unittest.TestCase):
                 ("state_code", "STRING", "REQUIRED"),
                 ("person_id", "INTEGER", "NULLABLE"),
             ],
+        )
+
+    def test_all_referenced_tables_includes_metadata_query(self) -> None:
+        # all_referenced_tables must union the delegate query's parents with the
+        # metadata query's parents; the metadata query's tables never appear in the
+        # delegate's view_query_template.
+        delegate = SimpleBigQueryViewBuilder(
+            dataset_id="test_dataset",
+            view_id="test_view",
+            description="test_view description",
+            view_query_template="SELECT * FROM `{project_id}.source_dataset.source_table`",
+            schema=[String(name="state_code", description="d", mode="REQUIRED")],
+        )
+        view = WithMetadataQueryBigQueryViewBuilder(
+            delegate=delegate,
+            metadata_query="SELECT update_datetime FROM `{project_id}.metadata_dataset.metadata_table`",
+        ).build()
+
+        self.assertEqual(
+            view.all_referenced_tables,
+            {
+                BigQueryAddress(dataset_id="source_dataset", table_id="source_table"),
+                BigQueryAddress(
+                    dataset_id="metadata_dataset", table_id="metadata_table"
+                ),
+            },
         )
 
     def test_metadata_query_with_overrides(self) -> None:

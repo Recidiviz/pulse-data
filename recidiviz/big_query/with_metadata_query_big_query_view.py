@@ -17,8 +17,10 @@
 """Defines a BigQueryView that delegates to a separate BigQueryView and contains an additional
 metadata query."""
 
-from typing import Generic
+from typing import Generic, Set
 
+from recidiviz.big_query.big_query_address import BigQueryAddress
+from recidiviz.big_query.big_query_query_provider import SimpleBigQueryQueryProvider
 from recidiviz.big_query.big_query_view import (
     BigQueryView,
     BigQueryViewBuilder,
@@ -68,6 +70,13 @@ class WithMetadataQueryBigQueryView(BigQueryView):
             ) from e
 
         self.delegate = delegate
+
+    @property
+    def all_referenced_tables(self) -> Set[BigQueryAddress]:
+        return (
+            self.parent_tables
+            | SimpleBigQueryQueryProvider(query=self.metadata_query).parent_tables
+        )
 
     def __repr__(self) -> str:
         return (

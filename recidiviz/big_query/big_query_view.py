@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """An implementation of bigquery.TableReference with extra functionality related to views."""
+
 import abc
 import hashlib
 import json
@@ -189,6 +190,18 @@ class BigQueryView(bigquery.TableReference, BigQueryQueryProvider):
     # BigQueryQueryProvider implementation
     def get_query(self) -> str:
         return self.view_query
+
+    # TODO(OBT-56807): Enforce that this stays complete -- that for every subclass
+    # it covers the tables referenced by every query the view runs, not just the
+    # view query. Today a subclass that adds another query can silently omit it
+    # from this set.
+    @property
+    def all_referenced_tables(self) -> Set[BigQueryAddress]:
+        """Every table/view this view reads across all of its queries. Defaults to
+        the parents of the view query; subclasses that run additional queries (e.g. a
+        separate export-time metadata query) must widen this to include those too.
+        """
+        return self.parent_tables
 
     @property
     def view_query(self) -> str:

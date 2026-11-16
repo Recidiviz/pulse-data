@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Defines an interface that can be used to access a valid BigQuery query."""
+
 import abc
 import re
 from functools import lru_cache
@@ -39,7 +40,9 @@ class BigQueryQueryProvider:
 
     @property
     def parent_tables(self) -> Set[BigQueryAddress]:
-        """Returns a set of addresses for tables/views referenced in query."""
+        """Returns the addresses of the tables/views referenced in the single query
+        returned by get_query().
+        """
         return self._parent_tables(self.get_query())
 
     @classmethod

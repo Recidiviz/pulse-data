@@ -131,11 +131,11 @@ def find_direct_raw_data_references(
     views = [builder.build(sandbox_context=None) for builder in view_builders]
     raw_datasets = _raw_dataset_state_and_variant()
     for view in views:
-        for parent_table in view.parent_tables:
-            # We don't count raw data references that are *in* raw data datasets
-            if view.dataset_id in raw_datasets:
-                continue
+        # We don't count raw data references that are *in* raw data datasets
+        if view.dataset_id in raw_datasets:
+            continue
 
+        for parent_table in view.all_referenced_tables:
             if parent_table.dataset_id in raw_datasets:
                 state_code, variant = raw_datasets[parent_table.dataset_id]
                 file_tag = _file_tag_for_table(parent_table.table_id, variant)

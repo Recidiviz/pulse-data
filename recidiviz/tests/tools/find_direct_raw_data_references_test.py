@@ -24,6 +24,9 @@ from recidiviz.big_query.big_query_view import (
     BigQueryViewBuilder,
     SimpleBigQueryViewBuilder,
 )
+from recidiviz.big_query.with_metadata_query_big_query_view import (
+    WithMetadataQueryBigQueryViewBuilder,
+)
 from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.views.direct_ingest_all_view_collector import (
     RAW_DATA_ALL_VIEW_ID_SUFFIX,
@@ -225,6 +228,36 @@ class TestFindDirectRawDataReferences(unittest.TestCase):
             {
                 StateCode.US_XX: {
                     SOURCE_TABLE_1: {view.address: {RawDataReferenceVariant.LATEST}}
+                }
+            },
+        )
+
+    def test_metadata_query_references_are_found(self) -> None:
+        # A WithMetadataQueryBigQueryView's metadata query reads raw data that never
+        # appears in the view's own query template; both must still be discovered,
+        # attributed to the wrapping view's address.
+        delegate = self._create_view_builder(
+            "dataset_1",
+            "table_1",
+            self._build_view_address_string(
+                RAW_DATASET_XX_LATEST,
+                f"{SOURCE_TABLE_1}{RAW_DATA_LATEST_VIEW_ID_SUFFIX}",
+            ),
+        )
+        view = WithMetadataQueryBigQueryViewBuilder(
+            delegate=delegate,
+            metadata_query=f"SELECT * FROM `{{project_id}}.{RAW_DATASET_XX_ALL}."
+            f"{SOURCE_TABLE_2}{RAW_DATA_ALL_VIEW_ID_SUFFIX}`",
+        )
+
+        references = find_direct_raw_data_references([view])
+
+        self.assertEqual(
+            references,
+            {
+                StateCode.US_XX: {
+                    SOURCE_TABLE_1: {view.address: {RawDataReferenceVariant.LATEST}},
+                    SOURCE_TABLE_2: {view.address: {RawDataReferenceVariant.ALL}},
                 }
             },
         )
