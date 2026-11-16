@@ -131,6 +131,15 @@ AGENT_TIMEZONE = ZoneInfo("US/Eastern")
 # output is consistent.
 PII_REDACTION_MARKER = "[REDACTED PII]"
 
+# Asks reviewers to grade the TLDR in a fixed format that the accuracy
+# tracking parses.
+TLDR_REVIEW_FOOTER = (
+    "\n\n**Was the TLDR right?** Reply on this ticket with one of:\n"
+    "- `TLDR-REVIEW: correct`\n"
+    "- `TLDR-REVIEW: partly correct | Real cause: <one line>`\n"
+    "- `TLDR-REVIEW: wrong | Real cause: <one line>`"
+)
+
 # States whose data we are never permitted to query.
 FORBIDDEN_STATE_CODES = (StateCode.US_ME, StateCode.US_CA)
 
@@ -1471,17 +1480,18 @@ def main() -> None:
         logger.info("Scrubbing PII from comment before posting...")
         scrubbed = scrub_pii_from_comment(comment, client)
         scrubbed = ctx.scrub_known_external_ids(scrubbed)
-        # Truncate the diagnosis (not the footer) so the Cloud Build logs link
-        # always survives the 65k-char comment cap, even on long diagnoses.
+        # Truncate the diagnosis (not the footers) so the review prompt and the
+        # Cloud Build logs link always survive the 65k-char comment cap.
         diagnosis_budget = (
             GITHUB_ISSUE_OR_COMMENT_BODY_MAX_LENGTH
             - len(DIAGNOSIS_MARKER)
             - 1  # newline after the marker
+            - len(TLDR_REVIEW_FOOTER)
             - len(logs_footer)
             - 200  # safety margin for any decoration we add later
         )
         scrubbed = truncate_string_if_necessary(scrubbed, max_length=diagnosis_budget)
-        _post_marked_comment(issue, scrubbed + logs_footer)
+        _post_marked_comment(issue, scrubbed + TLDR_REVIEW_FOOTER + logs_footer)
         logger.info("Posted diagnosis for %s", issue)
     except Exception as e:
         logger.exception("Failed to process %s", issue)
