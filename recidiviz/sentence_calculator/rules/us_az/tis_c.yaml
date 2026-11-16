@@ -13,33 +13,29 @@ effective_date: "2001-08-09"
 # months.
 use_calendar_term_conversion: true
 
-# A multiplier scales the term down to the days actually served in custody.
-# With one day of credit for every six days served, a person serves six
-# sevenths of the term, so the multiplier is 6/7. It stands in for a credit
-# rate of one per six, which the schema cannot express yet.
-# For a sentence with no discipline, the day-by-day calculation serves
-# ceil(6/7 of the term) days. The engine truncates the multiplied term, and
-# 0.857142857 is just under 6/7, so every release credit date from this
-# stand-in falls one day before the day-by-day date.
-# TODO(OBT-56088): Replace the stand-in with a credit rate of 1 day for every 6 days
-# served once the engine can read one, and confirm with ADCRR whether ACIS rounds
-# the days served up or down.
-term_multipliers:
+# Release credits accrue on every day served, jail credit included, so a term
+# is complete once six sevenths of it is served, rounded up to the whole day.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether ACIS rounds
+# the days served up or down. The engine rounds up, which lands within the
+# worksheet tolerance on every TIS C training exercise.
+credit_rates:
   - name: flat_time_no_credits
     description: >-
       A flat-time sentence earns no release credits, so the full term is
       served.
     when:
       condition: flat_time
-    multiplier: 1.0
+    rate: 0
+    per_unit: 1
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
   - name: one_for_six_release_credits
-    description: >-
-      One day of earned release credit for every six days served. The term is
-      complete once six sevenths of it is served, so the multiplier is 6/7.
-    multiplier: 0.857142857
+    description: One day of earned release credit for every six days served.
+    rate: 1
+    per_unit: 6
+    unit: DAY
     applies_to:
       max_term: always
       min_term: always
@@ -47,7 +43,8 @@ term_multipliers:
 
 # Dates for a single sentence with no discipline. earliest_start_date, the
 # sentence's start date, is its sentencing date, and adjusted_max_days is the
-# term after the multiplier above less the jail credit.
+# days served once the credits above and the jail credit are taken off the
+# term.
 # TODO(OBT-56088): The community supervision term (one seventh of the sentence) and
 # the community supervision end date wait on the engine producing durations as
 # well as dates.
