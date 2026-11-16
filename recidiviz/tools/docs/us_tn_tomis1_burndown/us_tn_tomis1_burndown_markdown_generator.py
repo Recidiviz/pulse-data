@@ -132,21 +132,32 @@ def generate_raw_data_references_table() -> str:
     return "\n".join(lines)
 
 
-def _ingest_view_pairing_row(tomis_1_0_name: str, tomis_2_0_name: str | None) -> str:
+def _ingest_view_pairing_row(
+    tomis_1_0_name: str, tomis_2_0_names: list[str] | None
+) -> str:
     """Returns a single Markdown row for the given TOMIS 1.0 -> TOMIS 2.0
     ingest view pairing, showing the TOMIS 2.0 view's launch status. Shows a
     placeholder if no TOMIS 2.0 view has been written yet, or if it exists but
     has no mapping yet.
     """
-    if tomis_2_0_name is None:
+    if tomis_2_0_names is None:
         return f"| `{tomis_1_0_name}` | _(not yet written)_ | - | - | - |"
 
-    status = ingest_view_launch_status(tomis_2_0_name)
-    if status is None:
-        return f"| `{tomis_1_0_name}` | `{tomis_2_0_name}` | _(no mapping yet)_ | _(no mapping yet)_ | _(no mapping yet)_ |"
+    tomis_2_0_names_str = ", ".join(
+        f"`{tomis_2_0_name}`" for tomis_2_0_name in tomis_2_0_names
+    )
+
+    statuses = [
+        ingest_view_launch_status(tomis_2_0_name) for tomis_2_0_name in tomis_2_0_names
+    ]
+    if all(status is None for status in statuses):
+        return f"| `{tomis_1_0_name}` | `{tomis_2_0_names_str}` | _(no mapping yet)_ | _(no mapping yet)_ | _(no mapping yet)_ |"
+    _local = all(status is not None and status["runs_local"] for status in statuses)
+    _staging = all(status is not None and status["runs_staging"] for status in statuses)
+    _prod = all(status is not None and status["runs_production"] for status in statuses)
     return (
-        f"| `{tomis_1_0_name}` | `{tomis_2_0_name}` | {_mark(status['runs_local'])} "
-        f"| {_mark(status['runs_staging'])} | {_mark(status['runs_production'])} |"
+        f"| `{tomis_1_0_name}` | {tomis_2_0_names_str} | {_mark(_local)} "
+        f"| {_mark(_staging)} | {_mark(_prod)} |"
     )
 
 
@@ -174,8 +185,8 @@ def generate_ingest_view_gating_table() -> str:
         "|---|---|---|---|---|",
     ]
     for tomis_1_0_name in sorted(US_TN_INGEST_VIEW_MIGRATION_PAIRS):
-        tomis_2_0_name = US_TN_INGEST_VIEW_MIGRATION_PAIRS[tomis_1_0_name]
-        lines.append(_ingest_view_pairing_row(tomis_1_0_name, tomis_2_0_name))
+        tomis_2_0_names = US_TN_INGEST_VIEW_MIGRATION_PAIRS[tomis_1_0_name]
+        lines.append(_ingest_view_pairing_row(tomis_1_0_name, tomis_2_0_names))
     lines.append("")
     return "\n".join(lines)
 

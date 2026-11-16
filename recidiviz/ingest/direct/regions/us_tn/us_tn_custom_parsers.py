@@ -151,9 +151,11 @@ def parse_incarceration_incident_is_violent(
 def role_period_is_included_given_tomis_2_0_status(
     start_date: str, tomis_2_0_enabled: bool
 ) -> bool:
-    """Whether this legacy TOMIS 1.0 role period should still be emitted. Once TOMIS
-    2.0 is enabled, periods starting on or after MEA_PROFILES_FIRST_DATA_DATE are covered by
-    StaffRoleLocationPeriods_v2 instead.
+    """Whether this legacy TOMIS 1.0 role or location period should still be emitted
+    (shared by both us_tn_StaffRoleLocationPeriods.yaml's role_periods and
+    location_periods blocks). Once TOMIS 2.0 is enabled, periods starting on or after
+    MEA_PROFILES_FIRST_DATA_DATE are covered by view_StaffRolePeriods_v2 or
+    view_StaffLocationPeriods_v2 instead.
     """
     if not tomis_2_0_enabled:
         return True
@@ -164,9 +166,11 @@ def role_period_is_included_given_tomis_2_0_status(
 
 
 def end_date_for_tomis_2_0_status(end_date: str, tomis_2_0_enabled: bool) -> str:
-    """This role period's end date. Unchanged unless TOMIS 2.0 is enabled, in which
-    case it is clamped to MEA_PROFILES_FIRST_DATA_DATE so it does not overlap with
-    StaffRoleLocationPeriods_v2's periods.
+    """This role or location period's end date (shared by both
+    us_tn_StaffRoleLocationPeriods.yaml's role_periods and location_periods blocks).
+    Unchanged unless TOMIS 2.0 is enabled, in which case it is clamped to
+    MEA_PROFILES_FIRST_DATA_DATE so it does not overlap with view_StaffRolePeriods_v2's
+    or view_StaffLocationPeriods_v2's periods.
     """
     if not tomis_2_0_enabled:
         return end_date

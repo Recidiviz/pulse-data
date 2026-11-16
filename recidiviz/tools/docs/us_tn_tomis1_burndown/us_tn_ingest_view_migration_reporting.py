@@ -135,7 +135,7 @@ def ingest_view_launch_status(view_name: str) -> dict[str, bool] | None:
     }
 
 
-def validate_ingest_view_migration_pairs(pairs: dict[str, str | None]) -> None:
+def validate_ingest_view_migration_pairs(pairs: dict[str, list[str] | None]) -> None:
     """Raises ValueError unless `pairs` classifies every real US_TN ingest
     view (see us_tn_ingest_view_migration_pairs.py): every real
     ingest_view_name must appear as a key or as a non-None value, and every
@@ -143,7 +143,7 @@ def validate_ingest_view_migration_pairs(pairs: dict[str, str | None]) -> None:
     ingest view. Does not prescribe which side of the migration a given real
     view belongs on -- that judgment call is made by whoever adds the entry.
     """
-    tracked_names = set(pairs) | {v for v in pairs.values() if v is not None}
+    tracked_names = set(pairs) | {v for vs in pairs.values() for v in vs or []}
     raise_if_names_untracked_or_stale(
         real_names=us_tn_real_ingest_view_names(),
         tracked_names=tracked_names,

@@ -21,6 +21,19 @@
     explore: us_tn_raw_data
     field: us_tn_OffenderName.view_type
 
+  - name: US_TN_STAFF_USERID
+    title: US_TN_STAFF_USERID
+    type: field_filter
+    default_value: ""
+    allow_multiple_values: true
+    required: false
+    ui_config: 
+      type: tag_list
+      display: popover
+    model: "@{model_name}"
+    explore: us_tn_raw_data
+    field: us_tn_MEA_PROFILES.USERID
+
   - name: US_TN_DOC
     title: US_TN_DOC
     type: field_filter
@@ -77,6 +90,7 @@
     note_text: "This entity stores a record for each alias (name) or nickname for people."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 0
@@ -108,6 +122,7 @@
     note_text: "This table contains the address information for any person in the TOMIS system."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 6
@@ -140,6 +155,7 @@
     note_text: "This table contains at least one occurrence of each staff member assigned to a person, whether in custody, on parole or on probation."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 12
@@ -181,6 +197,7 @@
     note_text: "This table contains scores for CAF assessments."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 18
@@ -221,6 +238,7 @@
     note_text: "This table contains information about individuals cell and bed assignemnts."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 24
@@ -281,6 +299,7 @@
     note_text: "This entity stores information about the initial and all subsequent classifications of a person. This includes appeals and overrides and results of decisions related to the classification."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 30
@@ -306,6 +325,7 @@
     note_text: "This table contains one occurrence for each contact between a staff and person."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 36
@@ -356,6 +376,7 @@
     note_text: "This table contains all information relating to disciplinaries. Disciplinaries may result from an incident, or a job/class related action."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 42
@@ -388,6 +409,7 @@
     note_text: "This table contains information about the sentences which result from a disciplinary."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 48
@@ -424,6 +446,7 @@
     note_text: "This table contains one occurrence for each diversion that applies to the specified case. These diversions apply to people who have not yet been sentenced."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 54
@@ -458,6 +481,7 @@
     note_text: "This table contains one occurrence for each sentence that is related to an ISC sentence. An ISC related sentence can be either consecutive to or concurrent with the \"parent\" ISC sentence."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 60
@@ -501,6 +525,7 @@
     note_text: "This table contains one occurrence for each out of Tennessee jurisdiction sentence tracked for the person."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 66
@@ -558,6 +583,7 @@
     note_text: "This table contains one occurrence for each judgment order received by a person. This table contains information about the charge contained on the judgment order."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 72
@@ -604,6 +630,7 @@
     note_text: "This table contains one occurrence for each judgment order received by a person, and contains information to identify that judgment order."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 78
@@ -646,6 +673,7 @@
     note_text: "This table contains one occurrence for each judgment order received by an offender. This table contains miscellaneous information about the judgment order."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 84
@@ -722,6 +750,7 @@
     note_text: "Each row in this table is for a single sentence of a single  judgment order received by a person. It can be linked to other 'JO' tables."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 90
@@ -752,6 +781,7 @@
     note_text: "This table contains multiple occurences for each Judgement Order Special Condition."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 96
@@ -799,6 +829,7 @@
     note_text: "This table contains one occurrence for each person in the TOMIS system. It contains location information used throughout the system. It is the \"parent\" table for associated person tables."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 102
@@ -857,6 +888,7 @@
     note_text: "This table contains miscellaneous information about a person, such as height, weight, hair color, etc."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 108
@@ -886,6 +918,7 @@
     note_text: "This table contains one occurrence for every arrivel and/or departure of a person  from an institution."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 114
@@ -935,6 +968,7 @@
     note_text: "Person master table in MiCase, holding primary name, date of birth, gender, and current housing/office location for both JII and staff records. Keyed on PERSON_ID. 5 of 29 columns have no comment in the MiCase data dictionary and are left undocumented here."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 120
@@ -1019,6 +1053,7 @@
     note_text: "This entity stores information about each sentence which applies to a certain offense.  This includes suspendedsentences, probation, SAIU, etc. Fields starting with 'Consecutive' denote sentence information that this sentence is *consecutive to*, meaning the sentence information in the 'Consecutive' fields is this row's parent sentence and will have been served before this row's sentence."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 126
@@ -1050,6 +1085,7 @@
     note_text: "This table contains one occurrence for sentence action that is posted for the specified sentence."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 132
@@ -1087,6 +1123,7 @@
     note_text: "This table contains one occurrence for each sentence received by the person. It contains miscellaneous information about the sentence."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 138
@@ -1159,6 +1196,7 @@
     note_text: "This table contains one occurance for each plan of supervision entered for an offender."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 144
@@ -1185,6 +1223,7 @@
     note_text: "Records formal supervision violation events for offenders in Tennessee, where each row is a contact note of a violation type (e.g., VWAR for violation warning, VRPT for violation report). Linked to sanctions via TriggerNumber."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 150
@@ -1237,6 +1276,7 @@
     note_text: "Security threat group affiliations recorded for a person. 10 of 32 columns have no comment in the MiCase data dictionary and are left undocumented here."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 156
@@ -1317,9 +1357,50 @@
     note_text: "This file stores user input from TN completing RCAF/DCAF assessments."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
     row: 162
+    col: 0
+    width: 24
+    height: 6
+
+  - name: MEA_PROFILES
+    title: MEA_PROFILES
+    explore: us_tn_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_tn_MEA_PROFILES.primary_key,
+      us_tn_MEA_PROFILES.USERID,
+      us_tn_MEA_PROFILES.FIRSTNAME,
+      us_tn_MEA_PROFILES.MIDDLENAME,
+      us_tn_MEA_PROFILES.SURNAME,
+      us_tn_MEA_PROFILES.EMAIL,
+      us_tn_MEA_PROFILES.DAYTEL,
+      us_tn_MEA_PROFILES.EVENINGTEL,
+      us_tn_MEA_PROFILES.MOBILE,
+      us_tn_MEA_PROFILES.CONTACTID,
+      us_tn_MEA_PROFILES.MESSAGES_ON,
+      us_tn_MEA_PROFILES.CULTURE,
+      us_tn_MEA_PROFILES.AQ_SEARCH_CRITERIA,
+      us_tn_MEA_PROFILES.JOB_CLASSIFICATION_ID,
+      us_tn_MEA_PROFILES.IS_ACTIVE,
+      us_tn_MEA_PROFILES.IS_CC_USER,
+      us_tn_MEA_PROFILES.APP_AREA_ID,
+      us_tn_MEA_PROFILES.LICENSE_TREATMENT_NUMBER,
+      us_tn_MEA_PROFILES.STAFF_ID,
+      us_tn_MEA_PROFILES.EMAIL_2,
+      us_tn_MEA_PROFILES.file_id,
+      us_tn_MEA_PROFILES.is_deleted]
+    sorts: [us_tn_MEA_PROFILES.USERID]
+    note_display: hover
+    note_text: "Profile details for MiCase application users (staff), including name and contact info. Extends MEA_USERS via USERID."
+    listen: 
+      View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
+      US_TN_DOC: us_tn_OffenderName.OffenderID
+      US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
+    row: 168
     col: 0
     width: 24
     height: 6
@@ -1369,9 +1450,10 @@
     note_text: "Community supervision (\"DPP\" — Diversion/Probation/Parole) episode table, keyed on DPP_ID. Many other MiCase tables (IN_EPISODE, V4P_SUBJECT_ATTRIBUTE, V4P_RNA_ASSESSMENT, the CS_OMS_* family, PM_MOVEMENT_CODES, PM_INMATE_TRAFFIC_HISTORY added in this same batch, and others) reference DPP_ID as a foreign key to this table, which previously had no raw data config anywhere in this repo.  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities: only 1 sample row was available, and this file — like the other 5 new file tags in this same batch — has only ever been observed as a small incremental daily diff (first delivered 2026-09-02) rather than a full initial dump. Column population and PK uniqueness could not be meaningfully evaluated against a single row; DPP_ID is used as the primary key based on the strong external convention of every other table referencing it as CS_EPISODE's key, not on uniqueness verification here. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 168
+    row: 174
     col: 0
     width: 24
     height: 6
@@ -1439,9 +1521,10 @@
     note_text: "A person's incarceration episode — the master record other MiCase tables reference via \"EPISODE ID. FOREIGN KEY WITH IN_EPISODE TABLE\" (DOC_ID). At least a dozen other files already in this repo carry that description pointing here, so this table is a significant hub in the MiCase schema.  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities (763,781 sample rows): about half of the 48 columns are empty on every single row (BOOKING_NUMBER, INTERVIEW_STATUS_ID, REASON_CONFINEMENT_ID, DO_NOT_DISCLOSE, HEADQUARTERS, RESTRICTIVE_STATUS_ID and its DATE, PREV_RESTRIC_STATUS_ID, MPC_COUNTY_ID, JAIL_LOCATION_ID, PIA_LOCATION_ID, PIA_STATE_ID, ICC_TO_ID, SECURITY_LEVEL_ID and its DATE, IS_NO_TIME_CREDIT_RECORD, RETURN_TYPE_ID, DEMOGRAPHIC_COUNTY_ID, DEMOGRAPHIC_STATE_ID, OLD_REASON_CONFINEMENT_DESC, CR_END_DATE, COURT_TITLE, ARS_NUMBER, CR_NUMBER). EN_ROUTE is populated on only 56 rows. DOC_FACILITY_ID is populated on only 21.8% of rows. The COURT_FIRST_NAME / COURT_MIDDLE_NAME / COURT_LAST_NAME / COURT_DATE_OF_BIRTH columns are populated on about 80% of rows — despite the \"COURT_\" prefix these look more like a person's name/DOB as recorded on the committing court order than anything about the judge or court itself, but that's unconfirmed. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 174
+    row: 180
     col: 0
     width: 24
     height: 6
@@ -1494,9 +1577,10 @@
     note_text: "Risk and needs assessment results from Vant4ge, the third-party risk/needs-assessment and case-planning platform MiCase integrates with (\"V4P\" is Vant4ge — confirmed by the user 2026-08-27). Column names reference specific assessment instruments (VASOR_SCORE — Vermont Assessment of Sex Offender Risk; TCUDS_SCORE — TCU Drug Screen; STRONG_R_RECOMMENDED — the STRONG-R risk/needs tool).  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities: only 90 sample rows. CREATED_BY_ID and UPDATED_BY_ID are empty on every row (ASSIGNED_BY_EXTERNAL_ID / COMPLETED_BY_EXTERNAL_ID / LAST_MODIFIED_BY appear to be the populated equivalents instead). UNASSIGNED_DATE, UNASSIGNED_BY_EXTERNAL_ID, UNASSIGN_REASON, and UNASSIGNED_JSON are empty on every row. DOC_ID references IN_EPISODE and DPP_ID references CS_EPISODE. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
     listen: 
       View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 180
+    row: 186
     col: 0
     width: 24
     height: 6
