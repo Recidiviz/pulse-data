@@ -84,7 +84,6 @@ WARRANT_CONTACTS = [
     "VWAR",
 ]
 
-# TODO(#38066): Add a unittest to make sure this list matches domains in ingest mappings
 STRONG_R_ASSESSMENT_METADATA_KEYS = [
     "FRIENDS_NEED_LEVEL",
     "ATTITUDE_BEHAVIOR_NEED_LEVEL",
@@ -96,7 +95,6 @@ STRONG_R_ASSESSMENT_METADATA_KEYS = [
     "EMPLOYMENT_NEED_LEVEL",
     "EDUCATION_NEED_LEVEL",
 ]
-# TODO(#38066): Add a unittest to make sure this list matches domains in ingest mappings
 STRONG_R2_ASSESSMENT_METADATA_KEYS = [
     "V2_FRIENDS_RESIDENTIAL_NEED_LEVEL",
     "V2_ATTITUDE_BEHAVIOR_NEED_LEVEL",
