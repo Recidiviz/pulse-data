@@ -29,10 +29,12 @@ from recidiviz.sentence_calculator.models.conditions import (
     ConditionParser,
     FieldCondition,
     parse_named_conditions,
+    person_condition_field_types,
     sentence_condition_field_types,
     sentence_nullable_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import SentenceType
+from recidiviz.sentence_calculator.models.inputs import Person, SentenceType
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
@@ -115,6 +117,48 @@ class TestSentenceConditionFieldTypes(unittest.TestCase):
             _NEVADA_FIELD_TYPES,
             sentence_condition_field_types(_SentenceWithDatetimeField),
         )
+
+
+@attr.define(frozen=True, kw_only=True)
+class _PersonWithListField(Person):
+    """A person with a list field, which conditions can't compare."""
+
+    program_codes: list[str] = attr.ib()
+
+
+@attr.define(frozen=True, kw_only=True)
+class _PersonWithNullableField(Person):
+    """A person with a field that allows None."""
+
+    is_release_eligible: bool | None = attr.ib(default=None)
+
+
+class TestPersonConditionFieldTypes(unittest.TestCase):
+    """Tests for person_condition_field_types."""
+
+    def test_arizona_person_fields(self) -> None:
+        self.assertEqual(
+            {"is_temporary_release_eligible": bool},
+            person_condition_field_types(ArizonaPerson),
+        )
+
+    def test_uncomparable_field_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Fields \['program_codes'\] of \[_PersonWithListField\] have types "
+            r"conditions can't compare\. Give each a bool, int, float, str, date, "
+            r"or enum type\.$",
+        ):
+            person_condition_field_types(_PersonWithListField)
+
+    def test_nullable_field_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Fields \['is_release_eligible'\] of \[_PersonWithNullableField\] "
+            r"allow None, but a regime's conditions read every field of a Person "
+            r"on every calculation\. Make each field required\.$",
+        ):
+            person_condition_field_types(_PersonWithNullableField)
 
 
 class TestSentenceNullableFieldNames(unittest.TestCase):

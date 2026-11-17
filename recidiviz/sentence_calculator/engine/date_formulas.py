@@ -24,6 +24,8 @@ A formula may reference the values on DateCalculationContext and any other
 projected date; dates are evaluated so that every date is computed before the
 formulas and floors that use it. A formula or floor that uses a date whose
 conditions don't hold raises, since that date has no value for the calculation.
+A rule's conditions may also compare the fields of the person on the context,
+which formulas can't use.
 """
 
 from datetime import date
@@ -37,7 +39,7 @@ from recidiviz.sentence_calculator.models.conditions import (
     EARLIEST_START_DATE_VALUE,
     Condition,
 )
-from recidiviz.sentence_calculator.models.inputs import Sentence
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence
 from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     LawRegime,
@@ -51,11 +53,12 @@ from recidiviz.utils.types import assert_type
 @attr.define(frozen=True, kw_only=True)
 class DateCalculationContext:
     """The values projected date rules can reference, aggregated over the
-    sentences on the controlling path, and the path's sentences themselves.
-    Every attribute except sentences is a value that formulas and conditions use
-    by the attribute's name, with the name and type PROJECTED_DATE_VALUE_TYPES
-    gives it, which regimes are checked against when they load. sentences is
-    what each rule's sentence_condition is checked against."""
+    sentences on the controlling path, the person, and the path's sentences
+    themselves. Every attribute except person and sentences is a value that
+    formulas and conditions use by the attribute's name, with the name and type
+    PROJECTED_DATE_VALUE_TYPES gives it, which regimes are checked against when
+    they load. person's fields are values conditions compare by field name.
+    sentences is what each rule's sentence_condition is checked against."""
 
     earliest_start_date: TrackedValue[date] = attr.ib(
         validator=attr.validators.instance_of(TrackedValue)
@@ -106,6 +109,12 @@ class DateCalculationContext:
     the parole board. Unlike the values above, it isn't limited to the controlling
     path, since a sentence that never controls the max can have the latest PED."""
 
+    person: Person = attr.ib(
+        validator=attr.validators.instance_of(Person)  # type: ignore[type-abstract]
+    )
+    """The facts about the person, whose fields conditions compare by field
+    name."""
+
     sentences: list[Sentence] = attr.ib(
         validator=attr_validators.is_list_of(Sentence)  # type: ignore[type-abstract]
     )
@@ -126,16 +135,22 @@ class DateCalculationContext:
             "max_ped": self.max_ped,
         }
 
-    def condition_values(self) -> dict[str, int | float | date]:
-        """Returns the raw aggregated values keyed by the names conditions use."""
-        return {name: v.value for name, v in self.formula_variables().items()}
+    def condition_values(self) -> dict[str, int | float | bool | date]:
+        """Returns the raw aggregated values and the person's fields keyed by the
+        names conditions use. The regime loader rejects a person field named
+        like a formula variable, and the computed values are merged last so a
+        person field can never replace one even if that check is bypassed."""
+        return {
+            **attr.asdict(self.person, recurse=False),
+            **{name: v.value for name, v in self.formula_variables().items()},
+        }
 
 
 def _projected_date_conditions_hold(
     *,
     location: str,
     condition: Condition,
-    condition_values: dict[str, int | float | date],
+    condition_values: dict[str, int | float | bool | date],
 ) -> bool:
     """Returns whether 'condition', a condition on calculation values, holds for
     condition_values. An error checking condition is raised again with the location

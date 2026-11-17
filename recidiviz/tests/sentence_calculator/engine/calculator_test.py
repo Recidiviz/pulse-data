@@ -30,9 +30,11 @@ from recidiviz.sentence_calculator.models.inputs import (
     Term,
     TermType,
 )
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
+    NevadaPerson,
     NevadaSentence,
 )
 
@@ -46,6 +48,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -96,6 +99,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -120,6 +124,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -144,6 +149,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -188,6 +194,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -220,6 +227,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -258,6 +266,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -312,6 +321,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -347,6 +357,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -381,6 +392,7 @@ class TestCalculateSentences(unittest.TestCase):
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
+            person=NevadaPerson(),
             sentences=[
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
@@ -411,7 +423,10 @@ class TestCalculateSentences(unittest.TestCase):
     def test_no_sentences(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
-                state_code=StateCode.US_NV, law_regime_id=_SB_413, sentences=[]
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                sentences=[],
+                person=NevadaPerson(),
             )
         )
 
@@ -426,7 +441,10 @@ class TestCalculateSentences(unittest.TestCase):
         ):
             calculate_sentences(
                 SentenceCalculationInput(
-                    state_code=StateCode.US_NV, law_regime_id="SB_999", sentences=[]
+                    state_code=StateCode.US_NV,
+                    law_regime_id="SB_999",
+                    sentences=[],
+                    person=NevadaPerson(),
                 )
             )
 
@@ -439,6 +457,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
+                person=NevadaPerson(),
                 sentences=[
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S1",
@@ -464,6 +483,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
+                person=NevadaPerson(),
                 sentences=[
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S1",
@@ -498,6 +518,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
+                person=NevadaPerson(),
                 sentences=[
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S1",
@@ -517,6 +538,33 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         self.assertIsNone(result.projected_dates)
+
+    def test_person_built_for_another_state_is_rejected(self) -> None:
+        """Conditions read the person's fields by name, so only the state's own
+        Person subclass may be passed, whatever fields it happens to carry."""
+        calculation_input = SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=ArizonaPerson(is_temporary_release_eligible=True),
+            sentences=[
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S1",
+                    offense_id=9999,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=1000),
+                    max_term=Term(days=2000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                )
+            ],
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"The person for \[US_NV\] must be a \[NevadaPerson\], found "
+            r"\[ArizonaPerson\]",
+        ):
+            calculate_sentences(calculation_input)
 
 
 if __name__ == "__main__":

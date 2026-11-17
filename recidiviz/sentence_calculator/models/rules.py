@@ -73,10 +73,11 @@ from recidiviz.sentence_calculator.models.conditions import (
     condition_field_names,
     is_opt_condition,
     parse_named_conditions,
+    person_condition_field_types,
     sentence_condition_field_types,
     sentence_nullable_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Sentence, TermType
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence, TermType
 from recidiviz.utils.yaml_dict import YAMLDict
 from recidiviz.utils.yaml_dict_validator import validate_yaml_matches_schema
 
@@ -94,7 +95,8 @@ SENTENCE_LENGTH_DAYS_VARIABLE = "sentence_length_days"
 
 # The values a projected date's formula can use, which its conditions can also
 # compare, except for EARLIEST_START_DATE_VALUE. A formula can also use any other
-# projected date.
+# projected date, and conditions can also compare the fields of the state's
+# Person; see values_condition_field_types.
 PROJECTED_DATE_VALUE_TYPES: dict[str, type] = {
     # Date the first sentence on the controlling path starts.
     EARLIEST_START_DATE_VALUE: datetime.date,
@@ -117,6 +119,22 @@ PROJECTED_DATE_VALUE_TYPES: dict[str, type] = {
     # the parole board.
     "max_ped": datetime.date,
 }
+
+
+def values_condition_field_types(person_class: type[Person]) -> dict[str, type]:
+    """Returns the type of each value a projected date's conditions can compare,
+    keyed by name: the calculation values in PROJECTED_DATE_VALUE_TYPES and the
+    fields of person_class. A field of person_class named like a calculation
+    value raises, since a condition could not tell the two apart."""
+    person_field_types = person_condition_field_types(person_class)
+    clashing_names = sorted(set(person_field_types) & set(PROJECTED_DATE_VALUE_TYPES))
+    if clashing_names:
+        raise ValueError(
+            f"Fields {clashing_names} of [{person_class.__name__}] are named like "
+            f"calculation values. Rename them."
+        )
+    return {**PROJECTED_DATE_VALUE_TYPES, **person_field_types}
+
 
 # The functions a rule expression can call to write a calendar duration, e.g.
 # projected_expiration_date - months(12). Each takes a whole number, and a date
@@ -672,7 +690,8 @@ class ProjectedDateCondition:
     apply. If both a values and sentence condition are set, both must hold."""
 
     values_condition: Condition | None = attr.ib(validator=is_opt_condition)
-    """Conditions on the values in PROJECTED_DATE_VALUE_TYPES, or None."""
+    """Conditions on the values in PROJECTED_DATE_VALUE_TYPES and the fields of
+    the state's Person, or None."""
 
     sentence_condition: Condition | None = attr.ib(validator=is_opt_condition)
     """Conditions on sentence fields that some single sentence on the controlling
@@ -941,14 +960,19 @@ class LawRegime:
         ]
 
     @property
-    def sentence_condition_field_names(self) -> list[str]:
-        """Returns the names of the sentence fields the regime's conditions read,
-        sorted, e.g. ["offense_category", "offense_group", "offense_id"]."""
+    def _projected_date_conditions(self) -> list[ProjectedDateCondition]:
+        """Returns the conditions on every projected date rule and floor."""
         date_rules = [rule for rules in self.projected_dates.values() for rule in rules]
         date_conditions = [
             *(rule.when for rule in date_rules),
             *(rule.floor.when for rule in date_rules if rule.floor is not None),
         ]
+        return [condition for condition in date_conditions if condition is not None]
+
+    @property
+    def sentence_condition_field_names(self) -> list[str]:
+        """Returns the names of the sentence fields the regime's conditions read,
+        sorted, e.g. ["offense_category", "offense_group", "offense_id"]."""
         conditions: list[Condition | None] = [
             *(rule.when for rule in self.term_multipliers),
             *(rule.when for rule in self.credit_rates),
@@ -961,8 +985,7 @@ class LawRegime:
             *(target.when for rule in self.credit_rates for target in rule.applies_to),
             *(
                 date_condition.sentence_condition
-                for date_condition in date_conditions
-                if date_condition is not None
+                for date_condition in self._projected_date_conditions
             ),
         ]
         return sorted(
@@ -971,6 +994,21 @@ class LawRegime:
                 for condition in conditions
                 if condition is not None
                 for field in condition_field_names(condition)
+            }
+        )
+
+    @property
+    def person_condition_field_names(self) -> list[str]:
+        """Returns the names of the person fields the regime's projected date
+        conditions read, sorted, e.g. ["is_temporary_release_eligible"]. The
+        calculation values those conditions can also compare are left out."""
+        return sorted(
+            {
+                field
+                for date_condition in self._projected_date_conditions
+                if date_condition.values_condition is not None
+                for field in condition_field_names(date_condition.values_condition)
+                if field not in PROJECTED_DATE_VALUE_TYPES
             }
         )
 
@@ -1106,6 +1144,7 @@ class LawRegime:
         yaml_path: str | Path,
         *,
         sentence_class: type[Sentence],
+        person_class: type[Person],
         shared_conditions: Mapping[str, Condition],
     ) -> "LawRegime":
         """Returns the LawRegime defined in the YAML file at yaml_path, after
@@ -1116,6 +1155,8 @@ class LawRegime:
                 regime its name.
             sentence_class: The Sentence subclass for the regime's state, whose
                 fields conditions on sentences can compare.
+            person_class: The Person subclass for the regime's state, whose
+                fields a projected date's conditions can compare.
             shared_conditions: The state's named conditions, which the regime's
                 conditions can refer to.
         """
@@ -1135,7 +1176,7 @@ class LawRegime:
             ),
         )
         values_parser = ConditionParser(
-            field_types=PROJECTED_DATE_VALUE_TYPES,
+            field_types=values_condition_field_types(person_class),
             nullable_field_names=frozenset(),
             named_conditions=None,
         )

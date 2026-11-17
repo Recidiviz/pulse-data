@@ -87,5 +87,6 @@ def load_law_regime(*, state_code: StateCode, regime_name: str) -> LawRegime:
     return LawRegime.from_yaml(
         yaml_path,
         sentence_class=state_inputs.sentence_class(state_code),
+        person_class=state_inputs.person_class(state_code),
         shared_conditions=load_state_conditions(state_code),
     )

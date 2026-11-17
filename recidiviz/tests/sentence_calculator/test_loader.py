@@ -27,7 +27,10 @@ from recidiviz.sentence_calculator.models.conditions import (
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaOffenseCategory,
 )
-from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaSentence
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaPerson,
+    NevadaSentence,
+)
 from recidiviz.sentence_calculator.rules.loader import (
     law_regime_yaml_path,
     list_law_regime_names,
@@ -39,6 +42,7 @@ from recidiviz.tests.ingest import fixtures
 _SENTENCE_CLASS_PATH = (
     "recidiviz.sentence_calculator.models.state_inputs.sentence_class"
 )
+_PERSON_CLASS_PATH = "recidiviz.sentence_calculator.models.state_inputs.person_class"
 _STATE_RULES_DIR_PATH = "recidiviz.sentence_calculator.rules.loader._state_rules_dir"
 
 
@@ -64,15 +68,20 @@ class TestLoadLawRegime(unittest.TestCase):
     """Tests for load_law_regime."""
 
     def setUp(self) -> None:
-        # The fixtures are for US_XX, which has no Sentence class of its own, so
-        # their conditions compare Nevada sentence fields.
+        # The fixtures are for US_XX, which has no Sentence or Person class of
+        # its own, so their conditions compare Nevada sentence fields.
         self.sentence_class_patcher = mock.patch(
             _SENTENCE_CLASS_PATH, return_value=NevadaSentence
         )
         self.sentence_class_patcher.start()
+        self.person_class_patcher = mock.patch(
+            _PERSON_CLASS_PATH, return_value=NevadaPerson
+        )
+        self.person_class_patcher.start()
 
     def tearDown(self) -> None:
         self.sentence_class_patcher.stop()
+        self.person_class_patcher.stop()
 
     def test_load_regime(self) -> None:
         with mock.patch(

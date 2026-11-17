@@ -39,6 +39,7 @@ from recidiviz.sentence_calculator.models.outputs import TrackedSentenceAdjustme
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
+    NevadaPerson,
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
@@ -116,6 +117,7 @@ def _calculate_adjustment(sentence: NevadaSentence) -> TrackedSentenceAdjustment
         SentenceCalculationInput(
             state_code=StateCode.US_NV,
             law_regime_id=_REGIME_NAME,
+            person=NevadaPerson(),
             sentences=[sentence],
         )
     ).sentence_adjustments
@@ -263,6 +265,7 @@ class TestNevadaPre413Calculator(unittest.TestCase):
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,
+                person=NevadaPerson(),
                 sentences=[
                     _two_to_five_year_sentence(
                         offense_category=NevadaOffenseCategory.CATEGORY_C,
@@ -278,6 +281,7 @@ class TestNevadaPre413Calculator(unittest.TestCase):
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,
+                person=NevadaPerson(),
                 sentences=[
                     _two_to_five_year_sentence(
                         offense_category=NevadaOffenseCategory.CATEGORY_A,

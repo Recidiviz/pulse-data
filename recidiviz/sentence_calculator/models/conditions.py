@@ -82,7 +82,7 @@ from typing import Any, Union
 import attr
 
 from recidiviz.common import attr_validators
-from recidiviz.sentence_calculator.models.inputs import Sentence
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence
 from recidiviz.utils.types import assert_type
 from recidiviz.utils.yaml_dict import YAMLDict
 
@@ -320,9 +320,47 @@ def sentence_condition_field_types(sentence_class: type[Sentence]) -> dict[str, 
     non-None type (since the YAML won't be declaring a None field value).
     Fields of other types (including generic types like list[str], type unions
     like int | str, and datetime) are left out."""
-    type_hints = typing.get_type_hints(sentence_class)
+    return _comparable_field_types(sentence_class)
+
+
+def person_condition_field_types(person_class: type[Person]) -> dict[str, type]:
+    """Returns the type of each field of person_class, keyed by field name, for
+    conditions to compare against. Every field on a Person is there for
+    conditions to read, so a field whose type conditions can't compare, or that
+    allows None, raises."""
+    field_types = _comparable_field_types(person_class)
+    uncomparable_field_names = sorted(
+        field.name
+        for field in attr.fields(person_class)
+        if field.name not in field_types
+    )
+    if uncomparable_field_names:
+        raise ValueError(
+            f"Fields {uncomparable_field_names} of [{person_class.__name__}] have "
+            f"types conditions can't compare. Give each a bool, int, float, str, "
+            f"date, or enum type."
+        )
+    nullable_field_names = sorted(_nullable_field_names(person_class))
+    if nullable_field_names:
+        raise ValueError(
+            f"Fields {nullable_field_names} of [{person_class.__name__}] allow "
+            f"None, but a regime's conditions read every field of a Person on "
+            f"every calculation. Make each field required."
+        )
+    return field_types
+
+
+def sentence_nullable_field_names(sentence_class: type[Sentence]) -> frozenset[str]:
+    """Returns the names of the fields of sentence_class whose type allows None."""
+    return _nullable_field_names(sentence_class)
+
+
+def _comparable_field_types(input_class: type) -> dict[str, type]:
+    """Returns the type of each attrs field of input_class whose type conditions
+    can compare against, keyed by field name."""
+    type_hints = typing.get_type_hints(input_class)
     field_types = {}
-    for field in attr.fields(sentence_class):
+    for field in attr.fields(input_class):
         field_type = _non_none_type(type_hints[field.name])
         if not isinstance(field_type, type):
             continue
@@ -337,12 +375,13 @@ def sentence_condition_field_types(sentence_class: type[Sentence]) -> dict[str, 
     return field_types
 
 
-def sentence_nullable_field_names(sentence_class: type[Sentence]) -> frozenset[str]:
-    """Returns the names of the fields of sentence_class whose type allows None."""
-    type_hints = typing.get_type_hints(sentence_class)
+def _nullable_field_names(input_class: type) -> frozenset[str]:
+    """Returns the names of the attrs fields of input_class whose type allows
+    None."""
+    type_hints = typing.get_type_hints(input_class)
     return frozenset(
         field.name
-        for field in attr.fields(sentence_class)
+        for field in attr.fields(input_class)
         if types.NoneType in typing.get_args(type_hints[field.name])
     )
 

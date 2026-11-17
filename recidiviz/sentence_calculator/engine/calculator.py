@@ -30,6 +30,7 @@ from recidiviz.sentence_calculator.engine.date_formulas import (
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
+    Person,
     Sentence,
     SentenceCalculationInput,
     SentenceType,
@@ -40,6 +41,7 @@ from recidiviz.sentence_calculator.models.outputs import (
     TrackedProjectedDates,
 )
 from recidiviz.sentence_calculator.models.rules import LawRegime
+from recidiviz.sentence_calculator.models.state_inputs import person_class
 from recidiviz.sentence_calculator.models.tracked import TrackedValue, tracked_sum
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
 
@@ -69,6 +71,8 @@ def calculate_sentences(
         )
     )
     engine.check_sentence_fields(calculation_input.sentences)
+    _check_person_class(calculation_input)
+    engine.check_person_fields(calculation_input.person)
     graph = SentenceGraph(calculation_input.sentences)
     indeterminate_sentence_type = _most_severe_indeterminate_type(
         calculation_input.sentences
@@ -87,6 +91,7 @@ def calculate_sentences(
         _calculate_projected_dates(
             engine=engine,
             sentences=calculation_input.sentences,
+            person=calculation_input.person,
             longest_path=longest_path,
         )
         if longest_path is not None and indeterminate_sentence_type is None
@@ -98,6 +103,22 @@ def calculate_sentences(
         graph=graph.display_graph,
         longest_path=longest_path,
         projected_dates=projected_dates,
+    )
+
+
+def _check_person_class(calculation_input: SentenceCalculationInput) -> None:
+    """Raises ValueError unless the input's person is the state's registered
+    Person subclass. Conditions read the person's fields by name, so a person of
+    another class could carry fields the regime never declared."""
+    expected_class = person_class(calculation_input.state_code)
+    if isinstance(calculation_input.person, expected_class):
+        return
+    raise ValueError(
+        f"The person for [{calculation_input.state_code.value}] must be a "
+        f"[{expected_class.__name__}], found "
+        f"[{type(calculation_input.person).__name__}]. Build it with "
+        f"person_class(state_code) from "
+        f"recidiviz.sentence_calculator.models.state_inputs."
     )
 
 
@@ -116,11 +137,12 @@ def _calculate_projected_dates(
     *,
     engine: RuleEngine,
     sentences: Sequence[Sentence],
+    person: Person,
     longest_path: TrackedLongestSentencePath,
 ) -> TrackedProjectedDates:
     """Returns the regime's projected dates, evaluated against values summed over
-    the controlling path's sentences and the latest PED across all sentences.
-    Only called when no sentence is DEATH, LWO, or LIFE."""
+    the controlling path's sentences, the person's facts, and the latest PED
+    across all sentences. Only called when no sentence is DEATH, LWO, or LIFE."""
     sentences_by_id = {s.sentence_id: s for s in sentences}
     path_terms = [
         longest_path.sentence_terms[sentence_id]
@@ -169,6 +191,7 @@ def _calculate_projected_dates(
         jail_credit_days=jail_credit_days,
         good_time_days=good_time_days,
         max_ped=longest_path.max_ped,
+        person=person,
         sentences=[
             sentences_by_id[sentence_id]
             for sentence_id in longest_path.path_sentence_ids

@@ -25,7 +25,7 @@ from recidiviz.sentence_calculator.models.conditions import (
     Condition,
     condition_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Sentence, TermType
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence, TermType
 from recidiviz.sentence_calculator.models.outputs import (
     CreditCap,
     ProjectedCreditRate,
@@ -146,6 +146,13 @@ class MissingSentenceFieldError(ValueError):
     callers can report them back to whoever supplied the sentences."""
 
 
+class MissingPersonFieldError(ValueError):
+    """Raised when the person has no value for a field its law regime's
+    conditions read, which happens when the person is another state's Person.
+    These errors come from the input, not the calculation, so callers can
+    report them back to whoever supplied the person."""
+
+
 class RuleEngine:
     """Evaluates a law regime's rules against sentences.
 
@@ -170,6 +177,21 @@ class RuleEngine:
                     f"{missing_field_names}, which law regime [{self.regime.name}] "
                     f"has conditions on. Provide a value for each."
                 )
+
+    def check_person_fields(self, person: Person) -> None:
+        """Raises MissingPersonFieldError if person has no value for a field the
+        regime's projected date conditions read."""
+        missing_field_names = [
+            field
+            for field in self.regime.person_condition_field_names
+            if getattr(person, field, None) is None
+        ]
+        if missing_field_names:
+            raise MissingPersonFieldError(
+                f"The person has no value for {missing_field_names}, which law "
+                f"regime [{self.regime.name}] has conditions on. Provide a value "
+                f"for each."
+            )
 
     @staticmethod
     def _first_matching_rule(

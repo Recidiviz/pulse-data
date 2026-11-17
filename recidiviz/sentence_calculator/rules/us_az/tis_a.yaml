@@ -64,11 +64,10 @@ projected_dates:
       release credits are exhausted. Temporary release does not change it.
     formula: earliest_start_date + adjusted_max_days
 
-  # TODO(OBT-56088): This date applies only when the person is eligible for
-  # temporary release. Until the formulas can read a person-level eligibility
-  # flag, every sentence gets this date.
   community_supervision_begin_date:
     description: >-
       Community Supervision Begin Date (CSBD): the temporary release date, 90
       days before the ERCD.
+    when:
+      is_temporary_release_eligible: true
     formula: earned_release_credit_date - 90

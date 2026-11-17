@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime whose projected date has a condition on a field of the person.
+effective_date: "2020-01-01"
+projected_dates:
+  temporary_release_date:
+    description: Release 90 days before the adjusted max term is served, for an eligible person
+    when:
+      is_temporary_release_eligible: true
+    formula: earliest_start_date + adjusted_max_days - 90

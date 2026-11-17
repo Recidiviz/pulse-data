@@ -20,6 +20,7 @@ import unittest
 from datetime import date
 
 from recidiviz.sentence_calculator.engine.rule_engine import (
+    MissingPersonFieldError,
     MissingSentenceFieldError,
     RuleEngine,
     sentence_meets_condition,
@@ -40,13 +41,17 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    DateFormulaRule,
     LawRegime,
+    ProjectedDateCondition,
     ReductionTarget,
     TermMultiplierRule,
 )
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
+    NevadaPerson,
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
@@ -132,6 +137,7 @@ def _engine(
     term_multipliers: list[TermMultiplierRule],
     credit_rates: list[CreditRateRule],
     credit_caps: list[CreditCapRule],
+    projected_dates: dict[str, list[DateFormulaRule]] | None = None,
 ) -> RuleEngine:
     return RuleEngine(
         LawRegime(
@@ -144,7 +150,7 @@ def _engine(
             term_multipliers=term_multipliers,
             credit_rates=credit_rates,
             credit_caps=credit_caps,
-            projected_dates={},
+            projected_dates=projected_dates or {},
         )
     )
 
@@ -747,6 +753,50 @@ class TestCheckSentenceFields(unittest.TestCase):
                     ),
                 ]
             )
+
+
+class TestCheckPersonFields(unittest.TestCase):
+    """Tests for RuleEngine.check_person_fields."""
+
+    def setUp(self) -> None:
+        self.engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            projected_dates={
+                "temporary_release_date": [
+                    DateFormulaRule(
+                        name="temporary_release_date",
+                        description="Release 90 days early for an eligible person",
+                        when=ProjectedDateCondition(
+                            values_condition=FieldCondition(
+                                field="is_temporary_release_eligible",
+                                operator=ConditionOperator.EQUALS,
+                                value=True,
+                            ),
+                            sentence_condition=None,
+                        ),
+                        formula="earliest_start_date + adjusted_max_days - 90",
+                        floor=None,
+                        statute=None,
+                    )
+                ]
+            },
+        )
+
+    def test_person_with_every_condition_field(self) -> None:
+        self.engine.check_person_fields(
+            ArizonaPerson(is_temporary_release_eligible=False)
+        )
+
+    def test_person_missing_a_condition_field(self) -> None:
+        with self.assertRaisesRegex(
+            MissingPersonFieldError,
+            r"^The person has no value for \['is_temporary_release_eligible'\], "
+            r"which law regime \[TEST_REGIME\] has conditions on\. Provide a value "
+            r"for each\.$",
+        ):
+            self.engine.check_person_fields(NevadaPerson())
 
 
 if __name__ == "__main__":

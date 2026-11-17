@@ -28,13 +28,14 @@ from typing import Any
 import attr
 from jsonschema.exceptions import ValidationError
 
+from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.conditions import (
     AllOf,
     AnyOf,
     ConditionOperator,
     FieldCondition,
 )
-from recidiviz.sentence_calculator.models.inputs import TermType
+from recidiviz.sentence_calculator.models.inputs import Person, TermType
 from recidiviz.sentence_calculator.models.rules import (
     LAW_REGIME_SCHEMA_PATH,
     CreditCapRule,
@@ -49,12 +50,22 @@ from recidiviz.sentence_calculator.models.rules import (
     expression_variable_names,
     parse_state_conditions,
 )
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
+    NevadaPerson,
     NevadaSentence,
 )
 from recidiviz.tests.ingest import fixtures
+
+
+@attr.define(frozen=True, kw_only=True)
+class _PersonNamedLikeAValue(Person):
+    """A person with a field named like a calculation value."""
+
+    jail_credit_days: int = attr.ib(validator=attr_validators.is_int)
+
 
 _CATEGORY_E = FieldCondition(
     field="offense_category",
@@ -120,6 +131,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime.yaml"),
             sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
             shared_conditions=shared_conditions,
         )
 
@@ -242,6 +254,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime_credits.yaml"),
             sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
             shared_conditions=shared_conditions,
         )
 
@@ -389,6 +402,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime_term_multipliers.yaml"),
             sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
             shared_conditions={},
         )
 
@@ -430,6 +444,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime_daily_credits.yaml"),
             sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
             shared_conditions={},
         )
 
@@ -455,6 +470,54 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             "1.0 days per 6 days served", regime.credit_rates[0].rate_description
         )
 
+    def test_parse_projected_date_condition_on_person_field(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_person_field.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=ArizonaPerson,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            ProjectedDateCondition(
+                values_condition=FieldCondition(
+                    field="is_temporary_release_eligible",
+                    operator=ConditionOperator.EQUALS,
+                    value=True,
+                ),
+                sentence_condition=None,
+            ),
+            regime.projected_dates["temporary_release_date"][0].when,
+        )
+
+    def test_parse_projected_date_condition_on_missing_person_field(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[temporary_release_date\] "
+            r"entry \[temporary_release_date\]\. They use the field "
+            r"\[is_temporary_release_eligible\], which conditions here can't "
+            r"compare\. Fields they can compare: \['adjusted_max_days', ",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_person_field.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                shared_conditions={},
+            )
+
+    def test_parse_with_person_field_named_like_a_value(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Fields \['jail_credit_days'\] of \[_PersonNamedLikeAValue\] are "
+            r"named like calculation values\. Rename them\.$",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_daily_credits.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=_PersonNamedLikeAValue,
+                shared_conditions={},
+            )
+
     def test_parse_unknown_credit_unit_fails_schema(self) -> None:
         with self.assertRaisesRegex(
             ValidationError, r"^'WEEK' is not one of \['DAY', 'MONTH'\]"
@@ -462,6 +525,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_unknown_credit_unit.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -470,6 +534,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_rule_missing_name.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -489,6 +554,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     "us_xx_law_regime_projected_date_rule_missing_name.yaml"
                 ),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -499,6 +565,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_rule_missing_applies_to.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -512,6 +579,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_both_reductions.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -526,6 +594,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_unknown_condition_value.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -536,6 +605,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_applies_to_unknown_value.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -552,6 +622,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     "us_xx_law_regime_applies_to_unknown_condition_value.yaml"
                 ),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -568,6 +639,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     "us_xx_law_regime_projected_date_sentence_field.yaml"
                 ),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -584,6 +656,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     "us_xx_law_regime_projected_date_named_condition.yaml"
                 ),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -622,7 +695,10 @@ term_multipliers:
                 r"conditions, list them under all_of\.$",
             ):
                 LawRegime.from_yaml(
-                    yaml_path, sentence_class=NevadaSentence, shared_conditions={}
+                    yaml_path,
+                    sentence_class=NevadaSentence,
+                    person_class=NevadaPerson,
+                    shared_conditions={},
                 )
 
     def test_parse_merge_key(self) -> None:
@@ -637,6 +713,7 @@ term_multipliers:
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_merge_key.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -650,6 +727,7 @@ term_multipliers:
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_alias.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -663,6 +741,7 @@ term_multipliers:
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={"not_violent_or_sex": _CATEGORY_E},
             )
 
@@ -670,6 +749,7 @@ term_multipliers:
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime_whole_numbers.yaml"),
             sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
             shared_conditions={},
         )
 
@@ -681,6 +761,7 @@ term_multipliers:
         regime = LawRegime.from_yaml(
             fixtures.as_filepath("us_xx_law_regime_unquoted_dates.yaml"),
             sentence_class=_SentenceWithOffenseDate,
+            person_class=NevadaPerson,
             shared_conditions={},
         )
 
@@ -710,6 +791,7 @@ term_multipliers:
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_date_with_time.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -740,6 +822,7 @@ term_multipliers:
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_start_date_condition.yaml"),
                 sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
                 shared_conditions={},
             )
 
@@ -1313,6 +1396,74 @@ def _condition_slot_paths_in_type(field_type: Any, *, path: str) -> set[str]:
     if attr.has(field_type):
         return _condition_slot_paths(field_type, path=path)
     return set()
+
+
+class TestPersonConditionFieldNames(unittest.TestCase):
+    """Tests for LawRegime.person_condition_field_names."""
+
+    def test_projected_date_rule_and_floor_conditions(self) -> None:
+        """Person fields from a rule's when and its floor's when are listed;
+        calculation values and sentence fields are not."""
+        regime = _law_regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            projected_dates={
+                "expiration_date": [
+                    _date_rule(
+                        name="expiration_date",
+                        formula="earliest_start_date + adjusted_max_days",
+                        floor=None,
+                    )
+                ],
+                "release_date": [
+                    DateFormulaRule(
+                        name="release_date",
+                        description="Release 90 days early for an eligible person",
+                        when=ProjectedDateCondition(
+                            values_condition=AllOf(
+                                conditions=[
+                                    FieldCondition(
+                                        field="unadjusted_max_years",
+                                        operator=ConditionOperator.GREATER_THAN_OR_EQUAL,
+                                        value=3,
+                                    ),
+                                    FieldCondition(
+                                        field="is_temporary_release_eligible",
+                                        operator=ConditionOperator.EQUALS,
+                                        value=True,
+                                    ),
+                                ]
+                            ),
+                            sentence_condition=FieldCondition(
+                                field="offense_group",
+                                operator=ConditionOperator.EQUALS,
+                                value=NevadaOffenseGroup.VIOLENCE,
+                            ),
+                        ),
+                        formula="expiration_date - 90",
+                        floor=DateFloor(
+                            date="expiration_date",
+                            when=ProjectedDateCondition(
+                                values_condition=FieldCondition(
+                                    field="has_immigration_detainer",
+                                    operator=ConditionOperator.EQUALS,
+                                    value=True,
+                                ),
+                                sentence_condition=None,
+                            ),
+                        ),
+                        statute=None,
+                    )
+                ],
+            },
+        )
+
+        self.assertEqual(
+            ["has_immigration_detainer", "is_temporary_release_eligible"],
+            regime.person_condition_field_names,
+        )
+        self.assertEqual(["offense_group"], regime.sentence_condition_field_names)
 
 
 class TestSentenceConditionFieldNames(unittest.TestCase):

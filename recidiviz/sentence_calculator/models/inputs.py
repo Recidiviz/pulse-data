@@ -162,6 +162,21 @@ class Sentence(abc.ABC):
 
 
 @attr.define(frozen=True, kw_only=True)
+class Person(abc.ABC):
+    """Facts about the person whose sentences are calculated that no single
+    sentence carries, such as whether the person is eligible for a release
+    program. A projected date's when conditions compare them by field name.
+
+    Defines no fields itself. Each state subclasses it with the facts its
+    regimes read, the way it subclasses Sentence. Every field must have a type
+    conditions can compare and must never be None, since a regime's conditions
+    read it on every calculation. Use person_class from
+    recidiviz.sentence_calculator.models.state_inputs to find the subclass for
+    a state code.
+    """
+
+
+@attr.define(frozen=True, kw_only=True)
 class SentenceCalculationInput:
     """Used by the calculator to determine the path through the sentence graph
     that defines the end date.
@@ -175,3 +190,8 @@ class SentenceCalculationInput:
     )
     # Regime ID is used to load the regime rules in the calculator.
     law_regime_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    person: Person = attr.ib(
+        validator=attr.validators.instance_of(Person)  # type: ignore[type-abstract]
+    )
+    """The facts about the person the regime's conditions read, as the
+    state's Person subclass."""

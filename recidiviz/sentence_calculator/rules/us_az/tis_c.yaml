@@ -63,23 +63,56 @@ projected_dates:
   earned_release_credit_date_without_temporary_release:
     description: >-
       Earned Release Credit Date (ERCD) when the person is not released early
-      to community supervision: the SBD plus the days served once the release
+      on temporary release: the SBD plus the days served once the release
       credits are exhausted.
     formula: earliest_start_date + adjusted_max_days
 
-  # TODO(OBT-56088): This date applies only when the person is eligible for
-  # temporary release. Until the formulas can read a person-level eligibility
-  # flag, every sentence gets this date.
-  community_supervision_begin_date:
+  temporary_release_date:
     description: >-
-      Community Supervision Begin Date (CSBD): the temporary release date, 90
-      days of release credit before the ERCD. Release credits stop at release,
-      so this date is 90 times 6/7, or 77 days, before the ERCD computed
-      without temporary release.
+      Temporary Release (TR) date: the release from prison 90 days of release
+      credit before the ERCD, to community supervision when the court imposed
+      it and to absolute discharge when the court waived it. Release credits
+      stop at release, so this date is 90 times 6/7, or 77 days, before the
+      ERCD computed without temporary release.
+    when:
+      is_temporary_release_eligible: true
     formula: earned_release_credit_date_without_temporary_release - 77
 
-  earned_release_credit_date:
+  # TODO(OBT-56088): Whether community supervision follows the prison term is a
+  # fact about the last sentence in a consecutive chain, but a sentence
+  # condition holds when any sentence on the controlling path meets it. Read
+  # the flag off the final sentence once a condition can tell which that is.
+  community_supervision_begin_date:
     description: >-
-      Earned Release Credit Date (ERCD) with temporary release: 90 days after
-      the CSBD.
-    formula: community_supervision_begin_date + 90
+      Community Supervision Begin Date (CSBD): the temporary release date, when
+      the court imposed community supervision.
+    when:
+      is_temporary_release_eligible: true
+      sentence_condition_key:
+        is_community_supervision_imposed: true
+    formula: temporary_release_date
+
+  earned_release_credit_date:
+    - name: earned_release_credit_date_after_temporary_release
+      description: >-
+        Earned Release Credit Date (ERCD) with temporary release: 90 days after
+        the TR date.
+      when:
+        is_temporary_release_eligible: true
+      formula: temporary_release_date + 90
+    - name: earned_release_credit_date_served_in_prison
+      description: >-
+        Earned Release Credit Date (ERCD) for a person not eligible for
+        temporary release, who serves to the ERCD computed without it.
+      formula: earned_release_credit_date_without_temporary_release
+
+  absolute_discharge_date:
+    description: >-
+      Absolute Discharge Date (ADD) when the court waived community
+      supervision: the end of the sentence. Release credits keep accruing on
+      temporary release, so the person is discharged 77 days after the TR
+      date, on the ERCD computed without temporary release.
+    when:
+      sentence_condition_key:
+        is_community_supervision_imposed: false
+    formula: earned_release_credit_date_without_temporary_release

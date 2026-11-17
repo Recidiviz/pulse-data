@@ -14,20 +14,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for ArizonaSentence and its registration as Arizona's sentence class."""
+"""Tests for ArizonaSentence and ArizonaPerson and their registration as
+Arizona's input classes."""
 
 import unittest
 from datetime import date
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.conditions import (
+    person_condition_field_types,
     sentence_condition_field_types,
 )
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
-from recidiviz.sentence_calculator.models.state_inputs import sentence_class
+from recidiviz.sentence_calculator.models.state_inputs import (
+    person_class,
+    sentence_class,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaOffenseCategory,
     ArizonaOffenseGroup,
+    ArizonaPerson,
     ArizonaSentence,
 )
 
@@ -80,6 +86,22 @@ class TestArizonaSentence(unittest.TestCase):
                 "is_prison_a_condition_of_probation": bool,
             },
             sentence_condition_field_types(ArizonaSentence),
+        )
+
+
+class TestArizonaPerson(unittest.TestCase):
+    """Tests for ArizonaPerson and its registration as Arizona's person class."""
+
+    def test_registered_as_arizona_person_class(self) -> None:
+        self.assertIs(ArizonaPerson, person_class(StateCode.US_AZ))
+
+    def test_fields_conditions_can_compare(self) -> None:
+        """The regime files' when conditions can compare these fields of the
+        person, so a field dropped from this list silently stops being usable
+        in a rule."""
+        self.assertEqual(
+            {"is_temporary_release_eligible": bool},
+            person_condition_field_types(ArizonaPerson),
         )
 
 

@@ -62,23 +62,30 @@ projected_dates:
   dp_earned_release_credit_date_without_temporary_release:
     description: >-
       Variant of the DP Earned Release Credit Date for a person not released
-      early to community supervision: the SBD plus the days served once the
+      early on temporary release: the SBD plus the days served once the
       release credits are exhausted.
     formula: earliest_start_date + adjusted_max_days
 
-  # TODO(OBT-56088): This date applies only when the person is eligible for
-  # temporary release. Until the formulas can read a person-level eligibility
-  # flag, every sentence gets this date.
   dp_community_supervision_begin_date:
     description: >-
       DP Community Supervision Begin Date: the temporary release date, 90 days
       of release credit before the DP ERCD. Release credits stop at release, so
       this date is 90 times 0.7, or 63 days, before the DP ERCD computed
       without temporary release.
+    when:
+      is_temporary_release_eligible: true
     formula: dp_earned_release_credit_date_without_temporary_release - 63
 
   dp_earned_release_credit_date:
-    description: >-
-      DP Earned Release Credit Date with temporary release: 90 days after the
-      DP CSBD.
-    formula: dp_community_supervision_begin_date + 90
+    - name: dp_earned_release_credit_date_after_temporary_release
+      description: >-
+        DP Earned Release Credit Date with temporary release: 90 days after
+        the DP CSBD.
+      when:
+        is_temporary_release_eligible: true
+      formula: dp_community_supervision_begin_date + 90
+    - name: dp_earned_release_credit_date_served_in_prison
+      description: >-
+        DP Earned Release Credit Date for a person not eligible for temporary
+        release, who serves to the DP ERCD computed without it.
+      formula: dp_earned_release_credit_date_without_temporary_release

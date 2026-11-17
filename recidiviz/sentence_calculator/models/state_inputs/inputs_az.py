@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Arizona-specific Sentence input models."""
+"""Arizona-specific Sentence and Person input models."""
 
 from datetime import date
 
@@ -24,6 +24,7 @@ from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
     OffenseCategory,
     OffenseGroup,
+    Person,
     Sentence,
 )
 
@@ -112,3 +113,16 @@ class ArizonaSentence(Sentence):
         no severity order, so the sentence graph has nothing to break a tie on.
         The macro's tie-break order is not confirmed; OBT-56089 tracks it."""
         return (0,)
+
+
+@attr.define(frozen=True, kw_only=True)
+class ArizonaPerson(Person):
+    """Arizona-specific Person implementation: the facts about the person that
+    Arizona's law regimes read."""
+
+    is_temporary_release_eligible: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether ADCRR releases the person to temporary release, 90 days of
+    release credit before the earned release credit date. That release is to
+    community supervision when the court imposed it and to absolute discharge
+    when the court waived it. ADCRR decides eligibility, so the calculator
+    takes it as an input."""

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Nevada-specific Sentence input models."""
+"""Nevada-specific Sentence and Person input models."""
 
 from datetime import date
 from functools import total_ordering
@@ -25,6 +25,7 @@ from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
     OffenseCategory,
     OffenseGroup,
+    Person,
     Sentence,
 )
 from recidiviz.utils.types import assert_type
@@ -126,6 +127,12 @@ class NevadaSentence(Sentence):
             nevada_group_severity_rank(self.offense_group),
             nevada_category_severity_rank(self.offense_category),
         )
+
+
+@attr.define(frozen=True, kw_only=True)
+class NevadaPerson(Person):
+    """Nevada-specific Person implementation. No Nevada regime reads a fact
+    about the person, so it has no fields."""
 
 
 @total_ordering

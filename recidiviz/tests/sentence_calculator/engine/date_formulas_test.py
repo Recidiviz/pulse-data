@@ -20,6 +20,9 @@ import unittest
 from datetime import date
 from unittest import mock
 
+import attr
+
+from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.engine.date_formulas import (
     DateCalculationContext,
     evaluate_date_formulas,
@@ -29,7 +32,7 @@ from recidiviz.sentence_calculator.models.conditions import (
     ConditionOperator,
     FieldCondition,
 )
-from recidiviz.sentence_calculator.models.inputs import Sentence, Term
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence, Term
 from recidiviz.sentence_calculator.models.rules import (
     DateFloor,
     DateFormulaRule,
@@ -57,11 +60,22 @@ _ADJUSTED_MIN_DAYS = TrackedValue.input(474, "adjusted_min_days")
 _ADJUSTED_MAX_DAYS = TrackedValue.input(1186, "adjusted_max_days")
 
 
+@attr.define(frozen=True, kw_only=True)
+class _PersonWithEligibility(Person):
+    """A person with one flag, for conditions that compare the person's fields."""
+
+    is_release_eligible: bool = attr.ib(validator=attr_validators.is_bool)
+
+
+_INELIGIBLE_PERSON = _PersonWithEligibility(is_release_eligible=False)
+
+
 def _context(
     *,
     unadjusted_max_days: int,
     unadjusted_max_years: int,
     sentences: list[Sentence],
+    person: Person = _INELIGIBLE_PERSON,
 ) -> DateCalculationContext:
     return DateCalculationContext(
         earliest_start_date=_EARLIEST_START_DATE,
@@ -77,6 +91,7 @@ def _context(
         jail_credit_days=TrackedValue.input(0, "jail_credit_days"),
         good_time_days=TrackedValue.input(639, "good_time_days"),
         max_ped=TrackedValue.input(date(2026, 4, 19), "max_ped"),
+        person=person,
         sentences=sentences,
     )
 
@@ -139,8 +154,56 @@ _MANDATORY_PAROLE_RELEASE_DATE_RULES = [
 ]
 
 
+# Applies only to a person eligible for release.
+_RELEASE_DATE_RULES = [
+    _date_rule(
+        name="release_date",
+        when=ProjectedDateCondition(
+            values_condition=FieldCondition(
+                field="is_release_eligible",
+                operator=ConditionOperator.EQUALS,
+                value=True,
+            ),
+            sentence_condition=None,
+        ),
+        formula="projected_expiration_date - 90",
+        floor=None,
+    )
+]
+
+
 class TestEvaluateDateFormulas(unittest.TestCase):
     """Tests for evaluate_date_formulas."""
+
+    def test_date_conditioned_on_the_person_follows_the_flag(self) -> None:
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "release_date": _RELEASE_DATE_RULES,
+            }
+        )
+
+        eligible_dates = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1094,
+                unadjusted_max_years=2,
+                sentences=[_VIOLENT_SENTENCE],
+                person=_PersonWithEligibility(is_release_eligible=True),
+            ),
+        )
+        ineligible_dates = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1094,
+                unadjusted_max_years=2,
+                sentences=[_VIOLENT_SENTENCE],
+                person=_INELIGIBLE_PERSON,
+            ),
+        )
+
+        self.assertEqual(date(2028, 1, 2), eligible_dates["release_date"].value)
+        self.assertEqual(["projected_expiration_date"], list(ineligible_dates))
 
     def test_formula_using_another_date_is_evaluated_after_it(self) -> None:
         # Listed before the date it depends on.
@@ -737,3 +800,27 @@ class TestEvaluateDateFormulas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@attr.define(frozen=True, kw_only=True)
+class _PersonShadowingAFormulaVariable(Person):
+    """A person whose field is named like a computed value, which the regime
+    loader rejects for a registered Person subclass."""
+
+    unadjusted_max_years: int = attr.ib(validator=attr_validators.is_int)
+
+
+class TestDateCalculationContext(unittest.TestCase):
+    """Tests for DateCalculationContext."""
+
+    def test_computed_values_win_over_a_person_field_of_the_same_name(
+        self,
+    ) -> None:
+        context = _context(
+            unadjusted_max_days=1095,
+            unadjusted_max_years=3,
+            sentences=[_VIOLENT_SENTENCE],
+            person=_PersonShadowingAFormulaVariable(unadjusted_max_years=99),
+        )
+
+        self.assertEqual(3, context.condition_values()["unadjusted_max_years"])
