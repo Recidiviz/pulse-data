@@ -494,9 +494,6 @@ class StatePerson(
             exempted_states={
                 # TODO(#36562): Stop hydrating CO ingest data
                 StateCode.US_CO,
-                # TODO(#40486): Fix bad dates so all non-null dates fall within the bounds (1700-01-01, <current date>).
-                #  - Found dates as high as 2068-12-29.
-                StateCode.US_MA,
                 # TODO(#40487): Fix bad dates so all non-null dates fall within the bounds (1700-01-01, <current date>).
                 #  - Found dates as high as 9999-01-01.
                 StateCode.US_ME,
