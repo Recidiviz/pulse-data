@@ -71,6 +71,24 @@ _PROJECT_ID_URL = "project/project-id"
 _override_set = False
 
 
+def set_project_id_override_from_environment() -> None:
+    """Pins the project id to the GCP_PROJECT environment variable when it is set.
+
+    An entrypoint pod on Cloud Composer 3 runs in Google's tenant project, so the
+    metadata server there names the tenant project, not ours. The pod operator
+    passes GCP_PROJECT and the entrypoint executor calls this first, before any
+    client reads the project id. A pod on Composer 2 gets the same value either
+    way. Does nothing in development, where set_development_project_id_override
+    owns the override.
+    """
+    if environment.in_development():
+        return
+    project_id_override = os.getenv(environment.GCP_PROJECT)
+    if not project_id_override:
+        return
+    _set_project_id_override(project_id_override)
+
+
 def set_development_project_id_override(project_id_override: str) -> None:
     """Can be used when running the server for development (e.g. via docker-compose) to
     set the project id globally for all code running on that server.

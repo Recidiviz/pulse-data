@@ -64,6 +64,7 @@ from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     USER_WORKLOAD_SEPARATION_SPEC,
     KubernetesEntrypointResourceAllocator,
 )
+from recidiviz.airflow.dags.utils.environment import is_composer_3
 from recidiviz.airflow.dags.utils.kubernetes_pod_compute_resource_limits import (
     KubernetesPodComputeResourceLimits,
 )
@@ -328,6 +329,11 @@ def build_warm_pool_setup_and_teardown(
 
     @task(task_id="scale_up_warm_pool")
     def scale_up_warm_pool() -> None:
+        # Composer 3 blocks cluster-scoped objects such as the PriorityClass and
+        # provisions capacity for user pods on its own.
+        if is_composer_3():
+            logging.info("Composer 3 scales pods on demand; skipping warm pool")
+            return
         _create_priority_class_if_not_exists()
         for spec in specs:
             _create_warm_pool_pods(
@@ -344,6 +350,9 @@ def build_warm_pool_setup_and_teardown(
 
     @task(task_id="scale_down_warm_pool", trigger_rule=TriggerRule.ALL_DONE)
     def scale_down_warm_pool() -> None:
+        if is_composer_3():
+            logging.info("Composer 3 scales pods on demand; no warm pool to release")
+            return
         for spec in specs:
             _delete_warm_pool_pods(pool_name=pool_name, spec=spec)
 

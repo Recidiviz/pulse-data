@@ -115,7 +115,10 @@ from recidiviz.monitoring.providers import (
 from recidiviz.monitoring.trace import TRACER_NAME
 from recidiviz.utils import structured_logging
 from recidiviz.utils.environment import GCP_PROJECT_STAGING, in_development
-from recidiviz.utils.metadata import set_development_project_id_override
+from recidiviz.utils.metadata import (
+    set_development_project_id_override,
+    set_project_id_override_from_environment,
+)
 
 ENTRYPOINTS: Set[Type[EntrypointInterface]] = {
     ApplyDatasetProtectionTagsEntrypoint,
@@ -210,6 +213,8 @@ def quit_kubernetes_cloud_sql_proxy() -> None:
 if __name__ == "__main__":
     if in_development():
         set_development_project_id_override(GCP_PROJECT_STAGING)
+    else:
+        set_project_id_override_from_environment()
 
     set_meter_provider(create_monitoring_meter_provider())
     set_tracer_provider(create_monitoring_tracer_provider())

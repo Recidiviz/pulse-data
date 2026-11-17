@@ -17,14 +17,17 @@
 """Tests for the reusable warm-pool tasks."""
 # This module exercises warm_pool's module-private helpers directly.
 # pylint: disable=protected-access
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
 from airflow.decorators import dag
 from airflow.models.xcom_arg import PlainXComArg
+from airflow.operators.python import PythonOperator
 from kubernetes.client.rest import ApiException
 
 from recidiviz.airflow.dags.utils import warm_pool
+from recidiviz.airflow.dags.utils.environment import COMPOSER_VERSION
 from recidiviz.airflow.dags.utils.kubernetes_pod_compute_resource_limits import (
     KubernetesPodComputeResourceLimits,
 )
@@ -272,3 +275,38 @@ class TestBuildWarmPoolTasks(unittest.TestCase):
         self.assertEqual("scale_down_warm_pool", captured["teardown"].operator.task_id)
         # The teardown must not mask an upstream failure in the DAG run state.
         self.assertTrue(captured["teardown"].operator.is_teardown)
+
+    def test_composer_3_setup_and_teardown_touch_no_cluster_objects(self) -> None:
+        captured: dict[str, PlainXComArg] = {}
+
+        @dag(dag_id="warm_pool_composer_3_test_dag", schedule=None)
+        def _dag() -> None:
+            setup, teardown = build_warm_pool_setup_and_teardown(
+                pool_name="raw-data-import",
+                specs=[_SPEC],
+                pod_active_deadline_seconds=7200,
+                ready_timeout_seconds=60,
+            )
+            assert isinstance(setup, PlainXComArg)
+            assert isinstance(teardown, PlainXComArg)
+            captured["setup"] = setup
+            captured["teardown"] = teardown
+
+        _dag()
+        with patch.dict(os.environ, {COMPOSER_VERSION: "3.1.4"}), patch.object(
+            warm_pool, "_create_priority_class_if_not_exists"
+        ) as create_priority_class, patch.object(
+            warm_pool, "_create_warm_pool_pods"
+        ) as create_pods, patch.object(
+            warm_pool, "_wait_until_warm"
+        ) as wait_until_warm, patch.object(
+            warm_pool, "_delete_warm_pool_pods"
+        ) as delete_pods:
+            for xcom_arg in (captured["setup"], captured["teardown"]):
+                operator = xcom_arg.operator
+                assert isinstance(operator, PythonOperator)
+                operator.python_callable()
+        create_priority_class.assert_not_called()
+        create_pods.assert_not_called()
+        wait_until_warm.assert_not_called()
+        delete_pods.assert_not_called()

@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for utils/metadata.py."""
+import os
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -300,3 +301,22 @@ class MetadataTest(unittest.TestCase):
                 CloudRunMetadata.Service.ADMIN_PANEL
             )
         mock_sleep.assert_has_calls([call(2), call(4), call(6), call(8)])
+
+    # pylint: disable=protected-access
+    def test_project_id_override_from_environment(self) -> None:
+        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-456"}), patch(
+            "recidiviz.utils.environment.in_development", return_value=False
+        ):
+            metadata.set_project_id_override_from_environment()
+            try:
+                self.assertEqual("recidiviz-456", metadata.project_id())
+            finally:
+                del metadata._metadata_cache[metadata._PROJECT_ID_URL]
+                metadata._override_set = False
+
+    def test_project_id_override_from_environment_unset_does_nothing(self) -> None:
+        with patch.dict(os.environ, {}, clear=True), patch(
+            "recidiviz.utils.environment.in_development", return_value=False
+        ):
+            metadata.set_project_id_override_from_environment()
+        self.assertFalse(metadata._override_set)

@@ -37,6 +37,7 @@ from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     labels_from_arguments,
 )
 from recidiviz.airflow.tests.test_utils import AirflowIntegrationTest
+from recidiviz.utils.environment import GCP_PROJECT
 from recidiviz.utils.types import assert_type
 
 
@@ -292,3 +293,19 @@ class TestPodTaskExecutionTimeoutSerialization(AirflowIntegrationTest):
         self.assertEqual(
             datetime.timedelta(minutes=30), task.partial_kwargs["execution_timeout"]
         )
+
+
+class TestPodProjectIdVariable(unittest.TestCase):
+    """Every pod gets GCP_PROJECT so the entrypoint can pin its project id."""
+
+    def test_pod_env_carries_the_project(self) -> None:
+        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-testing"}):
+            operator = RecidivizKubernetesPodOperator(
+                task_id="raw_data_chunk_normalization", arguments=["run"]
+            )
+        env = {
+            var.name: var.value
+            for var in operator.env_vars
+            if isinstance(var, k8s.V1EnvVar)
+        }
+        self.assertEqual("recidiviz-testing", env[GCP_PROJECT])

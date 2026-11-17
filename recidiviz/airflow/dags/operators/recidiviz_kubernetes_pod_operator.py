@@ -51,6 +51,7 @@ from recidiviz.airflow.dags.utils.environment import (
 from recidiviz.persistence.database.schema_type import SchemaType
 from recidiviz.utils.environment import (
     DAG_ID,
+    GCP_PROJECT,
     MAP_INDEX,
     RECIDIVIZ_ENV,
     RUN_ID,
@@ -227,6 +228,9 @@ class RecidivizKubernetesPodOperator(KubernetesPodOperator):
             startup_timeout_seconds=12 * 60,
             env_vars=[
                 k8s.V1EnvVar(name="NAMESPACE", value="composer-user-workloads"),
+                # The entrypoint pins its project id to this; on Composer 3 the
+                # pod's metadata server names Google's tenant project instead.
+                k8s.V1EnvVar(name=GCP_PROJECT, value=project_id),
                 # TODO(census-instrumentation/opencensus-python#796)
                 k8s.V1EnvVar(
                     name=COMPOSER_ENVIRONMENT, value=get_composer_environment()
