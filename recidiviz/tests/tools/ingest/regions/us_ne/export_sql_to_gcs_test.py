@@ -32,6 +32,7 @@ from recidiviz.tools.ingest.regions.us_ne.export_sql_to_gcs import (
     UsNeGCSFileUploader,
     UsNeSqlServerConnectionManager,
     UsNeSqlTableToRawFileExporter,
+    parse_args,
     process_us_ne_database_export,
 )
 from recidiviz.tools.ingest.regions.us_ne.sql_to_gcs_export_config import (
@@ -58,6 +59,7 @@ class TestProcessUsNeDatabaseExport(unittest.TestCase):
                 region_raw_file_config=DirectIngestRegionRawFileConfig(
                     StateCode.US_NE.value
                 ),
+                include_all_columns=False,
             )
             for f in ["DCS_WEB.table_1", "DCS_WEB.table_2"]
         ]
@@ -105,6 +107,7 @@ class TestProcessUsNeDatabaseExport(unittest.TestCase):
                 region_raw_file_config=DirectIngestRegionRawFileConfig(
                     StateCode.US_NE.value
                 ),
+                include_all_columns=False,
             )
             for f in ["DCS_WEB.table_1", "DCS_WEB.table_2"]
         ]
@@ -137,6 +140,7 @@ class TestProcessUsNeDatabaseExport(unittest.TestCase):
                 region_raw_file_config=DirectIngestRegionRawFileConfig(
                     StateCode.US_NE.value
                 ),
+                include_all_columns=False,
             )
         ]
 
@@ -229,6 +233,7 @@ class TestUsNeSqlTableToRawFileExporter(unittest.TestCase):
                 region_raw_file_config=DirectIngestRegionRawFileConfig(
                     StateCode.US_NE.value
                 ),
+                include_all_columns=False,
             )
             mock_connection_manager.execute_query_with_batched_fetch.return_value = (
                 iter([["column1", "column2"], [(1, "data1"), (2, "data2")]])
@@ -262,6 +267,7 @@ class TestUsNeSqlTableToRawFileExporter(unittest.TestCase):
                 region_raw_file_config=DirectIngestRegionRawFileConfig(
                     StateCode.US_NE.value
                 ),
+                include_all_columns=False,
             )
             mock_connection_manager.execute_query_with_batched_fetch.return_value = (
                 iter([["column1", "column2"], [(1, "data1"), (2, "data2")]])
@@ -273,3 +279,35 @@ class TestUsNeSqlTableToRawFileExporter(unittest.TestCase):
             with open(file_name, "r", encoding="windows-1252") as f:
                 content = f.read()
                 self.assertEqual("column1‡column2†1‡data1†2‡data2†", content)
+
+
+class TestParseArgs(unittest.TestCase):
+    """Tests for the export script's command line argument parsing."""
+
+    def test_include_all_columns_defaults_to_false(self) -> None:
+        with patch("sys.argv", ["export_sql_to_gcs"]):
+            args = parse_args()
+
+        self.assertFalse(args.include_all_columns)
+
+    def test_include_all_columns_with_qualified_table_names(self) -> None:
+        with patch(
+            "sys.argv",
+            [
+                "export_sql_to_gcs",
+                "--qualified-table-names",
+                "DCS_WEB.Offense",
+                "--include-all-columns",
+                "True",
+            ],
+        ):
+            args = parse_args()
+
+        self.assertTrue(args.include_all_columns)
+        self.assertEqual(["DCS_WEB.Offense"], args.qualified_table_names)
+
+    def test_include_all_columns_without_qualified_table_names(self) -> None:
+        with patch(
+            "sys.argv", ["export_sql_to_gcs", "--include-all-columns", "True"]
+        ), self.assertRaises(SystemExit):
+            parse_args()

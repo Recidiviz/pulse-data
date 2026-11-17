@@ -69,6 +69,7 @@ class TestUsNeSqltoGCSExportTasks(unittest.TestCase):
             qualified_table_name="DCS_MVS.test_file_1",
             update_datetime=update_dt,
             region_raw_file_config=region_raw_file_config,
+            include_all_columns=False,
         )
         # Should set file tag the same as table name
         self.assertEqual(task.file_tag, "test_file_1")
@@ -95,3 +96,40 @@ class TestUsNeSqltoGCSExportTasks(unittest.TestCase):
                 else csv.QUOTE_MINIMAL
             ),
         )
+
+    def test_qualified_table_name_with_raw_file_config_columns(self) -> None:
+        region_raw_file_config = DirectIngestRegionRawFileConfig(StateCode.US_NE.value)
+        update_dt = datetime.datetime(2023, 1, 1)
+        raw_file_config = region_raw_file_config.raw_file_configs["Offense"]
+
+        task = UsNeSqltoGCSExportTask.for_qualified_table_name(
+            qualified_table_name="DCS_WEB.Offense",
+            update_datetime=update_dt,
+            region_raw_file_config=region_raw_file_config,
+            include_all_columns=False,
+        )
+
+        self.assertEqual(
+            task.columns, [col.name for col in raw_file_config.current_columns]
+        )
+
+    def test_qualified_table_name_include_all_columns(self) -> None:
+        region_raw_file_config = DirectIngestRegionRawFileConfig(StateCode.US_NE.value)
+        update_dt = datetime.datetime(2023, 1, 1)
+        raw_file_config = region_raw_file_config.raw_file_configs["Offense"]
+
+        task = UsNeSqltoGCSExportTask.for_qualified_table_name(
+            qualified_table_name="DCS_WEB.Offense",
+            update_datetime=update_dt,
+            region_raw_file_config=region_raw_file_config,
+            include_all_columns=True,
+        )
+
+        self.assertEqual(task.columns, ["*"])
+        self.assertEqual(task.file_tag, "Offense")
+        self.assertEqual(task.table_name, "Offense")
+        self.assertEqual(task.db, UsNeDatabaseName.DCS_WEB)
+        self.assertEqual(task.encoding, raw_file_config.encoding)
+        self.assertEqual(task.line_terminator, raw_file_config.line_terminator)
+        self.assertEqual(task.delimiter, raw_file_config.separator)
+        self.assertEqual(task.quoting_mode, raw_file_config.quoting_mode)
