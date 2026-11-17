@@ -34,6 +34,7 @@ from recidiviz.documents.store.document_metadata_table_query_builder import (
 )
 from recidiviz.documents.store.document_store_columns import (
     DOCUMENT_CONTENTS_ID_COLUMN_NAME,
+    DOCUMENT_UPDATE_DATETIME_COLUMN_NAME,
 )
 
 
@@ -111,10 +112,13 @@ class DocumentCollectionDiffQueryBuilder:
         )
 
         # Columns present in both new_docs and current_docs that we compare
-        # to detect updates (metadata or document content changes).
+        # to detect updates (metadata or document content changes). Comparing
+        # document_update_datetime lets a fix to how a collection fills it reach
+        # documents uploaded before the fix.
         comparable_columns = [
             *config.other_metadata_column_names,
             DOCUMENT_CONTENTS_ID_COLUMN_NAME,
+            DOCUMENT_UPDATE_DATETIME_COLUMN_NAME,
         ]
         changed_clause = " OR ".join(
             f"current_docs.{col} IS DISTINCT FROM new_docs.{col}"

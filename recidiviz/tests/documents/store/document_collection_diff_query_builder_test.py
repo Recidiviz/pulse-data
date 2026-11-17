@@ -109,6 +109,9 @@ class TestBuildDocumentDiffQuery(BigQueryEmulatorTestCase):
         - NOTE_3: exists in new but not current (added)
         - NOTE_5: exists in current but not new (deleted, NULL content)
         - NOTE_6: same content but note_type changed (metadata-only update)
+        - NOTE_7: same content and metadata, but the stored
+          document_update_datetime is null and the source now has a value
+          (datetime-only update)
         - NOTE_8: NULL document_text in source, filtered out of generation
           query so it never enters the diff
         """

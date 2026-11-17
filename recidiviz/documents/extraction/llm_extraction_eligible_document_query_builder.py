@@ -117,10 +117,12 @@ JOIN {contents_address.format_address_for_query()} document_contents
 -- to exactly one row per document_contents_id. The document_update_datetime we
 -- keep is used only to sort documents when batching processing across jobs, so
 -- it does not matter which of the shared documents' datetimes we associate with
--- the id; we keep the oldest.
+-- the id; we keep the oldest. NULLS LAST keeps a shared document's null datetime
+-- from beating its dated copies, since BigQuery sorts NULLs first ascending; a
+-- document whose every copy has a null datetime still fails loudly downstream.
 QUALIFY ROW_NUMBER() OVER (
     PARTITION BY {DOCUMENT_CONTENTS_ID_COLUMN_NAME}
-    ORDER BY latest_metadata.{DOCUMENT_UPDATE_DATETIME_COLUMN_NAME}
+    ORDER BY latest_metadata.{DOCUMENT_UPDATE_DATETIME_COLUMN_NAME} NULLS LAST
 ) = 1
 {self._order_by_clause()}
 {self._limit_clause()}"""

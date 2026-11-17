@@ -177,8 +177,9 @@ class LLMExtractionEligibleDocumentQueryBuilderTest(BigQueryEmulatorTestCase):
         # Un-narrowed: one row per live document_contents_id with its
         # document_length_bytes and document_update_datetime. Covers:
         # - CID_HELLO: single note, returned as-is.
-        # - CID_SHARED: identical text shared by P1/NOTE_2 (2026-03) and
-        #   P2/NOTE_3 (2026-02); dedupes to the oldest (2026-02).
+        # - CID_SHARED: identical text shared by P1/NOTE_2 (2026-03),
+        #   P2/NOTE_3 (2026-02), and P5/NOTE_6 (null datetime); dedupes to the
+        #   oldest non-null datetime (2026-02).
         # - CID_NEW: the latest metadata for P3/NOTE_4 supersedes CID_OLD, so
         #   CID_OLD never reaches latest_metadata and drops out.
         # - P4/NOTE_5: latest metadata has a null document_contents_id (deleted),
