@@ -211,6 +211,9 @@ from recidiviz.validation.views.state.invalid_release_reasons_for_temporary_cust
 from recidiviz.validation.views.state.jii_texting_multiple_welcome_messages import (
     JII_TEXTING_MULTIPLE_WELCOME_MESSAGES_VIEW_BUILDER,
 )
+from recidiviz.validation.views.state.jii_texting_no_recent_texts import (
+    JII_TEXTING_NO_RECENT_TEXTS_VIEW_BUILDER,
+)
 from recidiviz.validation.views.state.jii_texting_texts_missing_scheduled_contact import (
     JII_TEXTING_TEXTS_MISSING_SCHEDULED_CONTACT_VIEW_BUILDER,
 )
@@ -1487,6 +1490,10 @@ def get_all_validations() -> List[DataValidationCheck]:
         ExistenceDataValidationCheck(
             view_builder=JII_TEXTING_TEXTS_MISSING_SCHEDULED_CONTACT_VIEW_BUILDER,
             validation_category=ValidationCategory.CONSISTENCY,
+        ),
+        ExistenceDataValidationCheck(
+            view_builder=JII_TEXTING_NO_RECENT_TEXTS_VIEW_BUILDER,
+            validation_category=ValidationCategory.FRESHNESS,
         ),
         ExistenceDataValidationCheck(
             view_builder=US_AR_GED_COMPLETIONS_NO_DUPLICATE_PERSONS_VIEW_BUILDER,
