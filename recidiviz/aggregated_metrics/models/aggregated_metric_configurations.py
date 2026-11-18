@@ -35,6 +35,9 @@ from recidiviz.aggregated_metrics.models.aggregated_metric import (
     SumEventValueMetric,
     SumSpanDaysMetric,
 )
+from recidiviz.aggregated_metrics.models.aggregated_metric_configurations_utils import (
+    build_product_csat_metrics,
+)
 from recidiviz.calculator.query.state.views.analyst_data.insights_caseload_category_sessions import (
     CASELOAD_CATEGORIES_BY_CATEGORY_TYPE,
 )
@@ -65,6 +68,7 @@ from recidiviz.observations.span_type import SpanType
 from recidiviz.observations.views.spans.person.supervision_assessment_compliance_span import (
     ALL_ASSESSMENT_TYPES_VALUE,
 )
+from recidiviz.segment.product_type import ProductType
 from recidiviz.task_eligibility.task_completion_event_big_query_view_collector import (
     TaskCompletionEventBigQueryViewCollector,
 )
@@ -3146,6 +3150,51 @@ AVG_CSAT_SCORE = EventValueMetric(
     ),
     event_value_numeric="satisfaction_score",
     event_count_metric=CSAT_RESPONSES,
+)
+
+CSAT_RESPONSES_WORKFLOWS, AVG_CSAT_SCORE_WORKFLOWS = build_product_csat_metrics(
+    product_name="workflows",
+    product_display_name="Workflows",
+    product_types=[ProductType.WORKFLOWS, ProductType.CLIENT_PAGE],
+)
+
+CSAT_RESPONSES_TASKS, AVG_CSAT_SCORE_TASKS = build_product_csat_metrics(
+    product_name="tasks",
+    product_display_name="Tasks",
+    product_types=[ProductType.TASKS, ProductType.ROUTE_PLANNER],
+)
+
+CSAT_RESPONSES_INSIGHTS, AVG_CSAT_SCORE_INSIGHTS = build_product_csat_metrics(
+    product_name="insights",
+    product_display_name="Supervisor Homepage",
+    # SUPERVISOR_HOMEPAGE_OPPORTUNITIES_MODULE is the only supervisor homepage
+    # ProductType that page views are attributed to, so it covers every page under
+    # /insights, not just the opportunities module.
+    product_types=[ProductType.SUPERVISOR_HOMEPAGE_OPPORTUNITIES_MODULE],
+)
+
+(
+    CSAT_RESPONSES_SENTENCING_ASSESSMENT_REPORT,
+    AVG_CSAT_SCORE_SENTENCING_ASSESSMENT_REPORT,
+) = build_product_csat_metrics(
+    product_name="sentencing_assessment_report",
+    product_display_name="Sentencing Assessment Report",
+    product_types=[ProductType.SENTENCING_ASSESSMENT_REPORT],
+)
+
+CSAT_RESPONSES_MEETINGS, AVG_CSAT_SCORE_MEETINGS = build_product_csat_metrics(
+    product_name="meetings",
+    product_display_name="Meetings",
+    product_types=[ProductType.MEETINGS],
+)
+
+(
+    CSAT_RESPONSES_CASE_PLANNING_ASSISTANT,
+    AVG_CSAT_SCORE_CASE_PLANNING_ASSISTANT,
+) = build_product_csat_metrics(
+    product_name="case_planning_assistant",
+    product_display_name="Case Planning Assistant",
+    product_types=[ProductType.CASE_PLANNING_ASSISTANT],
 )
 
 INTERCOM_EMAILS_SENT = EventCountMetric(

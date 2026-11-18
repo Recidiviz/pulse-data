@@ -93,4 +93,6 @@ MEETINGS_IMPACT_LOOKER_METRICS: list[AggregatedMetric] = [
     metric_config.DISTINCT_ACTIVE_MEETINGS_USERS,
     metric_config.MEETINGS_STARTED,
     metric_config.MEETINGS_COMPLETED,
+    metric_config.CSAT_RESPONSES_MEETINGS,
+    metric_config.AVG_CSAT_SCORE_MEETINGS,
 ]
