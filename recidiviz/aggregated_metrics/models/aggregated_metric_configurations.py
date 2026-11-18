@@ -706,18 +706,19 @@ AVG_DAILY_POPULATION_TREATMENT_IN_PRISON = DailyAvgSpanCountMetric(
 
 _CUSTODY_LEVEL_SPAN_ATTRIBUTE_DICT: Dict[str, Union[str, List[str]]] = {
     "min": ["MINIMUM"],
+    "restrictive_min": ["RESTRICTIVE_MINIMUM"],
     "medium": ["MEDIUM"],
     "max": ["MAXIMUM"],
     "close": ["CLOSE"],
-    "other": 'NOT IN ("MINIMUM", "MEDIUM", "MAXIMUM", "CLOSE", "EXTERNAL_UNKNOWN", "INTERNAL_UNKNOWN")',
+    "other": 'NOT IN ("MINIMUM", "RESTRICTIVE_MINIMUM", "MEDIUM", "MAXIMUM", "CLOSE", "EXTERNAL_UNKNOWN", "INTERNAL_UNKNOWN")',
     "unknown": 'IN ("EXTERNAL_UNKNOWN", "INTERNAL_UNKNOWN") OR custody_level IS NULL',
 }
 AVG_DAILY_POPULATION_CUSTODY_LEVEL_METRICS = [
     DailyAvgSpanCountMetric(
         name=f"avg_population_{level}_custody",
-        display_name=f"Average Population: {level.capitalize()} Custody Level",
+        display_name=f"Average Population: {level.replace('_', ' ').title()} Custody Level",
         description=f"Average daily count of residents with "
-        f"{'an' if level[0] in 'aeiou' else 'a'} {level} custody level",
+        f"{'an' if level[0] in 'aeiou' else 'a'} {level.replace('_', ' ')} custody level",
         span_selector=SpanSelector(
             span_type=SpanType.CUSTODY_LEVEL_SESSION,
             span_conditions_dict={"custody_level": conditions},
