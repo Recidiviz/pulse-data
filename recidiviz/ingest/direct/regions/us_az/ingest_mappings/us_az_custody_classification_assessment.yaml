@@ -72,6 +72,36 @@ output:
                   - Highest
                 StateAssessmentLevel.MAXIMUM:
                   - Maximum
+          assessment_override_level:
+            $enum_mapping:
+              $raw_text: ASSIGNED_CUSTODY_LEVEL_DESC
+              $mappings:
+                StateAssessmentLevel.MINIMUM:
+                  - Minimum
+                  - Lowest
+                StateAssessmentLevel.LOW:
+                  - Low
+                StateAssessmentLevel.MEDIUM:
+                  - Medium
+                StateAssessmentLevel.MODERATE:
+                  - Moderate
+                StateAssessmentLevel.HIGH:
+                  - Close
+                  - High
+                StateAssessmentLevel.VERY_HIGH:
+                  - Highest
+                StateAssessmentLevel.MAXIMUM:
+                  - Maximum
+          assessment_subtype:
+            $conditional:
+              - $if:
+                  $equal:
+                    - IS_RECLASSIFICATION
+                    - $literal("TRUE")
+                $then: $literal_enum(StateAssessmentSubtype.REASSESSMENT)
+              - $else: $literal_enum(StateAssessmentSubtype.INITIAL)
+          assessment_decision: $literal_enum(StateAssessmentDecision.APPROVED)
+          assessment_decision_date: START_DTM
           assessment_metadata:
             $normalized_values_json_dict:
               ASSIGNED_CUSTODY_LEVEL_DESC: ASSIGNED_CUSTODY_LEVEL_DESC
