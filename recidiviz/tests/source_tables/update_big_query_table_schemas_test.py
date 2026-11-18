@@ -1754,6 +1754,7 @@ EXPECTED_DATAFLOW_OUTPUT_TABLES = [
     "us_nv_identity_fragment.identity_sex",
     "us_nv_identity_rejections.rejected_identity_cluster",
     "us_nv_identity_rejections.sentinel_stripped_identity_fragment",
+    "us_nv_ingest_view_results.person",
     "us_nv_normalized_state.state_assessment",
     "us_nv_normalized_state.state_charge_v2",
     "us_nv_normalized_state.state_charge_v2_state_sentence_association",

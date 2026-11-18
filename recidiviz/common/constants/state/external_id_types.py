@@ -156,6 +156,10 @@ US_NE_PAROLE_STAFF_ID: Final = "US_NE_PAROLE_STAFF_ID"
 # NE STAFF EMAIL
 US_NE_STAFF_EMAIL: Final = "US_NE_STAFF_EMAIL"
 
+# US_NV
+# NDOC person ID (sysoffenders.OFFENDERID), shared by all of a person's bookings
+US_NV_OFFENDERID: Final = "US_NV_OFFENDERID"
+
 
 # US_NY
 # NY State ID

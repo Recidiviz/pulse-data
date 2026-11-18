@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_state_person` to
+# the corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  OFFENDERID: STRING
+  FIRSTNAME: STRING
+  LASTNAME: STRING
+  birthdate: DATE
+unused_columns: []
+output:
+  # TODO(NV-80) Sparsely hydrated -- get more data to fill people out!
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OFFENDERID
+          id_type: $literal("US_NV_OFFENDERID")
+    # NDOC puts a person's middle name, when it has one, in FIRSTNAME.
+    full_name:
+      $person_name:
+        $given_names: FIRSTNAME
+        $surname: LASTNAME
+    birthdate: birthdate
