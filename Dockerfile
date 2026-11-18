@@ -15,7 +15,6 @@ RUN apt-get update -y && apt install -y \
     locales \
     git \
     libxml2-dev libxslt1-dev \
-    default-jre \
     libpq-dev \
     libgeos-dev \
     build-essential \

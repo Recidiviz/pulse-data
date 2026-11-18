@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       locales git build-essential \
       python3.11 python3.11-dev python3.11-venv python3-pip \
       libxml2-dev libxslt1-dev libpq-dev libgeos-dev \
-      default-jre freetds-dev unixodbc-dev \
+      freetds-dev unixodbc-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN locale-gen en_US.UTF-8

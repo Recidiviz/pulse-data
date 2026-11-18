@@ -17,7 +17,6 @@ RUN apt update -y && apt upgrade -y && \
     locales \
     git \
     libxml2-dev libxslt1-dev \
-    default-jre \
     libpq-dev \
     build-essential \
     python3.11-dev \
