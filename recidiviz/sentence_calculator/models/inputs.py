@@ -18,6 +18,7 @@
 
 import abc
 from abc import ABCMeta
+from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from enum import Enum, EnumMeta
@@ -69,6 +70,14 @@ class OffenseGroup(Enum, metaclass=_ABCEnumMeta):
 
     Defines no members itself. Each state supplies its own concrete group
     values.
+    """
+
+
+class CreditType(Enum, metaclass=_ABCEnumMeta):
+    """Abstract base for state-specific earned credit type enums.
+
+    Defines no members itself. Each state supplies its own concrete credit
+    types.
     """
 
 
@@ -174,6 +183,107 @@ class Person(abc.ABC):
     recidiviz.sentence_calculator.models.state_inputs to find the subclass for
     a state code.
     """
+
+
+@attr.define(frozen=True, kw_only=True)
+class CreditTarget:
+    """A term of one sentence that an earned credit is specified to reduce."""
+
+    sentence_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """ID of the sentence whose term the credit reduces."""
+
+    term: TermType = attr.ib(validator=attr.validators.in_(TermType))
+    """The term of that sentence the credit reduces."""
+
+
+@attr.define(frozen=True, kw_only=True)
+class EarnedCredit:
+    """A credit a person earned and the state recorded. It shortens the terms of
+    the sentences it reaches, as the law regime's earned credit rules decide."""
+
+    credit_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier that uniquely identifies this credit within a calculation."""
+
+    credit_type: CreditType = attr.ib(validator=attr.validators.instance_of(CreditType))
+    """The kind of credit, drawn from the state's own credit types."""
+
+    days: int = attr.ib(validator=attr_validators.is_int_strict)
+    """Days the credit takes off the terms it reaches. Negative for a credit that
+    adds days to those terms, such as a work credit later reversed. Can be 0."""
+
+    granted_date: date = attr.ib(validator=attr_validators.is_date)
+    """Date the state granted the credit."""
+
+    credit_type_description: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The state's description of the credit type, such as "Statutory Good Time"."""
+
+    note: str = attr.ib(validator=attr_validators.is_str)
+    """The note posted with the credit, such as "For maintaining a 4.0 GPA when
+    earning AA". Empty when the poster left no note."""
+
+    posted_by: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The user who posted the credit."""
+
+    period_start_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
+    """Start of the time period the credit applies to. None for a credit that
+    applies to something other than a date range, such as one term of one
+    sentence."""
+
+    period_end_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
+    """End of the time period the credit applies to. None for a credit that
+    applies to something other than a date range, such as one term of one
+    sentence."""
+
+    specified_terms: frozenset[CreditTarget] = attr.ib(
+        factory=frozenset, validator=attr_validators.is_frozenset_of(CreditTarget)
+    )
+    """The terms the state attached the credit to. Empty for a credit that is not
+    tied to particular terms."""
+
+    def __attrs_post_init__(self) -> None:
+        # TODO(NV-81): Surface a 0-day credit as a warning. The calculator still
+        # applies it, so anyone auditing the calculation can see which credit
+        # had 0 days.
+        if (
+            self.period_start_date is not None
+            and self.period_end_date is not None
+            and self.period_end_date < self.period_start_date
+        ):
+            raise ValueError(
+                f"Earned credit [{self.credit_id}] has a period end date "
+                f"[{self.period_end_date}] before its period start date "
+                f"[{self.period_start_date}]."
+            )
+
+
+@attr.define(frozen=True, kw_only=True)
+class EarnedCreditHistory:
+    """The credits the state has recorded for a person so far."""
+
+    current_date: date = attr.ib(validator=attr_validators.is_date)
+    """The present date, when the calculation runs. The calculator projects
+    credits only for time after this date."""
+
+    # TODO(NV-85): Check with the Nevada team whether projected credits such as
+    # WORK and STAT can show up with a granted_date after current_date. If they
+    # can, a regime with a credit rate counts those days twice, once as recorded
+    # and once as projected.
+    credits: Sequence[EarnedCredit] = attr.ib(
+        validator=attr_validators.is_sequence_of(EarnedCredit)
+    )
+    """Every credit the state has recorded, in any order. A credit can have a
+    granted_date after current_date."""
+
+    def __attrs_post_init__(self) -> None:
+        credit_id_counts = Counter(credit.credit_id for credit in self.credits)
+        duplicate_credit_ids = sorted(
+            credit_id for credit_id, count in credit_id_counts.items() if count > 1
+        )
+        if duplicate_credit_ids:
+            raise ValueError(
+                f"Earned credit IDs must be unique, but {duplicate_credit_ids} "
+                f"appear more than once."
+            )
 
 
 @attr.define(frozen=True, kw_only=True)

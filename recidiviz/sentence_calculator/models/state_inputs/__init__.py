@@ -23,6 +23,9 @@ import attr
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditTarget,
+    CreditType,
+    EarnedCredit,
     OffenseCategory,
     OffenseGroup,
     Person,
@@ -31,12 +34,14 @@ from recidiviz.sentence_calculator.models.inputs import (
     Term,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaCreditType,
     ArizonaOffenseCategory,
     ArizonaOffenseGroup,
     ArizonaPerson,
     ArizonaSentence,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -63,6 +68,9 @@ class _StateInputTypes:
     """The Person subclass, which declares the facts about the person the
     state's regimes read."""
 
+    credit_type_type: type[CreditType]
+    """The enum for the credit_type of the state's earned credits."""
+
 
 # Supporting a new state means adding its types here.
 _STATE_INPUT_TYPES: dict[StateCode, _StateInputTypes] = {
@@ -71,12 +79,14 @@ _STATE_INPUT_TYPES: dict[StateCode, _StateInputTypes] = {
         offense_category_type=ArizonaOffenseCategory,
         offense_group_type=ArizonaOffenseGroup,
         person_class=ArizonaPerson,
+        credit_type_type=ArizonaCreditType,
     ),
     StateCode.US_NV: _StateInputTypes(
         sentence_class=NevadaSentence,
         offense_category_type=NevadaOffenseCategory,
         offense_group_type=NevadaOffenseGroup,
         person_class=NevadaPerson,
+        credit_type_type=NevadaCreditType,
     ),
 }
 
@@ -137,3 +147,56 @@ def sentence_class(state_code: StateCode) -> type[Sentence]:
 def person_class(state_code: StateCode) -> type[Person]:
     """Returns the Person subclass state_code's calculations use."""
     return _state_input_types(state_code).person_class
+
+
+def credit_type_class(state_code: StateCode) -> type[CreditType]:
+    """Returns the enum of earned credit types state_code uses."""
+    return _state_input_types(state_code).credit_type_type
+
+
+def create_earned_credit(
+    *,
+    state_code: StateCode,
+    credit_id: str,
+    raw_credit_type: str,
+    days: int,
+    granted_date: date,
+    credit_type_description: str,
+    note: str,
+    posted_by: str,
+    period_start_date: date | None,
+    period_end_date: date | None,
+    specified_terms: frozenset[CreditTarget] = frozenset(),
+) -> EarnedCredit | None:
+    """Builds an EarnedCredit whose credit_type is raw_credit_type parsed into
+    state_code's credit types. Returns None, skipping the credit, when
+    raw_credit_type isn't one of state_code's credit types."""
+    credit_type_type = credit_type_class(state_code)
+    if not credit_type_type.__members__:
+        raise ValueError(
+            f"State [{state_code.value}] has no earned credit types, so credit "
+            f"[{credit_id}] of type [{raw_credit_type}] can't be built. Add the "
+            f"state's credit types to {credit_type_type.__name__}."
+        )
+    try:
+        credit_type = credit_type_type(raw_credit_type)
+    except ValueError:
+        # TODO(NV-81): Pass the skipped credit back up the stack as a warning.
+        # TODO(NV-82): Skipping unknown credit types suits SB 413, since 413
+        # sentences shouldn't use most types of credit. Each law regime will need
+        # to say which credit types it takes, with an allowlist of the types it
+        # accepts, a denylist of the types it rejects, or acceptance of every
+        # credit regardless of type (perhaps an empty denylist).
+        return None
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=credit_type,
+        days=days,
+        granted_date=granted_date,
+        credit_type_description=credit_type_description,
+        note=note,
+        posted_by=posted_by,
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+        specified_terms=specified_terms,
+    )

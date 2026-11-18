@@ -22,6 +22,7 @@ import attr
 
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditType,
     OffenseCategory,
     OffenseGroup,
     Person,
@@ -56,6 +57,11 @@ class ArizonaOffenseGroup(OffenseGroup):
 
     # For fields that are present but not one of the above known types
     UNKNOWN = "UNKNOWN"
+
+
+class ArizonaCreditType(CreditType):
+    """Arizona's earned credit types. Arizona's law regimes don't use recorded
+    credits yet, so this has no members and building an Arizona credit raises."""
 
 
 @attr.define(frozen=True, kw_only=True)

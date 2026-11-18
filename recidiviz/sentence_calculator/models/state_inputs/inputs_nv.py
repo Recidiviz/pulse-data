@@ -23,6 +23,7 @@ import attr
 
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditType,
     OffenseCategory,
     OffenseGroup,
     Person,
@@ -59,6 +60,27 @@ class NevadaOffenseGroup(OffenseGroup):
 
     # For fields that are present but not one of the above known types
     UNKNOWN = "UNKNOWN"
+
+
+class NevadaCreditType(CreditType):
+    """The kinds of earned credit NDOC records.
+
+    STAT is statutory good time under NRS 209.4465(1). WORK is the credit for
+    diligence in labor and study under NRS 209.4465(2).
+
+    NDOC also records 200+ credit types whose codes start with MR_, such as
+    MR_SV_EC. Many of them are for individual programs, but some may be credits
+    the calculator needs to handle.
+    """
+
+    WORK = "WORK"
+    STAT = "STAT"
+    FISCAL = "FISCAL"
+    FLAT = "FLAT"
+    CS_JC = "CS_JC"
+    WORK_ADJUST = "WORK_ADJUST"
+    FLAT_ADJUST = "FLAT_ADJUST"
+    MR_SV_EC = "MR_SV_EC"
 
 
 # Ranked most to least severe. UNKNOWN is least severe since it carries no severity

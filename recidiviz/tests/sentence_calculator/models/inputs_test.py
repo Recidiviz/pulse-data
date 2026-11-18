@@ -1,0 +1,165 @@
+# Recidiviz - a data platform for criminal justice reform
+# Copyright (C) 2026 Recidiviz, Inc.
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+# =============================================================================
+"""Tests for the earned credit models in
+recidiviz/sentence_calculator/models/inputs.py."""
+
+import unittest
+from datetime import date
+
+from recidiviz.sentence_calculator.models.inputs import (
+    CreditTarget,
+    EarnedCredit,
+    EarnedCreditHistory,
+    TermType,
+)
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaCreditType
+
+
+def _credit(
+    credit_id: str = "C1",
+    *,
+    days: int = 20,
+    granted_date: date = date(2024, 2, 1),
+    posted_by: str = "test_user_1",
+    period_start_date: date | None = date(2024, 1, 1),
+    period_end_date: date | None = date(2024, 1, 31),
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=NevadaCreditType.STAT,
+        days=days,
+        granted_date=granted_date,
+        credit_type_description="Statutory Good Time",
+        note="",
+        posted_by=posted_by,
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+    )
+
+
+class TestEarnedCredit(unittest.TestCase):
+    """Tests for EarnedCredit."""
+
+    def test_specified_terms_default_to_empty(self) -> None:
+        self.assertEqual(frozenset(), _credit().specified_terms)
+
+    def test_credit_can_name_the_terms_it_reduces(self) -> None:
+        targets = frozenset(
+            {
+                CreditTarget(sentence_id="S1", term=TermType.MIN_TERM),
+                CreditTarget(sentence_id="S1", term=TermType.MAX_TERM),
+            }
+        )
+        credit = EarnedCredit(
+            credit_id="C3",
+            credit_type=NevadaCreditType.MR_SV_EC,
+            days=60,
+            granted_date=date(2024, 3, 15),
+            credit_type_description="Meritorious Credit",
+            note="For maintaining a 4.0 GPA when earning AA",
+            posted_by="test_user_2",
+            period_start_date=None,
+            period_end_date=None,
+            specified_terms=targets,
+        )
+        self.assertEqual(targets, credit.specified_terms)
+        self.assertIsNone(credit.period_start_date)
+        self.assertIsNone(credit.period_end_date)
+
+    def test_negative_days_are_allowed(self) -> None:
+        self.assertEqual(-10, _credit(days=-10).days)
+
+    def test_zero_days_are_allowed(self) -> None:
+        self.assertEqual(0, _credit(days=0).days)
+
+    def test_empty_credit_id_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            _credit("")
+
+    def test_credit_type_must_be_a_credit_type(self) -> None:
+        with self.assertRaises(TypeError):
+            EarnedCredit(
+                credit_id="C1",
+                credit_type="STAT",  # type: ignore[arg-type]
+                days=20,
+                granted_date=date(2024, 2, 1),
+                credit_type_description="Statutory Good Time",
+                note="",
+                posted_by="test_user_1",
+                period_start_date=date(2024, 1, 1),
+                period_end_date=date(2024, 1, 31),
+            )
+
+    def test_empty_posted_by_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            _credit(posted_by="")
+
+    def test_single_day_period_is_allowed(self) -> None:
+        credit = _credit(
+            period_start_date=date(2024, 1, 15), period_end_date=date(2024, 1, 15)
+        )
+        self.assertEqual(date(2024, 1, 15), credit.period_end_date)
+
+    def test_period_end_before_start_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Earned credit \[C1\] has a period end date \[2024-01-01\] before its "
+            r"period start date \[2024-01-31\]",
+        ):
+            _credit(
+                period_start_date=date(2024, 1, 31), period_end_date=date(2024, 1, 1)
+            )
+
+    def test_credit_target_requires_a_term_type(self) -> None:
+        with self.assertRaises(ValueError):
+            CreditTarget(sentence_id="S1", term="min_term")  # type: ignore[arg-type]
+
+
+class TestEarnedCreditHistory(unittest.TestCase):
+    """Tests for EarnedCreditHistory."""
+
+    def test_credits_granted_through_the_current_date_are_accepted(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2024, 3, 1),
+            credits=[
+                _credit("C1", granted_date=date(2024, 2, 1)),
+                _credit("C2", granted_date=date(2024, 3, 1)),
+            ],
+        )
+        self.assertEqual(["C1", "C2"], [c.credit_id for c in history.credits])
+
+    def test_history_with_no_credits_is_allowed(self) -> None:
+        history = EarnedCreditHistory(current_date=date(2024, 3, 1), credits=[])
+        self.assertEqual([], list(history.credits))
+
+    def test_duplicate_credit_ids_raise(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"must be unique, but \['C1'\] appear more than once"
+        ):
+            EarnedCreditHistory(
+                current_date=date(2024, 3, 1), credits=[_credit("C1"), _credit("C1")]
+            )
+
+    def test_credit_granted_after_the_current_date_is_accepted(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2024, 3, 1),
+            credits=[
+                _credit("C1", granted_date=date(2024, 3, 1)),
+                _credit("C2", granted_date=date(2024, 3, 2)),
+            ],
+        )
+        self.assertEqual(["C1", "C2"], [c.credit_id for c in history.credits])
