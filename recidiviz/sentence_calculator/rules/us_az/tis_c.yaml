@@ -8,9 +8,8 @@ description: >-
 # Truth in Sentencing period ends 2001-08-08 or 2001-08-18. Move this date to
 # 2001-08-19 if it is the later one.
 effective_date: "2001-08-09"
-# Arizona counts a term in calendar days from the date it starts, which is the
-# method ADCRR's electronic calculation uses rather than the worksheet's 30-day
-# months.
+# Terms convert by the calendar for now. Whether ACIS counts calendar days or
+# 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
 
 # Release credits accrue on every day served, jail credit included, so a term

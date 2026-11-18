@@ -54,6 +54,7 @@ _NO_ADJUSTMENT_ENGINE = RuleEngine(
         use_calendar_term_conversion=False,
         days_per_month=30.0,
         days_per_year=365.0,
+        months_to_days=None,
         term_multipliers=[],
         credit_rates=[],
         credit_caps=[],
@@ -68,6 +69,7 @@ _CALENDAR_NO_ADJUSTMENT_ENGINE = RuleEngine(
         use_calendar_term_conversion=True,
         days_per_month=30.0,
         days_per_year=365.0,
+        months_to_days=None,
         term_multipliers=[],
         credit_rates=[],
         credit_caps=[],
@@ -1012,6 +1014,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
                 use_calendar_term_conversion=False,
                 days_per_month=30.0,
                 days_per_year=365.0,
+                months_to_days=None,
                 term_multipliers=[
                     TermMultiplierRule(
                         name="half_term_reduction",
@@ -1092,6 +1095,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
                 use_calendar_term_conversion=True,
                 days_per_month=30.0,
                 days_per_year=365.0,
+                months_to_days=None,
                 term_multipliers=[],
                 credit_rates=[],
                 credit_caps=[],

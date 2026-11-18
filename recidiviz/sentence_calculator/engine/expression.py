@@ -45,7 +45,10 @@ from dateutil.relativedelta import relativedelta
 
 from recidiviz.sentence_calculator.models.rules import (
     EXPRESSION_BINARY_OPERATORS,
+    EXPRESSION_DURATION_FUNCTIONS,
+    EXPRESSION_NUMERIC_FUNCTIONS,
     duration_call_parts,
+    expression_call_name,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 
@@ -202,6 +205,9 @@ def _evaluate_expression(
     date plus or minus one moves by that many calendar years or months, so
     2024-02-29 - months(12) is 2023-02-28. Whole days already added to a date
     move it before a duration does. A duration can't be used any other way.
+
+    The functions floor(x), ceil(x), max(a, b), and min(a, b) take numbers and
+    return a number, so ceil(365 / 2) is 183.
     """
     # Keyed by name, in the order the expression first uses each one.
     used_variables: dict[str, TrackedValue[Any]] = {}
@@ -220,6 +226,21 @@ def _evaluate_expression(
         if unit == "months":
             return relativedelta(months=count)
         raise ValueError(f"Unexpected duration function: [{unit}]")
+
+    def evaluate_function(
+        name: str, arguments: list[Fraction | _PendingDate | relativedelta]
+    ) -> Fraction:
+        """Returns the value of the numeric function name applied to arguments,
+        which must all be numbers."""
+        numbers: list[Fraction] = []
+        for argument in arguments:
+            if not isinstance(argument, Fraction):
+                raise expression_error(
+                    f"calls {name}() on [{argument}], but its arguments must be "
+                    f"numbers."
+                )
+            numbers.append(argument)
+        return Fraction(EXPRESSION_NUMERIC_FUNCTIONS[name].apply(*numbers))
 
     def to_finite_fraction(value: int | float, *, description: str) -> Fraction:
         """Returns value as an exact fraction, raising if it is infinite or NaN.
@@ -270,7 +291,14 @@ def _evaluate_expression(
                 node.op, evaluate_node(node.left), evaluate_node(node.right)
             )
         if isinstance(node, ast.Call):
-            return evaluate_duration(node)
+            function_name = expression_call_name(
+                node, expression=expression, rule_name=rule_name
+            )
+            if function_name in EXPRESSION_DURATION_FUNCTIONS:
+                return evaluate_duration(node)
+            return evaluate_function(
+                function_name, [evaluate_node(argument) for argument in node.args]
+            )
         raise expression_error(f"uses unsupported syntax [{type(node).__name__}].")
 
     def out_of_range_date_error(pending_date: _PendingDate) -> ValueError:

@@ -6,9 +6,8 @@ description: >-
   credit date, and community supervision of one seventh of the term kept in
   exact days.
 effective_date: "1994-01-01"
-# Arizona counts a term in calendar days from the date it starts, which is the
-# method ADCRR's electronic calculation uses rather than the worksheet's 30-day
-# months.
+# Terms convert by the calendar for now. Whether ACIS counts calendar days or
+# 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
 
 # Release credits accrue on every day served, jail credit included, so a term

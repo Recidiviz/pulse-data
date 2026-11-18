@@ -136,6 +136,7 @@ def _regime(
     credit_rates: list[CreditRateRule],
     credit_caps: list[CreditCapRule],
     use_calendar_term_conversion: bool,
+    months_to_days: list[int] | None = None,
 ) -> LawRegime:
     return LawRegime(
         name="TEST_REGIME",
@@ -144,6 +145,7 @@ def _regime(
         use_calendar_term_conversion=use_calendar_term_conversion,
         days_per_month=30.0,
         days_per_year=365.0,
+        months_to_days=months_to_days,
         term_multipliers=term_multipliers,
         credit_rates=credit_rates,
         credit_caps=credit_caps,
@@ -171,6 +173,44 @@ class TestTermToDays(unittest.TestCase):
 
         self.assertEqual(428, days.value)
         self.assertEqual("1y × 365.0 + 2m × 30.0 + 3d = 428 days", days.formula)
+
+    def test_flat_conversion_reads_the_months_table(self) -> None:
+        regime = _regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            use_calendar_term_conversion=False,
+            months_to_days=[30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
+        )
+
+        days = _term_to_days(
+            term=Term(years=1, months=7, days=3),
+            label="S1.original_max_days",
+            start_date=TrackedValue.input(date(2024, 1, 1), "S1.retro_date"),
+            regime=regime,
+        )
+
+        # 7 months is 213 days in the table, not the 210 of 7 × 30.
+        self.assertEqual(581, days.value)
+        self.assertEqual("1y × 365.0 + 7m by table (213) + 3d = 581 days", days.formula)
+
+    def test_flat_conversion_counts_months_past_twelve_as_years(self) -> None:
+        regime = _regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            use_calendar_term_conversion=False,
+            months_to_days=[30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
+        )
+
+        days = _term_to_days(
+            term=Term(months=18),
+            label="S1.original_max_days",
+            start_date=TrackedValue.input(date(2024, 1, 1), "S1.retro_date"),
+            regime=regime,
+        )
+
+        self.assertEqual(365 + 182, days.value)
 
     def test_calendar_conversion_counts_leap_day(self) -> None:
         regime = _regime(

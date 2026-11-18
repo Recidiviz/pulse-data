@@ -6,9 +6,8 @@ description: >-
   release credit date, and community supervision of one seventh of the term,
   rounded up to a whole month at 16 or more days.
 effective_date: "1995-07-13"
-# Arizona counts a term in calendar days from the date it starts, which is the
-# method ADCRR's electronic calculation uses rather than the worksheet's 30-day
-# months.
+# Terms convert by the calendar for now. Whether ACIS counts calendar days or
+# 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
 
 # The dates are computed exactly as in tis_c.yaml. The only difference between

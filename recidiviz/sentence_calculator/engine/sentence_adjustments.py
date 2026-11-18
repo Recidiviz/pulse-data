@@ -57,6 +57,7 @@ from recidiviz.sentence_calculator.models.outputs import (
     TrackedSentenceAdjustment,
 )
 from recidiviz.sentence_calculator.models.rules import (
+    MONTHS_PER_YEAR,
     CreditRateUnit,
     LawRegime,
     credit_rate_description,
@@ -91,7 +92,8 @@ def _term_to_days(
     one year term starting 2024-01-01 is 366 days (because 2024 is a leap year with
     366 days). Otherwise it is
     years * regime.days_per_year + months * regime.days_per_month + days,
-    with each product truncated to an int.
+    with each product truncated to an int, or with the months read from the
+    regime's months_to_days table when it has one.
 
     Args:
         term: The term to convert.
@@ -118,17 +120,34 @@ def _term_to_days(
         )
 
     year_days = int(term.years * regime.days_per_year)
-    month_days = int(term.months * regime.days_per_month)
+    if regime.months_to_days is None:
+        month_days = int(term.months * regime.days_per_month)
+        month_formula = f"{term.months}m × {regime.days_per_month}"
+    else:
+        month_days = _months_to_days_by_table(term.months, regime.months_to_days)
+        month_formula = f"{term.months}m by table ({month_days})"
     total = year_days + month_days + term.days
     return TrackedValue(
         value=total,
         label=label,
         sources=(years, months, days),
         formula=(
-            f"{term.years}y × {regime.days_per_year} + "
-            f"{term.months}m × {regime.days_per_month} + {term.days}d = {total} days"
+            f"{term.years}y × {regime.days_per_year} + {month_formula} + "
+            f"{term.days}d = {total} days"
         ),
     )
+
+
+def _months_to_days_by_table(months: int, months_to_days: list[int]) -> int:
+    """Returns the number of days in months, computed from a regime's
+    months_to_days table, which gives the days in 1 through 12 months. Each whole
+    year of months counts as the 12-month entry, so 18 months is the 12-month
+    entry plus the 6-month entry."""
+    whole_years, remaining_months = divmod(months, MONTHS_PER_YEAR)
+    days = whole_years * months_to_days[-1]
+    if remaining_months:
+        days += months_to_days[remaining_months - 1]
+    return days
 
 
 def _jail_credit_to_days(

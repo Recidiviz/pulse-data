@@ -180,14 +180,14 @@ class TestEvaluateDaysExpression(unittest.TestCase):
                 rule_name="credit_cap",
             )
 
-    def test_function_other_than_a_duration_is_unsupported(self) -> None:
+    def test_unknown_function_is_unsupported(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Expression \[max\(1, 2\)\] in rule \[credit_cap\] calls \[max\], but "
-            r"the only functions are \['years', 'months'\]\.$",
+            r"^Expression \[abs\(-2\)\] in rule \[credit_cap\] calls \[abs\], but "
+            r"the only functions are \['years', 'months', 'floor', 'ceil', 'max', 'min'\]\.$",
         ):
             evaluate_days_expression(
-                expression="max(1, 2)",
+                expression="abs(-2)",
                 variables={},
                 label="S1.credit_cap",
                 rule_name="credit_cap",
@@ -585,6 +585,116 @@ class TestEvaluateDateExpression(unittest.TestCase):
                 label="release_date",
                 rule_name="release_date",
             )
+
+
+class TestExpressionFunctions(unittest.TestCase):
+    """Tests for the functions an expression can call on numbers."""
+
+    def _days(self, expression: str, **variables: int) -> int:
+        return evaluate_days_expression(
+            expression=expression,
+            variables={
+                name: TrackedValue.input(value, name)
+                for name, value in variables.items()
+            },
+            label="result",
+            rule_name="test_rule",
+        ).value
+
+    def test_floor_and_ceil(self) -> None:
+        self.assertEqual(-4, self._days("floor(-7 / 2)"))
+        self.assertEqual(-3, self._days("ceil(-7 / 2)"))
+        self.assertEqual(3, self._days("floor(7 / 2)"))
+        self.assertEqual(4, self._days("ceil(7 / 2)"))
+        self.assertEqual(7, self._days("ceil(7)"))
+
+    def test_max_and_min(self) -> None:
+        self.assertEqual(
+            365, self._days("max(adjusted_min_days, 365)", adjusted_min_days=100)
+        )
+        self.assertEqual(
+            100, self._days("min(adjusted_min_days, 365)", adjusted_min_days=100)
+        )
+        self.assertEqual(5, self._days("max(5, 5)"))
+        self.assertEqual(5, self._days("min(5, 5)"))
+
+    def test_functions_nest_and_track_their_variables(self) -> None:
+        days = TrackedValue.input(1000, "adjusted_max_days")
+        credit = TrackedValue.input(3, "jail_credit_days")
+
+        self.assertEqual(
+            TrackedValue(
+                value=167,
+                label="result",
+                sources=(days, credit),
+                rule_name="test_rule",
+                formula="ceil(max(adjusted_max_days, jail_credit_days) / 6)",
+            ),
+            evaluate_days_expression(
+                expression="ceil(max(adjusted_max_days, jail_credit_days) / 6)",
+                variables={"adjusted_max_days": days, "jail_credit_days": credit},
+                label="result",
+                rule_name="test_rule",
+            ),
+        )
+
+    def test_function_in_a_date_formula(self) -> None:
+        start = TrackedValue.input(date(2010, 2, 2), "sentence_begin_date")
+        days = TrackedValue.input(3650, "unadjusted_max_days")
+
+        self.assertEqual(
+            TrackedValue(
+                value=date(2011, 10, 4),
+                label="half_term_date",
+                sources=(start, days),
+                rule_name="half_term_date",
+                formula="sentence_begin_date + ceil(unadjusted_max_days / 6)",
+            ),
+            evaluate_date_expression(
+                expression="sentence_begin_date + ceil(unadjusted_max_days / 6)",
+                variables={"sentence_begin_date": start, "unadjusted_max_days": days},
+                label="half_term_date",
+                rule_name="half_term_date",
+            ),
+        )
+
+    def test_function_on_a_date_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[floor\(start_date\)\] in rule \[test_rule\] calls "
+            r"floor\(\) on \[2025-01-01\], but its arguments must be numbers\.$",
+        ):
+            evaluate_days_expression(
+                expression="floor(start_date)",
+                variables={
+                    "start_date": TrackedValue.input(date(2025, 1, 1), "start_date")
+                },
+                label="result",
+                rule_name="test_rule",
+            )
+
+    def test_function_on_a_duration_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[max\(months\(6\), 1\)\] in rule \[test_rule\] calls "
+            r"max\(\) on \[relativedelta\(months=\+6\)\], but its arguments must "
+            r"be numbers\.$",
+        ):
+            self._days("max(months(6), 1)")
+
+    def test_wrong_number_of_arguments_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[max\(1\)\] in rule \[test_rule\] calls \[max\(1\)\], "
+            r"but max\(\) takes 2 arguments, e\.g\. max\(a, b\)\.$",
+        ):
+            self._days("max(1)")
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[floor\(1, 2\)\] in rule \[test_rule\] calls "
+            r"\[floor\(1, 2\)\], but floor\(\) takes 1 argument, e\.g\. floor\(x\)\.$",
+        ):
+            self._days("floor(1, 2)")
 
 
 if __name__ == "__main__":

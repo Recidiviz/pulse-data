@@ -57,6 +57,7 @@ import operator
 import os
 from collections.abc import Callable, Hashable, Mapping
 from enum import Enum
+from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
@@ -140,6 +141,46 @@ def values_condition_field_types(person_class: type[Person]) -> dict[str, type]:
 # projected_expiration_date - months(12). Each takes a whole number, and a date
 # plus or minus one moves by that many calendar years or months.
 EXPRESSION_DURATION_FUNCTIONS = ("years", "months")
+
+
+@attr.define(frozen=True, kw_only=True)
+class ExpressionFunction:
+    """A function a rule expression can call on numbers, e.g. ceil(x)."""
+
+    argument_count: int = attr.ib(validator=attr_validators.is_positive_int)
+    """How many arguments the function takes."""
+
+    apply: Callable[..., int | Fraction] = attr.ib(
+        validator=attr.validators.is_callable()
+    )
+    """Computes the function's value from its arguments, which are exact
+    fractions."""
+
+
+# The functions a rule expression can call on numbers, keyed by name. Each
+# argument is itself an expression, e.g. ceil(unadjusted_max_days / 7) or
+# max(adjusted_min_days, 365).
+EXPRESSION_NUMERIC_FUNCTIONS: dict[str, ExpressionFunction] = {
+    "floor": ExpressionFunction(argument_count=1, apply=math.floor),
+    "ceil": ExpressionFunction(argument_count=1, apply=math.ceil),
+    "max": ExpressionFunction(argument_count=2, apply=max),
+    "min": ExpressionFunction(argument_count=2, apply=min),
+}
+
+# Every function a rule expression can call, with how many arguments each takes.
+EXPRESSION_FUNCTION_ARGUMENT_COUNTS: dict[str, int] = {
+    **{name: 1 for name in EXPRESSION_DURATION_FUNCTIONS},
+    **{name: f.argument_count for name, f in EXPRESSION_NUMERIC_FUNCTIONS.items()},
+}
+
+# How the unsupported-syntax error describes what an expression can contain.
+EXPRESSION_SYNTAX_DESCRIPTION = (
+    "Expressions can use numbers, variable names, parentheses, unary minus, "
+    "the operators +, -, *, /, and //, the duration functions years(n) and "
+    "months(n), and the functions floor(x), ceil(x), max(a, b), and min(a, b)."
+)
+
+MONTHS_PER_YEAR = 12
 
 # The applies_to value for a term that a reduction comes off for every sentence
 # the rule applies to.
@@ -323,14 +364,7 @@ def duration_call_parts(
         isinstance(call.func, ast.Name)
         and call.func.id in EXPRESSION_DURATION_FUNCTIONS
     ):
-        # TODO(NV-9): _expression_error in engine/expression.py builds this same
-        # "Expression [...] in rule [...]" prefix for the engine's errors. We might
-        # want to extract it somewhere this module can import and generalize it.
-        raise ValueError(
-            f"Expression [{expression}] in rule [{rule_name}] calls "
-            f"[{ast.unparse(call.func)}], but the only functions are "
-            f"{list(EXPRESSION_DURATION_FUNCTIONS)}."
-        )
+        raise _unknown_function_error(call, expression=expression, rule_name=rule_name)
     unit = call.func.id
     count = (
         call.args[0].value
@@ -346,28 +380,70 @@ def duration_call_parts(
     return unit, count
 
 
-def expression_variable_names(*, expression: str, rule_name: str) -> set[str]:
-    """Returns the names of the variables expression uses, raising if it is not
-    valid syntax or uses syntax the engine can't evaluate. A duration function
-    such as months in months(12) isn't a variable."""
+def _unknown_function_error(
+    call: ast.Call, *, expression: str, rule_name: str
+) -> ValueError:
+    """Returns the error for a call to a function the engine doesn't evaluate."""
+    # TODO(NV-9): _expression_error in engine/expression.py builds this same
+    # "Expression [...] in rule [...]" prefix for the engine's errors. We might
+    # want to extract it somewhere this module can import and generalize it.
+    return ValueError(
+        f"Expression [{expression}] in rule [{rule_name}] calls "
+        f"[{ast.unparse(call.func)}], but the only functions are "
+        f"{list(EXPRESSION_FUNCTION_ARGUMENT_COUNTS)}."
+    )
+
+
+def expression_call_name(call: ast.Call, *, expression: str, rule_name: str) -> str:
+    """Takes a parsed function call and returns the name of the function it
+    calls, raising if that is not a function the engine evaluates or if the call
+    has the wrong number of arguments. A duration function's one argument must
+    be a whole number; every other function's arguments are expressions."""
+    if not (
+        isinstance(call.func, ast.Name)
+        and call.func.id in EXPRESSION_FUNCTION_ARGUMENT_COUNTS
+    ):
+        raise _unknown_function_error(call, expression=expression, rule_name=rule_name)
+    name = call.func.id
+    if name in EXPRESSION_DURATION_FUNCTIONS:
+        duration_call_parts(call, expression=expression, rule_name=rule_name)
+        return name
+    argument_count = EXPRESSION_FUNCTION_ARGUMENT_COUNTS[name]
+    if call.keywords or len(call.args) != argument_count:
+        example_arguments = ", ".join(("x",) if argument_count == 1 else ("a", "b"))
+        raise ValueError(
+            f"Expression [{expression}] in rule [{rule_name}] calls "
+            f"[{ast.unparse(call)}], but {name}() takes {argument_count} "
+            f"argument{'' if argument_count == 1 else 's'}, e.g. {name}({example_arguments})."
+        )
+    return name
+
+
+def _parse_expression(*, expression: str, rule_name: str) -> ast.Expression:
+    """Returns expression parsed, raising if it is not valid syntax."""
     try:
-        tree = ast.parse(expression, mode="eval")
+        return ast.parse(expression, mode="eval")
     except SyntaxError as e:
         raise ValueError(
             f"Expression [{expression}] in rule [{rule_name}] is not valid syntax."
         ) from e
-    duration_function_nodes = set()
+
+
+def expression_variable_names(*, expression: str, rule_name: str) -> set[str]:
+    """Returns the names of the variables expression uses, raising if it is not
+    valid syntax or uses syntax the engine can't evaluate. A function name, such
+    as 'months' in months(12), isn't a variable."""
+    tree = _parse_expression(expression=expression, rule_name=rule_name)
+    function_name_nodes = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            duration_call_parts(node, expression=expression, rule_name=rule_name)
-            duration_function_nodes.add(node.func)
+            expression_call_name(node, expression=expression, rule_name=rule_name)
+            function_name_nodes.add(node.func)
             continue
         if not isinstance(node, _EXPRESSION_NODE_TYPES):
             raise ValueError(
                 f"Expression [{expression}] in rule [{rule_name}] uses unsupported "
-                f"syntax [{type(node).__name__}]. Expressions can use numbers, "
-                f"variable names, parentheses, unary minus, the operators +, -, *, "
-                f"/, and //, and the duration functions years(n) and months(n)."
+                f"syntax [{type(node).__name__}]. {EXPRESSION_SYNTAX_DESCRIPTION}"
             )
         if not isinstance(node, ast.Constant):
             continue
@@ -387,7 +463,7 @@ def expression_variable_names(*, expression: str, rule_name: str) -> set[str]:
     return {
         node.id
         for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and node not in duration_function_nodes
+        if isinstance(node, ast.Name) and node not in function_name_nodes
     }
 
 
@@ -918,6 +994,15 @@ class LawRegime:
     """Days in a year for flat term conversion. Unused when
     use_calendar_term_conversion is on."""
 
+    months_to_days: list[int] | None = attr.ib(
+        validator=attr.validators.optional(attr_validators.is_list_of(int))
+    )
+    """The days in 1 through 12 months, in order, for flat term conversion by a
+    state whose fixed table is not a multiple of days_per_month. Months past 12
+    count as whole years of the 12-month entry. None to convert months as
+    months × days_per_month. Unused, and so not allowed, when
+    use_calendar_term_conversion is on."""
+
     term_multipliers: list[TermMultiplierRule] = attr.ib(
         validator=attr_validators.is_list_of(TermMultiplierRule)
     )
@@ -1039,7 +1124,30 @@ class LawRegime:
                 f"date depends on itself."
             ) from e
 
+    def _check_months_to_days(self) -> None:
+        """Raises if the months_to_days table is malformed or would go unused."""
+        if self.months_to_days is None:
+            return
+        if len(self.months_to_days) != MONTHS_PER_YEAR or any(
+            days <= previous_days
+            for previous_days, days in zip(
+                [0, *self.months_to_days], self.months_to_days
+            )
+        ):
+            raise ValueError(
+                f"Law regime [{self.name}] has months_to_days {self.months_to_days}, "
+                f"but the table must give the days in 1 through {MONTHS_PER_YEAR} "
+                f"months, each more than the last."
+            )
+        if self.use_calendar_term_conversion:
+            raise ValueError(
+                f"Law regime [{self.name}] has a months_to_days table, but "
+                f"use_calendar_term_conversion is on, so terms convert by the "
+                f"calendar and the table is never read. Remove one of them."
+            )
+
     def __attrs_post_init__(self) -> None:
+        self._check_months_to_days()
         if self.term_multipliers and self.credit_rates:
             raise ValueError(
                 f"Law regime [{self.name}] has both term_multipliers and "
@@ -1192,6 +1300,7 @@ class LawRegime:
             or False,
             days_per_month=days_per_month or DEFAULT_DAYS_PER_MONTH,
             days_per_year=days_per_year or DEFAULT_DAYS_PER_YEAR,
+            months_to_days=yaml_dict.pop_list_optional("months_to_days", int),
             term_multipliers=[
                 TermMultiplierRule.from_yaml_dict(rule_dict, parser=sentence_parser)
                 for rule_dict in yaml_dict.pop_dicts_optional("term_multipliers") or []

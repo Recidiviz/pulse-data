@@ -11,6 +11,12 @@
     "use_calendar_term_conversion": { "type": "boolean" },
     "days_per_month": { "type": "number", "exclusiveMinimum": 0 },
     "days_per_year": { "type": "number", "exclusiveMinimum": 0 },
+    "months_to_days": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": { "type": "integer", "minimum": 1 }
+    },
     "conditions": {
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/sentence_condition" }

@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime whose months_to_days table stops at 11 months.
+effective_date: "2020-01-01"
+months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334]

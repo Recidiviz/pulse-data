@@ -7,9 +7,8 @@ description: >-
   credit date. From 1990-09-27, some statutes make the person serve a quarter
   of the time to parole eligibility before credits start to accrue.
 effective_date: "1986-08-13"
-# Arizona counts a term in calendar days from the date it starts, which is the
-# method ADCRR's electronic calculation uses rather than the worksheet's 30-day
-# months.
+# Terms convert by the calendar for now. Whether ACIS counts calendar days or
+# 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
 
 # Credits accrue on every day served, jail credit included, rounded up to the

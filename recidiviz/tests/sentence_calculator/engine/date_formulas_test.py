@@ -121,6 +121,7 @@ def _regime(projected_dates: dict[str, list[DateFormulaRule]]) -> LawRegime:
         use_calendar_term_conversion=False,
         days_per_month=30.0,
         days_per_year=365.0,
+        months_to_days=None,
         term_multipliers=[],
         credit_rates=[],
         credit_caps=[],

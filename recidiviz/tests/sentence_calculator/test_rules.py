@@ -101,6 +101,7 @@ def _law_regime(
         use_calendar_term_conversion=False,
         days_per_month=30.0,
         days_per_year=365.0,
+        months_to_days=None,
         term_multipliers=term_multipliers,
         credit_rates=credit_rates,
         credit_caps=credit_caps,
@@ -146,6 +147,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 days_per_month=30.44,
                 # Not set in the file, so it gets the default.
                 days_per_year=365.0,
+                months_to_days=None,
                 term_multipliers=[
                     TermMultiplierRule(
                         name="other_offense_term_reduction",
@@ -267,6 +269,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 days_per_month=30.44,
                 # Not set in the file, so it gets the default.
                 days_per_year=365.0,
+                months_to_days=None,
                 term_multipliers=[],
                 credit_rates=[
                     CreditRateRule(
@@ -524,6 +527,28 @@ class TestLawRegimeFromYaml(unittest.TestCase):
         ):
             LawRegime.from_yaml(
                 fixtures.as_filepath("us_xx_law_regime_unknown_credit_unit.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                shared_conditions={},
+            )
+
+    def test_parse_months_to_days_table(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_months_to_days.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
+            regime.months_to_days,
+        )
+
+    def test_parse_short_months_to_days_table_fails_schema(self) -> None:
+        with self.assertRaisesRegex(ValidationError, r"is too short"):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_short_months_to_days.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 shared_conditions={},
@@ -1194,8 +1219,9 @@ class TestLawRegimeValidation(unittest.TestCase):
             r"^Expression \[earliest_start_date\.year \+ adjusted_min_days\] in rule "
             r"\[parole_eligibility_date\] uses unsupported syntax \[Attribute\]\. "
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
-            r"the operators \+, -, \*, /, and //, and the duration functions "
-            r"years\(n\) and months\(n\)\.$",
+            r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
+            r"months\(n\), and the functions floor\(x\), "
+            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -1728,15 +1754,15 @@ class TestRuleValidation(unittest.TestCase):
     def test_cap_with_unsupported_syntax(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Expression \[min\(sentence_length_days, 365\)\] in rule "
-            r"\[credit_cap\] calls \[min\], but the only functions are "
-            r"\['years', 'months'\]\.$",
+            r"^Expression \[abs\(sentence_length_days\)\] in rule "
+            r"\[credit_cap\] calls \[abs\], but the only functions are "
+            r"\['years', 'months', 'floor', 'ceil', 'max', 'min'\]\.$",
         ):
             CreditCapRule(
                 name="credit_cap",
                 description="Credits against the min term are capped at a year",
                 when=None,
-                max_credit_days="min(sentence_length_days, 365)",
+                max_credit_days="abs(sentence_length_days)",
                 binds=frozenset({TermType.MIN_TERM}),
                 statute=None,
             )
@@ -1782,8 +1808,9 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"^Expression \[earliest_start_date\.year \+ 1\] in rule \[test_rule\] "
             r"uses unsupported syntax \[Attribute\]\. "
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
-            r"the operators \+, -, \*, /, and //, and the duration functions "
-            r"years\(n\) and months\(n\)\.$",
+            r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
+            r"months\(n\), and the functions floor\(x\), "
+            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="earliest_start_date.year + 1", rule_name="test_rule"
@@ -1795,8 +1822,9 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"^Expression \[adjusted_max_days \*\* 2\] in rule \[test_rule\] uses "
             r"unsupported syntax \[Pow\]\. "
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
-            r"the operators \+, -, \*, /, and //, and the duration functions "
-            r"years\(n\) and months\(n\)\.$",
+            r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
+            r"months\(n\), and the functions floor\(x\), "
+            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="adjusted_max_days ** 2", rule_name="test_rule"
@@ -1808,8 +1836,9 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"^Expression \[adjusted_max_days > 1094\] in rule \[test_rule\] uses "
             r"unsupported syntax \[Compare\]\. "
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
-            r"the operators \+, -, \*, /, and //, and the duration functions "
-            r"years\(n\) and months\(n\)\.$",
+            r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
+            r"months\(n\), and the functions floor\(x\), "
+            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="adjusted_max_days > 1094", rule_name="test_rule"
@@ -1852,6 +1881,94 @@ class TestExpressionVariableNames(unittest.TestCase):
                 expression=f"adjusted_max_days * {'9' * 400}", rule_name="test_rule"
             ),
         )
+
+
+class TestMonthsToDays(unittest.TestCase):
+    """Tests for a regime's months_to_days table."""
+
+    _TABLE = [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
+
+    def _regime(
+        self, *, months_to_days: list[int] | None, use_calendar_term_conversion: bool
+    ) -> LawRegime:
+        return LawRegime(
+            name="TEST_REGIME",
+            description="Test regime",
+            effective_date=date(2020, 1, 1),
+            use_calendar_term_conversion=use_calendar_term_conversion,
+            days_per_month=30.0,
+            days_per_year=365.0,
+            months_to_days=months_to_days,
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            projected_dates={},
+        )
+
+    def test_table_with_flat_conversion(self) -> None:
+        regime = self._regime(
+            months_to_days=self._TABLE, use_calendar_term_conversion=False
+        )
+        self.assertEqual(self._TABLE, regime.months_to_days)
+
+    def test_table_with_calendar_conversion_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has a months_to_days table, but "
+            r"use_calendar_term_conversion is on, so terms convert by the calendar "
+            r"and the table is never read\. Remove one of them\.$",
+        ):
+            self._regime(months_to_days=self._TABLE, use_calendar_term_conversion=True)
+
+    def test_table_with_eleven_entries_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has months_to_days \[30, 60, 91, 121, 152, "
+            r"182, 213, 243, 273, 304, 334\], but the table must give the days in 1 "
+            r"through 12 months, each more than the last\.$",
+        ):
+            self._regime(
+                months_to_days=self._TABLE[:11], use_calendar_term_conversion=False
+            )
+
+    def test_table_that_does_not_increase_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"each more than the last\.$"):
+            self._regime(
+                months_to_days=[*self._TABLE[:6], 182, *self._TABLE[7:]],
+                use_calendar_term_conversion=False,
+            )
+
+
+class TestExpressionFunctionCalls(unittest.TestCase):
+    """Tests for how expression_variable_names checks function calls."""
+
+    def test_function_arguments_are_variables(self) -> None:
+        self.assertEqual(
+            {"adjusted_min_days", "jail_credit_days"},
+            expression_variable_names(
+                expression="max(adjusted_min_days, jail_credit_days) + ceil(1 / 2)",
+                rule_name="test_rule",
+            ),
+        )
+
+    def test_wrong_number_of_arguments(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[min\(adjusted_min_days\)\] in rule \[test_rule\] calls "
+            r"\[min\(adjusted_min_days\)\], but min\(\) takes 2 arguments, "
+            r"e\.g\. min\(a, b\)\.$",
+        ):
+            expression_variable_names(
+                expression="min(adjusted_min_days)", rule_name="test_rule"
+            )
+
+    def test_keyword_argument(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expression \[floor\(x=1\)\] in rule \[test_rule\] calls "
+            r"\[floor\(x=1\)\], but floor\(\) takes 1 argument, e\.g\. floor\(x\)\.$",
+        ):
+            expression_variable_names(expression="floor(x=1)", rule_name="test_rule")
 
 
 if __name__ == "__main__":
