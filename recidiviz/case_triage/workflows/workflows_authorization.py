@@ -79,6 +79,9 @@ def on_successful_authorization(claims: Dict[str, Any]) -> None:
     g.authenticated_user_external_id = (
         None if is_recidiviz_or_csg else app_metadata.get("externalId")
     )
+    # The admin panel roster has no name for some users, so these may be None.
+    g.authenticated_user_given_names = app_metadata.get("firstName")
+    g.authenticated_user_surname = app_metadata.get("lastName")
 
     g.feature_variants = get_active_feature_variants(
         app_metadata.get("featureVariants", {}),

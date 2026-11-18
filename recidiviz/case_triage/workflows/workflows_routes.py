@@ -82,6 +82,10 @@ from recidiviz.case_triage.workflows.writeback.route_helpers import (
     handle_writeback,
     handle_writeback_enqueue,
 )
+from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
+    UsAzContactNoteRequestData,
+    UsAzContactNoteWritebackExecutor,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
     UsCoContactNoteWritebackExecutor,
@@ -135,12 +139,17 @@ from recidiviz.workflows.querier.querier import WorkflowsQuerier
 from recidiviz.workflows.types import OpportunityConfigResponse, WorkflowsSystemType
 
 ContactNoteRequest = Annotated[
-    Union[UsTnContactNoteRequestData, UsCoContactNoteRequestData],
+    Union[
+        UsAzContactNoteRequestData,
+        UsCoContactNoteRequestData,
+        UsTnContactNoteRequestData,
+    ],
     Discriminator("state_code"),
 ]
 _contact_note_adapter: TypeAdapter[ContactNoteRequestData] = TypeAdapter(
     ContactNoteRequest
 )
+
 
 if in_gcp():
     cloud_run_metadata = CloudRunMetadata.build_from_metadata_server(
@@ -396,6 +405,20 @@ def create_workflows_api_blueprint() -> Blueprint:
         )
 
         match parsed_request_body:
+            case UsAzContactNoteRequestData():
+                # The Cloud Tasks redelivery has no Auth0 token, so it uses the
+                # author name the first call put in the queued payload.
+                return writeback_or_enqueue_fn(
+                    UsAzContactNoteWritebackExecutor(
+                        parsed_request_body
+                        if g.is_cloud_task_request
+                        else parsed_request_body.with_author_name(
+                            is_recidiviz_user=g.is_recidiviz_user,
+                            given_names=g.authenticated_user_given_names,
+                            surname=g.authenticated_user_surname,
+                        )
+                    )
+                )
             case UsCoContactNoteRequestData():
                 return writeback_or_enqueue_fn(
                     UsCoContactNoteWritebackExecutor(parsed_request_body)

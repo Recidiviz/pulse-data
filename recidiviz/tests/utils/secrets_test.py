@@ -21,6 +21,7 @@
 from typing import Callable
 from unittest.mock import MagicMock, patch
 
+import pytest
 from google.cloud import exceptions
 from google.cloud.secretmanager_v1 import AccessSecretVersionResponse, SecretPayload
 from mock import Mock
@@ -117,6 +118,28 @@ class TestSecrets:
         ):
             actual = secrets.get_secret("top_track")
             assert actual is None
+
+    @patch("recidiviz.utils.secrets.get_secret", return_value="Olson")
+    def test_get_required_secret_returns_value(self, _get_secret: MagicMock) -> None:
+        assert secrets.get_required_secret("top_track") == "Olson"
+
+    @patch("recidiviz.utils.secrets.get_secret", return_value=None)
+    def test_get_required_secret_missing_raises(self, _get_secret: MagicMock) -> None:
+        with pytest.raises(
+            ValueError,
+            match=r"^Missing secret \[top_track\]\. Add it to Secret Manager in this "
+            r"project\.$",
+        ):
+            secrets.get_required_secret("top_track")
+
+    @patch("recidiviz.utils.secrets.get_secret", return_value="")
+    def test_get_required_secret_empty_raises(self, _get_secret: MagicMock) -> None:
+        with pytest.raises(
+            ValueError,
+            match=r"^Missing secret \[top_track\]\. Add it to Secret Manager in this "
+            r"project\.$",
+        ):
+            secrets.get_required_secret("top_track")
 
 
 def write_to_local(name: str, value: str) -> None:

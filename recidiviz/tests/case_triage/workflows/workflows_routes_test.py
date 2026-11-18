@@ -40,6 +40,11 @@ from recidiviz.case_triage.workflows.workflows_routes import (
     PROXY_ALLOWED_URL_SECRETS,
     create_workflows_api_blueprint,
 )
+from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
+    UsAzCaseNoteType,
+    UsAzContactCode,
+    UsAzContactNoteRequestData,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
 )
@@ -111,6 +116,8 @@ class WorkflowsBlueprintTestCase(TestCase):
         successful_authorization_handler: Callable = on_successful_authorization,
         external_id: Optional[str] = None,
         routes: Optional[Dict[str, bool]] = None,
+        first_name: Optional[str] = None,
+        last_name: Optional[str] = None,
     ) -> Callable:
         if allowed_states is None:
             allowed_states = []
@@ -124,6 +131,8 @@ class WorkflowsBlueprintTestCase(TestCase):
                     "allowedStates": allowed_states,
                     "externalId": external_id,
                     "routes": routes,
+                    "firstName": first_name,
+                    "lastName": last_name,
                 },
                 f"{os.environ['AUTH0_CLAIM_NAMESPACE']}/email_address": email_address,
             }
@@ -900,6 +909,237 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         )
         mock_task_manager.return_value.create_task.assert_not_called()
         mock_interface.assert_called_once_with(expected_data)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsAzContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_az_success(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_az",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        request_body = {
+            "stateCode": "US_AZ",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_AZ_ADC_NUMBER",
+            "staffId": STAFF_ID,
+            "staffIdType": "US_AZ_PERSON_ID",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactCodes": ["Face to Face", "Residence"],
+            "noteType": "Field Visit",
+            "noteBody": "Test note body",
+            "shouldQueueTask": False,
+        }
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_AZ/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json=request_body,
+            )
+
+        expected_data = UsAzContactNoteRequestData(
+            state_code="US_AZ",
+            should_queue_task=False,
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type="US_AZ_ADC_NUMBER",
+            staff_id=STAFF_ID,
+            staff_id_type="US_AZ_PERSON_ID",
+            contact_note_date_time=datetime.datetime(2023, 1, 1, 1, 23, 45),
+            contact_codes=[UsAzContactCode.FACE_TO_FACE, UsAzContactCode.RESIDENCE],
+            note_type=UsAzCaseNoteType.FIELD_VISIT,
+            note_body="Test note body",
+            author_given_names="Jane",
+            author_surname="Smith",
+        )
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_interface.assert_called_once_with(expected_data)
+        mock_interface.return_value.execute.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsAzContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_az_replaces_author_name_in_request(
+        self,
+        _mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_az",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        request_body = {
+            "stateCode": "US_AZ",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_AZ_ADC_NUMBER",
+            "staffId": STAFF_ID,
+            "staffIdType": "US_AZ_PERSON_ID",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactCodes": ["Face to Face", "Residence"],
+            "noteType": "Field Visit",
+            "noteBody": "Test note body",
+            "shouldQueueTask": False,
+            "authorGivenNames": "Robert",
+            "authorSurname": "Jones",
+        }
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_AZ/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json=request_body,
+            )
+
+        expected_data = UsAzContactNoteRequestData(
+            state_code="US_AZ",
+            should_queue_task=False,
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type="US_AZ_ADC_NUMBER",
+            staff_id=STAFF_ID,
+            staff_id_type="US_AZ_PERSON_ID",
+            contact_note_date_time=datetime.datetime(2023, 1, 1, 1, 23, 45),
+            contact_codes=[UsAzContactCode.FACE_TO_FACE, UsAzContactCode.RESIDENCE],
+            note_type=UsAzCaseNoteType.FIELD_VISIT,
+            note_body="Test note body",
+            author_given_names="Jane",
+            author_surname="Smith",
+        )
+        mock_interface.assert_called_once_with(expected_data)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsAzContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_az_recidiviz_user_is_not_named(
+        self,
+        _mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz",
+            allowed_states=["US_AZ"],
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        request_body = {
+            "stateCode": "US_AZ",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_AZ_ADC_NUMBER",
+            "staffId": STAFF_ID,
+            "staffIdType": "US_AZ_PERSON_ID",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactCodes": ["Face to Face", "Residence"],
+            "noteType": "Field Visit",
+            "noteBody": "Test note body",
+            "shouldQueueTask": False,
+        }
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_AZ/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json=request_body,
+            )
+
+        expected_data = UsAzContactNoteRequestData(
+            state_code="US_AZ",
+            should_queue_task=False,
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type="US_AZ_ADC_NUMBER",
+            staff_id=STAFF_ID,
+            staff_id_type="US_AZ_PERSON_ID",
+            contact_note_date_time=datetime.datetime(2023, 1, 1, 1, 23, 45),
+            contact_codes=[UsAzContactCode.FACE_TO_FACE, UsAzContactCode.RESIDENCE],
+            note_type=UsAzCaseNoteType.FIELD_VISIT,
+            note_body="Test note body",
+            author_given_names="",
+            author_surname="",
+        )
+        mock_interface.assert_called_once_with(expected_data)
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_az_queued_payload_carries_author_name(
+        self,
+        mock_task_manager: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_az",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        request_body = {
+            "stateCode": "US_AZ",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_AZ_ADC_NUMBER",
+            "staffId": STAFF_ID,
+            "staffIdType": "US_AZ_PERSON_ID",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactCodes": ["Face to Face", "Residence"],
+            "noteType": "Field Visit",
+            "noteBody": "Test note body",
+        }
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_AZ/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json=request_body,
+            )
+
+        self.assertEqual(
+            {
+                "should_queue_task": False,
+                "state_code": "US_AZ",
+                "person_external_id": PERSON_EXTERNAL_ID,
+                "person_external_id_type": "US_AZ_ADC_NUMBER",
+                "staff_id": STAFF_ID,
+                "staff_id_type": "US_AZ_PERSON_ID",
+                "contact_note_date_time": "2023-01-01T01:23:45",
+                "contact_codes": ["Face to Face", "Residence"],
+                "note_type": "Field Visit",
+                "note_body": "Test note body",
+                "author_given_names": "Jane",
+                "author_surname": "Smith",
+            },
+            mock_task_manager.return_value.create_task.call_args.kwargs["body"],
+        )
         self.assertEqual(response.status_code, HTTPStatus.OK)
 
     def test_insert_contact_note_unsupported_state(self) -> None:

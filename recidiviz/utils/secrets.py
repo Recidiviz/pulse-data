@@ -96,6 +96,17 @@ def get_secret(secret_id: str, project_id: Optional[str] = None) -> Optional[str
     return secret_value
 
 
+def get_required_secret(secret_id: str) -> str:
+    """Returns the value of secret_id, raising a ValueError if get_secret finds no
+    value or an empty one."""
+    value = get_secret(secret_id)
+    if not value:
+        raise ValueError(
+            f"Missing secret [{secret_id}]. Add it to Secret Manager in this project."
+        )
+    return value
+
+
 def get_secret_from_local_directory(secret_id: str) -> str:
     local_path = os.path.join(os.path.dirname(__file__), "../local")
     secret = Path(os.path.join(local_path, "gsm", secret_id)).read_text("utf-8")

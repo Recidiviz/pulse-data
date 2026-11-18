@@ -21,6 +21,9 @@ from unittest import TestCase
 
 from pydantic import Discriminator, TypeAdapter, ValidationError
 
+from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
+    UsAzContactNoteRequestData,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
 )
@@ -29,7 +32,11 @@ from recidiviz.case_triage.workflows.writeback.us_tn_contact_note import (
 )
 
 ContactNoteRequest = Annotated[
-    Union[UsTnContactNoteRequestData, UsCoContactNoteRequestData],
+    Union[
+        UsTnContactNoteRequestData,
+        UsCoContactNoteRequestData,
+        UsAzContactNoteRequestData,
+    ],
     Discriminator("state_code"),
 ]
 _contact_note_adapter: TypeAdapter = TypeAdapter(ContactNoteRequest)
@@ -85,6 +92,23 @@ class TestContactNoteDiscriminatedUnion(TestCase):
         )
         self.assertIsInstance(data, UsCoContactNoteRequestData)
         self.assertEqual(data.state_code, "US_CO")
+
+    def test_dispatches_to_az(self) -> None:
+        data = _contact_note_adapter.validate_python(
+            {
+                "stateCode": "US_AZ",
+                "personExternalId": "123456",
+                "personExternalIdType": "US_AZ_ADC_NUMBER",
+                "staffId": "789",
+                "staffIdType": "US_AZ_PERSON_ID",
+                "contactNoteDateTime": "2026-01-15T10:00:00",
+                "contactCodes": ["Face to Face"],
+                "noteType": "Field Visit",
+                "noteBody": "some note",
+            }
+        )
+        self.assertIsInstance(data, UsAzContactNoteRequestData)
+        self.assertEqual(data.state_code, "US_AZ")
 
     def test_unknown_state_code_raises(self) -> None:
         with self.assertRaises(ValidationError):
