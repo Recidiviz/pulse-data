@@ -33,6 +33,8 @@ class WorkflowsClientETLDelegate(WorkflowsSingleFileETLDelegate):
     """Delegate class to ETL the client_record.json file into Firestore."""
 
     PSEUDONYMIZED_FIELDS = {
+        "display_id": "uuid4",
+        "display_person_external_id": "uuid4",
         "person_name": {
             "given_names": "first_name",
             "middle_names": "first_name",

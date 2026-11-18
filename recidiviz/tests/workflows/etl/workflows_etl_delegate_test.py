@@ -64,6 +64,13 @@ class TestETLDelegateWithPseudonymizedFields(TestETLDelegate):
     }
 
 
+class TestETLDelegateWithDisplayIdPseudonymizedField(TestETLDelegate):
+    PSEUDONYMIZED_FIELDS = {
+        "display_id": "uuid4",
+        "display_person_external_id": "uuid4",
+    }
+
+
 class TestWorkflowsETLDelegate(TestCase):
     """Tests for the Workflows ETL delegate."""
 
@@ -254,6 +261,79 @@ class TestPseudonymizeRecord(TestCase):
             "string or dictionary for field: address on record {'address': '123 Real "
             "St'}.",
             logs.output[0],
+        )
+
+    def test_replaces_display_id_with_pseudo_id(self) -> None:
+        delegate = TestETLDelegateWithDisplayIdPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        record = {
+            "display_id": "A123456",
+            "pseudonymized_id": "d123",
+            "state_code": "US_XX",
+        }
+        self.assertEqual(
+            {
+                "display_id": "d123",
+                "pseudonymized_id": "d123",
+                "state_code": "US_XX",
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_display_person_external_id_with_pseudo_id(self) -> None:
+        delegate = TestETLDelegateWithDisplayIdPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        record = {
+            "display_id": "A123456",
+            "display_person_external_id": "A123456",
+            "pseudonymized_id": "d123",
+            "state_code": "US_XX",
+        }
+        self.assertEqual(
+            {
+                "display_id": "d123",
+                "display_person_external_id": "d123",
+                "pseudonymized_id": "d123",
+                "state_code": "US_XX",
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_display_id_with_fake_value_without_pseudo_id(
+        self,
+    ) -> None:
+        delegate = TestETLDelegateWithDisplayIdPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        record = {"display_id": "A123456", "state_code": "US_XX"}
+        self.assertEqual(
+            {
+                "display_id": "05edf9a3-3b82-46f8-bce0-c636ebf6758a",
+                "state_code": "US_XX",
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_display_id_with_fake_value_when_pseudo_id_is_null(
+        self,
+    ) -> None:
+        delegate = TestETLDelegateWithDisplayIdPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        record = {
+            "display_id": "A123456",
+            "pseudonymized_id": None,
+            "state_code": "US_XX",
+        }
+        self.assertEqual(
+            {
+                "display_id": "05edf9a3-3b82-46f8-bce0-c636ebf6758a",
+                "pseudonymized_id": None,
+                "state_code": "US_XX",
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
         )
 
     def test_raises_on_unknown_provider(self) -> None:

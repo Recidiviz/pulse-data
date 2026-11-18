@@ -51,6 +51,10 @@ INPUT_CHUNK_SIZE = 32 * 1024 * 1024  # 32 mb
 # the composite index below and the prune in step 3 both filter on it, so a document
 # missing it would never be cleaned up and would linger in Firestore indefinitely.
 STATE_CODE_KEY = "stateCode"
+# IDs that need to be replaced with the pseudonymized ID.
+FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID = ["display_id", "display_person_external_id"]
+# The name for the pseudonymized id field to replace PII IDs.
+PSEUDONYMIZED_ID = "pseudonymized_id"
 
 
 class WorkflowsETLDelegate(abc.ABC):
@@ -61,7 +65,7 @@ class WorkflowsETLDelegate(abc.ABC):
         self._faker = Faker()
         self.filename = filename
 
-    PSEUDONYMIZED_FIELDS: dict | None = None
+    PSEUDONYMIZED_FIELDS: dict[str, Any] | None = None
     """
     A map from each PII field to the Faker provider that generates its fake value (e.g.
     "first_name"). Omitted fields keep their real value even if they are nested under a
@@ -122,7 +126,7 @@ class WorkflowsETLDelegate(abc.ABC):
         return self._pseudonymize_fields_on_record(result, self.PSEUDONYMIZED_FIELDS)
 
     def _pseudonymize_fields_on_record(
-        self, record: dict, pseudonymized_fields: dict
+        self, record: dict[str, Any], pseudonymized_fields: dict[str, Any]
     ) -> dict[str, Any] | None:
         """
         Updates record in place with pseudonymized values for all fields in
@@ -144,6 +148,13 @@ class WorkflowsETLDelegate(abc.ABC):
                         record,
                     )
                     return None
+                if field in FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID:
+                    # Use the pseudonymized ID so the masked record can still be traced
+                    # back for debugging without exposing the PII IDs.
+                    record[field] = (
+                        record.get(PSEUDONYMIZED_ID) or getattr(self._faker, value)()
+                    )
+                    continue
                 record[field] = getattr(self._faker, value)()
             elif isinstance(value, dict):
                 # Nested fields such as person_name arrive as JSON strings. Parse them
