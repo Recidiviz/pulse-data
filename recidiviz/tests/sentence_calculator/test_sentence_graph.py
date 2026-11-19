@@ -321,7 +321,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b", "C1d"])
-        self.assertEqual(result.total_days.value, 5475)
+        # C1d ends 5 + 1 + 1 + 5 = 12 years after the chains start. C2b overlaps
+        # C1a and C1d, so the path is not 5 + 5 + 5 years.
+        self.assertEqual(result.total_days.value, 4380)
 
     def test_shorter_chain_sentence_becomes_controlling_before_its_chain_ends(
         self,
@@ -426,6 +428,29 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2a", "C1b"])
+
+    def test_overlapping_controlling_sentences_count_only_the_days_past_the_last(
+        self,
+    ) -> None:
+        """S1 runs 1000 days from 2025-01-01, through 2027-09-27. S2, on a separate
+        chain, runs 1000 days from 2025-06-01, through 2028-02-25, so it becomes
+        controlling when it starts. The path runs from S1's start through S2's
+        end, 1151 days, not 1000 + 1000."""
+        s1 = _sentence("S1", start_date=date(2025, 1, 1), max_term=Term(days=1000))
+        s2 = _sentence("S2", start_date=date(2025, 6, 1), max_term=Term(days=1000))
+
+        result = SentenceGraph([s1, s2]).longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        self.assertEqual(1151, result.total_days.value)
+        self.assertEqual(
+            "S2.end_date - S1.start_date + 1 day", result.total_days.formula
+        )
+        self.assertEqual(
+            [("S2.end_date", date(2028, 2, 25)), ("S1.start_date", date(2025, 1, 1))],
+            [(source.label, source.value) for source in result.total_days.sources],
+        )
 
     def test_each_later_chain_becomes_controlling_when_it_starts(self) -> None:
         """Two separate chains both start partway through C1a, at different

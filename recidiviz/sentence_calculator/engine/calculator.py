@@ -150,16 +150,13 @@ def _calculate_projected_dates(
     ]
     path_adjustments = [term.adjustment for term in path_terms]
 
-    # TODO(NV-9): Summing each controlling sentence's full term can lead to
-    # overcounting if they overlap.
+    # TODO(NV-9): Summing each controlling sentence's full term overcounts when
+    # they overlap. adjusted_max_days counts the path's span instead; the other
+    # sums below still need the same fix.
     earliest_start_date = path_terms[0].start_date
     unadjusted_max_days = tracked_sum(
         [a.original_max_days for a in path_adjustments], "unadjusted_max_days"
     )
-    # TODO(NV-9): This reuses the graph's running total, so derivation trees show
-    # the graph's labels rather than adjusted_max_days. Once the overlap fix
-    # settles how total_days is computed, decide whether to sum the path's
-    # adjusted max terms with tracked_sum like the other values here.
     adjusted_max_days = longest_path.total_days
     jail_credit_days = tracked_sum(
         [a.jail_credit for a in path_adjustments], "jail_credit_days"

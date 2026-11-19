@@ -34,7 +34,7 @@ from recidiviz.sentence_calculator.models.outputs import (
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NvSentenceWithSortableEndDate,
 )
-from recidiviz.sentence_calculator.models.tracked import TrackedValue, tracked_sum
+from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.utils.types import assert_type
 
 
@@ -161,7 +161,8 @@ class SentenceGraph:
 
         Returns:
             The IDs of the controlling sentences in the order they became controlling,
-                the tracked total days of those sentences, the tracked latest PED
+                the tracked days from the first one's start date through the last
+                one's end date, the tracked latest PED
                 across all sentences, and the term calculation for every sentence.
                 None if the graph is empty.
 
@@ -194,15 +195,6 @@ class SentenceGraph:
             )
 
         def calculate_sentence_term(sentence: Sentence) -> SentenceTermCalculation:
-            # TODO(NV-9), important: Since controlling sentences might overlap, this
-            # needs to calculate and return the time from the last end date to the
-            # next end date, which is likely to be shorter than the total days (e.g. if
-            # the sentence was on a different "setence level" and not consecutive to
-            # the previous controlling sentence).
-            # Determine whether we need to know (in the resulting tracked value) how
-            # many days each controlling sentence contributed. If we don't, then the
-            # total days will fall very neatly out of the final end date - start date,
-            # and we won't need to be careful here about the intermediate intervals.
             # TODO(NV-9) This logic doesn't account yet for the mandatory parole min -
             # not positive it needs to, given the 40% requirement, but should check.
             start_date = get_start_date(sentence)
@@ -220,9 +212,6 @@ class SentenceGraph:
                     other_sources=[min_term_days],
                 ),
             )
-
-        def get_sentence_length(sentence: Sentence) -> TrackedValue[int]:
-            return get_sentence_term_calculation(sentence).total_days
 
         def get_sentence_term_calculation(
             sentence: Sentence,
@@ -304,18 +293,11 @@ class SentenceGraph:
         later_sentence_chains.sort(key=lambda s: s[1], reverse=True)
 
         controlling_sentences: list[NvSentenceWithSortableEndDate] = []
-        total_days = TrackedValue.input(0, "Start of sentence chain")
         active_sentences.sort(reverse=True)
         while active_sentences:
             # The next controlling sentence is the active sentence that ends latest.
             # It stays active until the "current" date passes its end date.
             controlling_sentence = active_sentences[0]
-            length_days = get_sentence_length(controlling_sentence.sentence)
-            # TODO(NV-9): Add the correct number of days for each sentence.
-            total_days = tracked_sum(
-                [total_days, length_days],
-                "Total length of time in days with new controlling sentence added",
-            )
             controlling_sentences.append(controlling_sentence)
 
             # Note that old controlling sentences stay in the active list until their end
@@ -372,6 +354,15 @@ class SentenceGraph:
                 f"sentences or an implementation error. Unreached chains: [{remaining_sentences}]"
             )
 
+        total_days = _path_total_days(
+            start_date=get_sentence_term_calculation(
+                controlling_sentences[0].sentence
+            ).start_date,
+            end_date=get_sentence_term_calculation(
+                controlling_sentences[-1].sentence
+            ).end_date,
+        )
+
         # TODO(NV-9): This returns the correct dates but the incorrect justification.
         # In the event of a tie, we should return the more severe sentence.
         max_ped = max(
@@ -386,3 +377,23 @@ class SentenceGraph:
             min_ped=None,
             sentence_terms=sentence_term_calculations,
         )
+
+
+def _path_total_days(
+    *, start_date: TrackedValue[date], end_date: TrackedValue[date]
+) -> TrackedValue[int]:
+    """Returns the days from the first controlling sentence's start_date through
+    the last controlling sentence's end_date, inclusive.
+
+    Controlling sentences can overlap, so this is not the sum of their terms. For
+    example, if S1 runs 1000 days from 2025-01-01 and S2, on another chain, runs
+    1000 days from 2025-06-01, S2 becomes controlling on 2025-06-01 and the path
+    runs 1151 days, through S2's end on 2028-02-25. A new controlling sentence
+    always ends later than the one before it, so the last one ends last.
+    """
+    return end_date.derive(
+        new_value=(end_date.value - start_date.value).days + 1,
+        label="path_total_days",
+        formula=f"{end_date.label} - {start_date.label} + 1 day",
+        other_sources=[start_date],
+    )

@@ -188,6 +188,49 @@ class TestCalculateSentences(unittest.TestCase):
             result.projected_dates.dates["projected_expiration_date"].value,
         )
 
+    def test_overlapping_controlling_sentences_expire_with_the_last_one(self) -> None:
+        calculation_input = SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            sentences=[
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S1",
+                    offense_id=9999,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+                # A separate chain that starts five months later.
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S2",
+                    offense_id=9999,
+                    start_date=date(2025, 6, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+            ],
+        )
+
+        result = calculate_sentences(calculation_input)
+
+        assert result.longest_path is not None
+        self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
+        # Each max term is 650 days. S1 ends 2026-10-12 and S2 ends 2027-03-12, so
+        # the path runs 801 days from 2025-01-01, not 650 + 650.
+        self.assertEqual(801, result.longest_path.total_days.value)
+        assert result.projected_dates is not None
+        self.assertEqual(
+            date(2027, 3, 12),
+            result.projected_dates.dates["projected_expiration_date"].value,
+        )
+
     def test_good_time_days_counts_the_reduction_jail_credit_covers(self) -> None:
         """Jail credit covers all of the reduced max term, so the 128 days the
         reduction took off it still count as good time."""
