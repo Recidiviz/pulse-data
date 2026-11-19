@@ -17,10 +17,12 @@
 """Which repos and which accounts the engineering metrics views count.
 
 The GitHub org webhook covers every repo in the org, including forks, prototypes,
-and the public mirrors, so the views only count repos listed here. The views
-exclude bot accounts by their GitHub account type; this module lists the one
-bot that GitHub types as a User.
+and the public mirrors, so the views only count repos listed here.
+
+Each PR author is labeled with a PRAuthorKind by author_kind_sql.
 """
+
+from enum import Enum
 
 # Repos whose PRs the engineering metrics views measure. Edit this list to add
 # or drop a repo; nothing else needs to change.
@@ -35,9 +37,67 @@ ENG_METRICS_REPO_ALLOWLIST: list[str] = [
     "Recidiviz/web-libraries",
 ]
 
-# Accounts whose reviews and comments never count as human feedback, and whose
-# PRs the views do not measure, even though GitHub types them as User rather
-# than Bot.
+# Automation accounts that GitHub types as User rather than Bot. Their reviews
+# and comments never count as human feedback, pr_first_feedback leaves out their
+# PRs, and author_kind_sql labels their PRs automation.
 # helperbot-recidiviz is the automation account behind the TBR auto-approval
 # workflow and the deploy scripts.
 EXCLUDED_FEEDBACK_LOGINS: list[str] = ["helperbot-recidiviz"]
+
+# Bot accounts that are AI agents. Their PRs are measured and labeled "agent".
+# These are logins as the GitHub GraphQL API and the crawl tables spell them,
+# without the "[bot]" suffix that the REST API and webhooks add. A human account
+# with one of these logins is still human, since author_kind_sql also requires
+# the Bot type.
+# copilot-swe-agent is GitHub's Copilot coding agent.
+AGENT_AUTHOR_LOGINS: list[str] = ["claude", "copilot-swe-agent"]
+
+
+class PRAuthorKind(Enum):
+    """The kind of account that authored a PR, as labeled by author_kind_sql.
+    author_kind_sql checks the kinds in this order and takes the first that fits:
+      AGENT: an AI agent, a Bot account listed in AGENT_AUTHOR_LOGINS.
+      HUMAN: a person. GitHub does not type the account Bot, and it is not in
+        EXCLUDED_FEEDBACK_LOGINS.
+      AUTOMATION: every other bot, including the one bot that GitHub types as a
+        User (see EXCLUDED_FEEDBACK_LOGINS) and any bot not on a list.
+    """
+
+    HUMAN = "human"
+    AGENT = "agent"
+    AUTOMATION = "automation"
+
+
+def sql_string_list(values: list[str]) -> str:
+    """Returns the values as a comma-separated list of SQL string literals, for
+    an IN list.
+    """
+    return ", ".join(f"'{value}'" for value in values)
+
+
+def author_kind_sql(login_expr: str, type_expr: str) -> str:
+    """Returns a SQL CASE expression labeling a PR author as human, agent or
+    automation.
+
+    A null login is human unless the type is Bot, and a null type counts as not
+    Bot, so a PR whose author is unknown stays in the human count.
+
+    Args:
+        login_expr: SQL expression for the author login.
+        type_expr: SQL expression for the GitHub account type, such as "User"
+            or "Bot".
+
+    For example, these (login, type) pairs give these labels:
+        alice, User -> human
+        claude, Bot -> agent
+        claude, User -> human
+        dependabot, Bot -> automation
+        helperbot-recidiviz, User -> automation
+    """
+    return f"""CASE
+    WHEN {type_expr} = 'Bot'
+        AND {login_expr} IN ({sql_string_list(AGENT_AUTHOR_LOGINS)}) THEN '{PRAuthorKind.AGENT.value}'
+    WHEN {type_expr} IS DISTINCT FROM 'Bot'
+        AND IFNULL({login_expr}, '') NOT IN ({sql_string_list(EXCLUDED_FEEDBACK_LOGINS)}) THEN '{PRAuthorKind.HUMAN.value}'
+    ELSE '{PRAuthorKind.AUTOMATION.value}'
+END"""

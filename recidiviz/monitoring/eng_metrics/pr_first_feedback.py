@@ -52,6 +52,7 @@ from recidiviz.monitoring.eng_metrics.dataset_config import (
 from recidiviz.monitoring.eng_metrics.exclusions import (
     ENG_METRICS_REPO_ALLOWLIST,
     EXCLUDED_FEEDBACK_LOGINS,
+    sql_string_list,
 )
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
@@ -92,15 +93,10 @@ complete. The view leaves out bot-authored PRs and repos outside the allowlist.
 """
 
 
-def _sql_string_list(values: list[str]) -> str:
-    """Returns the values as a comma-separated list of SQL string literals."""
-    return ", ".join(f"'{value}'" for value in values)
-
-
 def _build_query_template() -> str:
     """Returns the view query template."""
-    repo_allowlist = _sql_string_list(ENG_METRICS_REPO_ALLOWLIST)
-    excluded_logins = _sql_string_list(EXCLUDED_FEEDBACK_LOGINS)
+    repo_allowlist = sql_string_list(ENG_METRICS_REPO_ALLOWLIST)
+    excluded_logins = sql_string_list(EXCLUDED_FEEDBACK_LOGINS)
     query_template = f"""
 WITH events AS (
     SELECT
