@@ -97,7 +97,7 @@ output:
               - $if:
                   $equal:
                     - IS_RECLASSIFICATION
-                    - $literal("TRUE")
+                    - $literal("true")
                 $then: $literal_enum(StateAssessmentSubtype.REASSESSMENT)
               - $else: $literal_enum(StateAssessmentSubtype.INITIAL)
           assessment_decision: $literal_enum(StateAssessmentDecision.APPROVED)
