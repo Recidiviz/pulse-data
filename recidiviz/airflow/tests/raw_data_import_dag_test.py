@@ -143,10 +143,10 @@ def _patch_warm_pool_k8s(test_case: unittest.TestCase) -> None:
     test_case.addCleanup(patcher.stop)
 
 
-def _patch_rekey_pod_task(test_case: unittest.TestCase) -> None:
-    """Replaces the temporary rekey_legacy_tables_to_cmek pod task (the only
-    build_kubernetes_pod_task call in the raw data import DAG module) with a
-    fake operator that succeeds without doing anything."""
+def _patch_noop_pod_task(test_case: unittest.TestCase) -> None:
+    """Replaces the build_kubernetes_pod_task pod tasks in the raw data import DAG
+    module with fake operators that succeed without
+    doing anything."""
     patcher = patch(
         "recidiviz.airflow.dags.raw_data_import_dag.build_kubernetes_pod_task",
         side_effect=fake_operator_constructor,
@@ -258,6 +258,48 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
         )
         self.assertEqual(set(), validate_task.downstream_task_ids)
 
+    def test_update_managed_raw_data_views_only_on_primary_branches(self) -> None:
+        """Tests that update_managed_raw_data_views is wired into the post_import group on
+        every primary import branch and no secondary import branch, gated by the
+        has_attempted_file_imports short circuit, which itself runs after the resource
+        locks are released.
+        """
+        dag = DagBag(dag_folder=DAG_FOLDER, include_examples=False).dags[self.dag_id]
+
+        update_views_suffix = ".post_import.update_managed_raw_data_views"
+        primary_branch_prefixes = set()
+        secondary_branch_prefixes = set()
+        branches_with_update_views = set()
+        for task in dag.tasks:
+            if "_primary_import_branch." in task.task_id:
+                primary_branch_prefixes.add(
+                    task.task_id.split("_primary_import_branch.")[0]
+                    + "_primary_import_branch"
+                )
+            if "_secondary_import_branch." in task.task_id:
+                secondary_branch_prefixes.add(
+                    task.task_id.split("_secondary_import_branch.")[0]
+                    + "_secondary_import_branch"
+                )
+            if task.task_id.endswith(update_views_suffix):
+                assert "_secondary_import_branch." not in task.task_id
+                branch_prefix = task.task_id[: -len(update_views_suffix)]
+                assert task.upstream_task_ids == {
+                    f"{branch_prefix}.post_import.has_attempted_file_imports"
+                }
+                gate = dag.get_task(
+                    f"{branch_prefix}.post_import.has_attempted_file_imports"
+                )
+                assert any(
+                    "release_raw_data_resource_locks" in tid
+                    for tid in gate.upstream_task_ids
+                )
+                branches_with_update_views.add(branch_prefix)
+
+        assert primary_branch_prefixes
+        assert secondary_branch_prefixes
+        assert branches_with_update_views == primary_branch_prefixes
+
     def test_lock_before_anything_else(self) -> None:
         """Tests that we acquire the resource locks before we do anything else in
         state-specific import branches
@@ -278,7 +320,7 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
 
     def test_lock_after_everything_else(self) -> None:
         """Tests that we release the resource locks as the last thing we do in
-        state-specific import branches
+        state-specific import branches, before the rerun check.
         """
 
         dag = DagBag(dag_folder=DAG_FOLDER, include_examples=False).dags[self.dag_id]
@@ -293,10 +335,13 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
             if "warm_pool" in leaf.task_id:
                 continue
             # Every state branch ends with maybe_trigger_dag_rerun; primary branches
-            # additionally end with trigger_identity_ingest_dag. Both run only after
-            # the resource locks are released, trigger_identity_ingest_dag via the
-            # has_attempted_file_imports short circuit that gates it.
-            if "trigger_identity_ingest_dag" in leaf.task_id:
+            # additionally end with the post_import group's leaves (the view update and
+            # the identity trigger), each gated by the has_attempted_file_imports short
+            # circuit.
+            if (
+                "update_managed_raw_data_views" in leaf.task_id
+                or "trigger_identity_ingest_dag" in leaf.task_id
+            ):
                 assert len(leaf.upstream_task_ids) == 1
                 (gate_task_id,) = leaf.upstream_task_ids
                 assert "has_attempted_file_imports" in gate_task_id
@@ -314,12 +359,14 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
                 )
 
     def test_trigger_identity_ingest_dag_only_on_primary_branches(self) -> None:
-        """Tests that trigger_identity_ingest_dag is wired onto every primary import
-        branch and no secondary import branch, gated by the has_attempted_file_imports short
-        circuit, which itself runs after the resource locks are released.
+        """Tests that trigger_identity_ingest_dag is wired into the post_import group on
+        every primary import branch and no secondary import branch, gated by the
+        has_attempted_file_imports short circuit, which itself runs after the resource
+        locks are released.
         """
         dag = DagBag(dag_folder=DAG_FOLDER, include_examples=False).dags[self.dag_id]
 
+        identity_trigger_suffix = ".post_import.trigger_identity_ingest_dag"
         primary_branch_prefixes = set()
         secondary_branch_prefixes = set()
         branches_with_identity_trigger = set()
@@ -334,13 +381,15 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
                     task.task_id.split("_secondary_import_branch.")[0]
                     + "_secondary_import_branch"
                 )
-            if task.task_id.endswith(".trigger_identity_ingest_dag"):
+            if task.task_id.endswith(identity_trigger_suffix):
                 assert "_secondary_import_branch." not in task.task_id
-                branch_prefix = task.task_id[: -len(".trigger_identity_ingest_dag")]
+                branch_prefix = task.task_id[: -len(identity_trigger_suffix)]
                 assert task.upstream_task_ids == {
-                    f"{branch_prefix}.has_attempted_file_imports"
+                    f"{branch_prefix}.post_import.has_attempted_file_imports"
                 }
-                gate = dag.get_task(f"{branch_prefix}.has_attempted_file_imports")
+                gate = dag.get_task(
+                    f"{branch_prefix}.post_import.has_attempted_file_imports"
+                )
                 assert any(
                     "release_raw_data_resource_locks" in tid
                     for tid in gate.upstream_task_ids
@@ -524,7 +573,7 @@ class RawDataImportDagSequencingTest(AirflowIntegrationTest):
             assert "coalesce_results_and_errors" in root.task_id
             is_primary = "primary_import_branch" in root.task_id
             # On primary branches, coalesce_results_and_errors additionally feeds the
-            # has_attempted_file_imports short circuit that gates trigger_identity_ingest_dag,
+            # has_attempted_file_imports short circuit that gates post_import branch,
             # and release_raw_data_resource_locks additionally fans out to it.
             coalesce_extra_downstream = (
                 ["has_attempted_file_imports"] if is_primary else []
@@ -601,7 +650,7 @@ class RawDataImportOperationsRegistrationIntegrationTest(AirflowIntegrationTest)
     def setUp(self) -> None:
         super().setUp()
         _patch_warm_pool_k8s(self)
-        _patch_rekey_pod_task(self)
+        _patch_noop_pod_task(self)
         self.dag_id = get_raw_data_import_dag_id(_PROJECT_ID)
 
         self.ingest_states_patcher = patch(
@@ -1188,7 +1237,7 @@ class RawDataImportDagPreImportNormalizationIntegrationTest(AirflowIntegrationTe
     def setUp(self) -> None:
         super().setUp()
         _patch_warm_pool_k8s(self)
-        _patch_rekey_pod_task(self)
+        _patch_noop_pod_task(self)
 
         # env mocks ---
 
@@ -2818,7 +2867,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
         self.dag_kick_off_mock = self.dag_kick_off_patcher.start()
 
         _patch_warm_pool_k8s(self)
-        _patch_rekey_pod_task(self)
+        _patch_noop_pod_task(self)
 
         # task interaction mocks ---
 
@@ -3095,9 +3144,10 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
                     r".*_secondary_import_branch\..*",
-                    # nothing was imported, so has_attempted_file_imports short-circuits the
-                    # identity trigger
-                    r".*_primary_import_branch\.trigger_identity_ingest_dag",
+                    # nothing was imported, so has_attempted_file_imports short-circuits
+                    # the post_import group's view update and identity trigger
+                    r".*_primary_import_branch\.post_import\.update_managed_raw_data_views",
+                    r".*_primary_import_branch\.post_import\.trigger_identity_ingest_dag",
                 ],
             )
             # failed state will only happen when resource releasing failed
@@ -3132,8 +3182,10 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
                     "raw_data_branching.us_xx_primary_import_branch.cleanup_and_storage.write_import_completions",
                     "raw_data_branching.us_xx_primary_import_branch.cleanup_and_storage.write_file_processed_time",
                     "raw_data_branching.us_xx_primary_import_branch.maybe_trigger_dag_rerun",
-                    # no new files were imported, so identity clustering is not triggered
-                    "raw_data_branching.us_xx_primary_import_branch.trigger_identity_ingest_dag",
+                    # no new files were imported, so has_attempted_file_imports
+                    # short-circuits the post_import view update and identity trigger
+                    "raw_data_branching.us_xx_primary_import_branch.post_import.update_managed_raw_data_views",
+                    "raw_data_branching.us_xx_primary_import_branch.post_import.trigger_identity_ingest_dag",
                     # other branches
                     r"raw_data_branching.us_ll_primary_import_branch.*",
                     r".*_secondary_import_branch\..*",
@@ -3857,8 +3909,10 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
                     r"raw_data_branching\.us_ll_primary_import_branch\.pre_import_normalization\..*",
                     "raw_data_branching.us_ll_primary_import_branch.coalesce_import_ready_files",
                     "raw_data_branching.us_ll_primary_import_branch.maybe_trigger_dag_rerun",
-                    # us_ll imported no new files, so identity clustering is not triggered
-                    "raw_data_branching.us_ll_primary_import_branch.trigger_identity_ingest_dag",
+                    # us_ll imported no new files, so has_attempted_file_imports
+                    # short-circuits the post_import view update and identity trigger
+                    "raw_data_branching.us_ll_primary_import_branch.post_import.update_managed_raw_data_views",
+                    "raw_data_branching.us_ll_primary_import_branch.post_import.trigger_identity_ingest_dag",
                     r"raw_data_branching\.us_ll_primary_import_branch\.big_query_load\..*",
                     r"raw_data_branching\.us_ll_primary_import_branch\.cleanup_and_storage\.write_import_completions",
                     r"raw_data_branching\.us_ll_primary_import_branch\.cleanup_and_storage\.write_file_processed_time",

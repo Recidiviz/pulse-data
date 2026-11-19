@@ -18,10 +18,9 @@
 Unit test to test the calculation pipeline DAG logic.
 """
 import os
-from typing import Any, Dict, List, Set
+from typing import Any, Set
 from unittest.mock import MagicMock, patch
 
-import yaml
 from airflow.models import DagRun, import_all_models
 from airflow.models.baseoperator import BaseOperator
 from airflow.models.dagbag import DagBag
@@ -111,17 +110,6 @@ class TestCalculationPipelineDag(AirflowIntegrationTest):
     """Tests the calculation pipeline DAGs."""
 
     CALCULATION_DAG_ID = f"{_PROJECT_ID}_calculation_dag"
-    entrypoint_args_fixture: Dict[str, List[str]] = {}
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        super().setUpClass()
-        with open(
-            os.path.join(os.path.dirname(__file__), "fixtures/entrypoints_args.yaml"),
-            "r",
-            encoding="utf-8",
-        ) as fixture_file:
-            cls.entrypoint_args_fixture = yaml.safe_load(fixture_file)
 
     def setUp(self) -> None:
         super().setUp()

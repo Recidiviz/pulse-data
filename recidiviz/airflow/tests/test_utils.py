@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Set, Union
 from unittest.mock import patch
 
 import attr
+import yaml
 from airflow import DAG, settings
 from airflow.models import BaseOperator, Connection, DagRun, TaskInstance, XCom
 from airflow.providers.postgres.hooks.postgres import PostgresHook
@@ -37,6 +38,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeMeta, Session, close_all_sessions
 
 from recidiviz import airflow as recidiviz_airflow_module
+from recidiviz.airflow.tests import fixtures
 from recidiviz.persistence.database.schema_utils import schema_type_to_schema_base
 from recidiviz.persistence.database.sqlalchemy_database_key import SQLAlchemyDatabaseKey
 from recidiviz.tools.postgres import local_postgres_helpers
@@ -47,6 +49,17 @@ AIRFLOW_WORKING_DIRECTORY = os.path.dirname(recidiviz_airflow_module.__file__)
 DAG_FOLDER = os.path.abspath(os.path.join(AIRFLOW_WORKING_DIRECTORY, "dags"))
 
 _FAKE_RUN_ID = "abc123"
+
+
+def load_entrypoint_args_fixture() -> Dict[str, List[str]]:
+    """Returns the known entrypoint usages keyed by test name, loaded from the
+    shared entrypoints_args.yaml fixture."""
+    with open(
+        os.path.join(os.path.dirname(fixtures.__file__), "entrypoints_args.yaml"),
+        "r",
+        encoding="utf-8",
+    ) as fixture_file:
+        return yaml.safe_load(fixture_file)
 
 
 def execute_task(dag: DAG, task: BaseOperator) -> Any:
@@ -87,9 +100,11 @@ class AirflowIntegrationTest(unittest.TestCase):
     project_id: str = "recidiviz-testing"
     additional_databases_to_create: list[SQLAlchemyDatabaseKey] = []
     postgres_hooks: dict[SQLAlchemyDatabaseKey, PostgresHook] = {}
+    entrypoint_args_fixture: Dict[str, List[str]] = {}
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls.entrypoint_args_fixture = load_entrypoint_args_fixture()
         cls.postgres_launch_result = (
             local_postgres_helpers.start_on_disk_postgresql_database(
                 additional_databases_to_create=cls.additional_databases_to_create

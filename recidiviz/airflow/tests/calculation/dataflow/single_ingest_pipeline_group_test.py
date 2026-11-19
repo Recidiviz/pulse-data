@@ -16,14 +16,12 @@
 # =============================================================================
 """Tests for the state dataflow pipeline."""
 
-import os
 import unittest
 from datetime import datetime
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
 import pytz
-import yaml
 from airflow.models import BaseOperator
 from airflow.models.dag import DAG, dag
 from airflow.operators.empty import EmptyOperator
@@ -46,8 +44,10 @@ from recidiviz.airflow.dags.identity_ingest.identity_ingest_dataflow_pipeline_ta
 from recidiviz.airflow.dags.operators.recidiviz_dataflow_operator import (
     RecidivizDataflowFlexTemplateOperator,
 )
-from recidiviz.airflow.tests import fixtures
-from recidiviz.airflow.tests.test_utils import AirflowIntegrationTest
+from recidiviz.airflow.tests.test_utils import (
+    AirflowIntegrationTest,
+    load_entrypoint_args_fixture,
+)
 from recidiviz.airflow.tests.utils.dag_helper_functions import (
     FakeFailureOperator,
     fake_failure_task,
@@ -227,12 +227,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        with open(
-            os.path.join(os.path.dirname(fixtures.__file__), "./entrypoints_args.yaml"),
-            "r",
-            encoding="utf-8",
-        ) as fixture_file:
-            cls.entrypoint_args_fixture = yaml.safe_load(fixture_file)
+        cls.entrypoint_args_fixture = load_entrypoint_args_fixture()
 
     def setUp(self) -> None:
         self.environment_patcher = patch(

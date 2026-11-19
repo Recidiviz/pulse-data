@@ -15,17 +15,15 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for entrypoint resource allocation"""
-import os
 import unittest
 from typing import Any
 
-import yaml
 from kubernetes.client import models as k8s
 
-import recidiviz
 from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     KubernetesEntrypointResourceAllocator,
 )
+from recidiviz.airflow.tests.test_utils import load_entrypoint_args_fixture
 
 
 class TestKubernetesResourceAllocator(unittest.TestCase):
@@ -35,15 +33,7 @@ class TestKubernetesResourceAllocator(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        with open(
-            os.path.join(
-                os.path.dirname(recidiviz.__file__),
-                "airflow/tests/fixtures/entrypoints_args.yaml",
-            ),
-            "r",
-            encoding="utf-8",
-        ) as fixture_file:
-            cls.entrypoint_args_fixture = yaml.safe_load(fixture_file)
+        cls.entrypoint_args_fixture = load_entrypoint_args_fixture()
 
     def test_known_entrypoints(self) -> None:
         allocator = KubernetesEntrypointResourceAllocator()

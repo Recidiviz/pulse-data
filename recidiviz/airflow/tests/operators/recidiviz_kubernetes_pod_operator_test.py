@@ -15,19 +15,18 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for RecidivizKubernetesPodOperator label helpers."""
+
 import datetime
 import os
 import unittest
 from typing import Any
 from unittest.mock import patch
 
-import yaml
 from airflow.models.dag import DAG
 from airflow.models.mappedoperator import MappedOperator
 from airflow.serialization.serialized_objects import SerializedDAG
 from kubernetes.client import models as k8s
 
-import recidiviz
 from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     RECIDIVIZ_LABEL_PREFIX,
     RecidivizKubernetesPodOperator,
@@ -36,7 +35,10 @@ from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     get_kubernetes_pod_kwargs,
     labels_from_arguments,
 )
-from recidiviz.airflow.tests.test_utils import AirflowIntegrationTest
+from recidiviz.airflow.tests.test_utils import (
+    AirflowIntegrationTest,
+    load_entrypoint_args_fixture,
+)
 from recidiviz.utils.environment import GCP_PROJECT
 from recidiviz.utils.types import assert_type
 
@@ -48,15 +50,7 @@ class TestLabelsFromArguments(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        with open(
-            os.path.join(
-                os.path.dirname(recidiviz.__file__),
-                "airflow/tests/fixtures/entrypoints_args.yaml",
-            ),
-            "r",
-            encoding="utf-8",
-        ) as fixture_file:
-            cls.entrypoint_args_fixture = yaml.safe_load(fixture_file)
+        cls.entrypoint_args_fixture = load_entrypoint_args_fixture()
 
     def test_allowlisted_args_become_labels(self) -> None:
         self.assertEqual(

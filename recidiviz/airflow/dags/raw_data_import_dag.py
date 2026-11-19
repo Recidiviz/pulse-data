@@ -594,20 +594,28 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
 
         release_locks >> maybe_new_dag_rerun
 
-        # On a primary import, re-run identity clustering for this tenant against the
-        # freshly imported data. The has_attempted_file_imports short circuit skips the trigger
-        # when the run imported nothing (no new data to cluster on), and the task itself
-        # no-ops for states without launchable identity ingest views, so we don't spawn
-        # identity DAG runs that would only short-circuit.
         if raw_data_instance is DirectIngestInstance.PRIMARY:
-            trigger_identity_ingest = trigger_identity_ingest_dag(
-                region_code=state_code.value,
-            )
-            (
-                release_locks
-                >> has_attempted_file_imports(clean_and_storage_jobs[FILE_IMPORTS])
-                >> trigger_identity_ingest
-            )
+            with TaskGroup("post_import") as post_import:
+                imported_any_files = has_attempted_file_imports(
+                    clean_and_storage_jobs[FILE_IMPORTS]
+                )
+
+                update_views = build_kubernetes_pod_task(
+                    task_id="update_managed_raw_data_views",
+                    container_name="update_managed_raw_data_views",
+                    arguments=[
+                        "--entrypoint=UpdateRawDataManagedViewGraphEntrypoint",
+                        f"--state_code={state_code.value}",
+                    ],
+                )
+
+                trigger_identity_ingest = trigger_identity_ingest_dag(
+                    region_code=state_code.value,
+                )
+
+                imported_any_files >> [update_views, trigger_identity_ingest]
+
+            release_locks >> post_import
 
     return [
         raw_data_branch,
