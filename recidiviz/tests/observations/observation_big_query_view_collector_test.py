@@ -18,6 +18,7 @@
 import unittest
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
+from recidiviz.big_query.big_query_view_column import Bool
 from recidiviz.observations.event_observation_big_query_view_builder import (
     EventObservationBigQueryViewBuilder,
 )
@@ -118,6 +119,21 @@ class ObservationBigQueryViewCollectorTest(unittest.TestCase):
                     f"Invalid query format for observation query "
                     f"[{view_builder.address.to_str()}]"
                 ) from e
+
+    def test_observation_views_have_no_bool_attribute_cols(self) -> None:
+        # Aggregated metric observation conditions and the generated Looker filter
+        # dimensions compare attribute values to strings like "true", which
+        # BigQuery rejects for a BOOL column.
+        for view_builder in ObservationBigQueryViewCollector().collect_view_builders():
+            bool_col_names = [
+                col.name for col in view_builder.attribute_cols if isinstance(col, Bool)
+            ]
+            if bool_col_names:
+                raise ValueError(
+                    f"Observation view [{view_builder.address.to_str()}] declares "
+                    f"Bool attribute columns {bool_col_names}. Declare them as "
+                    f"String instead."
+                )
 
     def test_observation_views_have_no_state_specific_logic(self) -> None:
         exempt_views = {
