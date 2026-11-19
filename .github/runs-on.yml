@@ -8,7 +8,7 @@ runners:
     image: py311-postgres-arm64
     # General-purpose and compute families only; memory- and storage-optimized (r8g, i8g) cost more for no CI benefit
     family: ["c9g", "m9g", "c8g", "m8g", "c7g", "m7g"]
-    extras: ["s3-cache"]
+    extras: ["s3-cache", "git-cache"]
     # Disable SSH access to the runner instances
     ssh: false
     # Balance spot price against interruption risk. capacity-optimized ignores price and
@@ -20,7 +20,7 @@ runners:
     # Partial names are prefix wildcards (c8i matches c8i-flex, c8id...). m8a.* excludes
     # m8azn, a high-frequency type that costs ~1.8x m8a on spot
     family: ["c8i", "c8a", "m8i", "m8a.*"]
-    extras: ["s3-cache"]
+    extras: ["s3-cache", "git-cache"]
     # Disable SSH access to the runner instances
     ssh: false
     # Balance spot price against interruption risk. capacity-optimized ignores price and
