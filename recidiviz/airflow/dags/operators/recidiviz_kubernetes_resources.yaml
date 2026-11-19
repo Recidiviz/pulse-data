@@ -72,6 +72,15 @@ UpdateLLMExtractionManagedViewGraphEntrypoint:
       cpu: 500m
       memory: 1Gi
 
+# Builds only a single state's raw data views (the roots of the view DAG), not the
+# full deployed view graph registry, so it needs far less than
+# UpdateManagedViewGraphEntrypoint above.
+UpdateRawDataManagedViewGraphEntrypoint:
+  default_resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
 UpdateBigQuerySourceTableSchemataEntrypoint:
   default_resources:
     limits:

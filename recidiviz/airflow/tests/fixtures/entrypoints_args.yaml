@@ -10,6 +10,10 @@ test_update_llm_extraction_managed_view_graph_endpoint:
   - --extractor_collection_name=CASE_NOTE_EMPLOYMENT_INFO
   - --stage=first_order
 
+test_update_managed_raw_data_view_graph_endpoint:
+  - --entrypoint=UpdateRawDataManagedViewGraphEntrypoint
+  - --state_code=US_AZ
+
 test_refresh_bq_dataset_task:
   - --entrypoint=BigQueryRefreshEntrypoint
   - --schema_type=OPERATIONS

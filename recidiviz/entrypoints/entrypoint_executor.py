@@ -106,6 +106,9 @@ from recidiviz.entrypoints.view_update.update_llm_extraction_managed_view_graph 
 from recidiviz.entrypoints.view_update.update_managed_view_graph import (
     UpdateManagedViewGraphEntrypoint,
 )
+from recidiviz.entrypoints.view_update.update_raw_data_managed_view_graph import (
+    UpdateRawDataManagedViewGraphEntrypoint,
+)
 from recidiviz.monitoring.context import get_current_trace_id
 from recidiviz.monitoring.flask_insrumentation import instrument_common_libraries
 from recidiviz.monitoring.providers import (
@@ -141,6 +144,7 @@ ENTRYPOINTS: Set[Type[EntrypointInterface]] = {
     ValidationEntrypoint,
     UpdateManagedViewGraphEntrypoint,
     UpdateLLMExtractionManagedViewGraphEntrypoint,
+    UpdateRawDataManagedViewGraphEntrypoint,
     IngestCheckRawDataFlashingEntrypoint,
 }
 
