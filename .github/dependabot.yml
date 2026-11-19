@@ -4,6 +4,10 @@
 # Dependabot will also open PRs to address security vulnerabilities.
 # The security patch settings can be found here:
 # https://github.com/Recidiviz/pulse-data/settings/security_analysis
+#
+# Version updates never propose a major version: a major bump is a migration
+# that a person plans, not a weekly chore. Security updates are not affected by
+# these ignore rules when the only fixed version is a new major.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -14,6 +18,9 @@ updates:
     open-pull-requests-limit: 10
     allow:
       - dependency-type: "production" # Only updates production dependencies
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels:
       - dependencies
       - javascript
@@ -31,6 +38,9 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       python-minor-and-patch:
         applies-to: version-updates
@@ -57,6 +67,14 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Image tags are not semver, so Dependabot reports python:3.11-slim to
+      # 3.15-slim as a minor update. It is a runtime upgrade, so only patch
+      # tags and digests are proposed for the python image.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
     groups:
       docker-minor-and-patch:
         applies-to: version-updates
