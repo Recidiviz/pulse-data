@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""A PTransform to associate root entities with their primary keys."""
+"""PTransforms to associate root entities with their primary keys."""
 from collections import defaultdict
 from typing import Dict, Iterable, Tuple, Union, cast
 
@@ -33,6 +33,19 @@ from recidiviz.utils.types import assert_type_list
 PRIMARY_KEYS = "primary_keys"
 MERGED_ROOT_ENTITIES_WITH_DATES = "merged_root_entities_with_dates"
 
+# One external ID's join of the PRIMARY_KEYS and MERGED_ROOT_ENTITIES_WITH_DATES
+# PCollections, as produced by beam.CoGroupByKey.
+JoinedRootEntitiesElement = Tuple[
+    ExternalIdKey,
+    Dict[
+        str,
+        Union[
+            Iterable[Tuple[UpperBoundDate, IngestViewName, RootEntity]],
+            Iterable[PrimaryKey],
+        ],
+    ],
+]
+
 
 class AssociateRootEntitiesWithPrimaryKeys(beam.PTransform):
     """A PTransform to associate root entities with their primary keys.
@@ -44,13 +57,7 @@ class AssociateRootEntitiesWithPrimaryKeys(beam.PTransform):
         }
     After CoGroupByKey, we have a PCollection that is in the form of:
         (ExternalIdKey, {"primary_keys": Iterable[PrimaryKey], "merged_root_entities_with_dates": Iterable[Tuple[UpperBoundDate, IngestViewName, RootEntity]]})
-    After Map(transform_joined_data), we have a PCollection that is:
-        (PrimaryKey, Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]) but there may be multiple instances of PrimaryKey
-    After GroupByKey, we have a PCollection that is:
-        (PrimaryKey, Iterable[Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]]) where PrimaryKey is now unique
-    After Map(merge_date_to_root_entity_dictionary_values), we have a PCollection that is:
-        (PrimaryKey, Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]) where PrimaryKey is now unique and
-        the values are merged.
+    See AssociateJoinedRootEntitiesWithPrimaryKeys for the remaining steps.
     """
 
     def expand(
@@ -64,6 +71,39 @@ class AssociateRootEntitiesWithPrimaryKeys(beam.PTransform):
         return (
             input_or_inputs
             | "CoGroup the PCollections by Key" >> beam.CoGroupByKey()
+            | AssociateJoinedRootEntitiesWithPrimaryKeys()
+        )
+
+
+class AssociateJoinedRootEntitiesWithPrimaryKeys(beam.PTransform):
+    """The post-join half of AssociateRootEntitiesWithPrimaryKeys, for callers
+    that have already joined the primary-key and merged-root-entity PCollections
+    by external ID (e.g. DropRootEntitiesUnknownToIdentityExport, which performs
+    the join itself so it can drop rows with no primary key before they reach
+    this step).
+
+    The input is the CoGroupByKey output described in
+    AssociateRootEntitiesWithPrimaryKeys:
+        (ExternalIdKey, {"primary_keys": Iterable[PrimaryKey], "merged_root_entities_with_dates": Iterable[Tuple[UpperBoundDate, IngestViewName, RootEntity]]})
+    After Map(transform_joined_data), we have a PCollection that is:
+        (PrimaryKey, Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]) but there may be multiple instances of PrimaryKey
+    After GroupByKey, we have a PCollection that is:
+        (PrimaryKey, Iterable[Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]]) where PrimaryKey is now unique
+    After Map(merge_date_to_root_entity_dictionary_values), we have a PCollection that is:
+        (PrimaryKey, Dict[Tuple[UpperBoundDate, IngestViewName]: Iterable[RootEntity]]) where PrimaryKey is now unique and
+        the values are merged.
+    """
+
+    def expand(
+        self, input_or_inputs: beam.PCollection[JoinedRootEntitiesElement]
+    ) -> beam.PCollection[
+        Tuple[
+            PrimaryKey,
+            Dict[Tuple[UpperBoundDate, IngestViewName], Iterable[RootEntity]],
+        ]
+    ]:
+        return (
+            input_or_inputs
             | "Transform joined data to be keyed by primary key"
             >> beam.Map(self.transform_joined_data)
             | "GroupBy primary key" >> beam.GroupByKey()

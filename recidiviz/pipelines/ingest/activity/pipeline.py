@@ -54,10 +54,15 @@ from recidiviz.pipelines.base_pipeline import BasePipeline
 from recidiviz.pipelines.ingest.activity.associate_with_primary_keys import (
     MERGED_ROOT_ENTITIES_WITH_DATES,
     PRIMARY_KEYS,
+    AssociateJoinedRootEntitiesWithPrimaryKeys,
     AssociateRootEntitiesWithPrimaryKeys,
 )
 from recidiviz.pipelines.ingest.activity.check_identity_service_export_has_usable_rows import (
     check_identity_service_export_has_usable_rows,
+)
+from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_export import (
+    KEPT_JOINED_ROOT_ENTITIES,
+    DropRootEntitiesUnknownToIdentityExport,
 )
 from recidiviz.pipelines.ingest.activity.expected_output_helpers import (
     get_entity_table_ids_to_clear,
@@ -189,9 +194,7 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
         if self.pipeline_parameters.ingest_view_results_only:
             return
 
-        root_entity_external_ids_to_primary_keys: beam.PCollection[
-            Tuple[ExternalIdKey, PrimaryKey]
-        ]
+        associated_root_entities: beam.PCollection
         if (
             self.pipeline_parameters.identity_source
             is ActivityPipelineIdentitySource.IDENTITY_SERVICE_EXPORT
@@ -202,12 +205,7 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                 dataset_id=self.pipeline_parameters.identity_service_export_dataset,
                 tenant=tenant,
             )
-            # TODO(OBT-51950): Reconcile the export lookup with this run's
-            # ingested entities before the association join; until then a
-            # new-mode run crashes when either side holds an external ID the
-            # other does not (see the GenerateKeysFromIdentityExport
-            # docstring for both directions).
-            root_entity_external_ids_to_primary_keys = (
+            export_primary_keys: beam.PCollection[Tuple[ExternalIdKey, PrimaryKey]] = (
                 p
                 | "Generate keys from the identity export"
                 >> GenerateKeysFromIdentityExport(
@@ -216,6 +214,17 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                     project_id=self.pipeline_parameters.project,
                     resource_labels=self.pipeline_parameters.resource_labels,
                 )
+            )
+            # TODO(OBT-51951): Write the dropped-row and cleared-staff-reference
+            # record outputs to the drop recording table once it exists; until
+            # then drops are only observable via the Beam counters and logs.
+            reconciled = {
+                PRIMARY_KEYS: export_primary_keys,
+                MERGED_ROOT_ENTITIES_WITH_DATES: merged_root_entities_with_dates,
+            } | DropRootEntitiesUnknownToIdentityExport()
+            associated_root_entities = (
+                reconciled[KEPT_JOINED_ROOT_ENTITIES]
+                | AssociateJoinedRootEntitiesWithPrimaryKeys()
             )
         else:
             all_root_entities: beam.PCollection[RootEntity] = (
@@ -227,7 +236,9 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                 >> beam.Map(lambda item: item[2])
             )
 
-            root_entity_external_ids_to_primary_keys = (
+            root_entity_external_ids_to_primary_keys: beam.PCollection[
+                Tuple[ExternalIdKey, PrimaryKey]
+            ] = (
                 all_root_entities
                 | beam.ParDo(GetRootExternalIdClusterEdges())
                 | ClusterRootExternalIds()
@@ -242,6 +253,10 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                     )
                 )
             )
+            associated_root_entities = {
+                PRIMARY_KEYS: root_entity_external_ids_to_primary_keys,
+                MERGED_ROOT_ENTITIES_WITH_DATES: merged_root_entities_with_dates,
+            } | AssociateRootEntitiesWithPrimaryKeys()
 
         expected_pre_norm_table_ids = get_expected_output_table_ids(
             expected_output_entity_classes, state_entities
@@ -251,11 +266,7 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
         )
 
         pre_normalization_root_entities: beam.PCollection[RootEntity] = (
-            {
-                PRIMARY_KEYS: root_entity_external_ids_to_primary_keys,
-                MERGED_ROOT_ENTITIES_WITH_DATES: merged_root_entities_with_dates,
-            }
-            | AssociateRootEntitiesWithPrimaryKeys()
+            associated_root_entities
             | MergeRootEntitiesAcrossDates(state_code=state_code)
             | RunValidations(
                 expected_output_entity_classes=expected_output_entity_classes,

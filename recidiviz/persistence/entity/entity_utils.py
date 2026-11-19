@@ -71,6 +71,17 @@ if TYPE_CHECKING:
         NormalizedStateEntity,
     )
 
+# Suffix of entity fields that reference a StateStaff by external ID. Every such
+# field has a companion field, named by staff_external_id_type_field_name, that
+# holds the ID type of the referenced staff external ID.
+STAFF_EXTERNAL_ID_FIELD_SUFFIX = "staff_external_id"
+
+
+def staff_external_id_type_field_name(staff_external_id_field_name: str) -> str:
+    """Returns the name of the given staff-reference field's companion field,
+    which holds the ID type of the referenced staff external ID."""
+    return f"{staff_external_id_field_name}_type"
+
 
 @cache
 def get_all_entity_classes_in_module(entities_module: ModuleType) -> Set[Type[Entity]]:

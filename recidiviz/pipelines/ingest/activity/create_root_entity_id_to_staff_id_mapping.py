@@ -30,6 +30,10 @@ from recidiviz.persistence.entity.base_entity import Entity
 from recidiviz.persistence.entity.entities_module_context_factory import (
     entities_module_context_for_entity,
 )
+from recidiviz.persistence.entity.entity_utils import (
+    STAFF_EXTERNAL_ID_FIELD_SUFFIX,
+    staff_external_id_type_field_name,
+)
 from recidiviz.persistence.entity.walk_entity_dag import EntityDagEdge, walk_entity_dag
 from recidiviz.pipelines.utils.execution_utils import RootEntityId
 from recidiviz.utils.types import assert_type
@@ -132,9 +136,11 @@ class CreateRootEntityIdToStaffIdMapping(beam.PTransform, Generic[RootEntityT]):
             for field_name in attribute_field_type_reference_for_class(
                 type(entity)
             ).fields:
-                if field_name.endswith("staff_external_id"):
+                if field_name.endswith(STAFF_EXTERNAL_ID_FIELD_SUFFIX):
                     staff_external_id = getattr(entity, field_name)
-                    staff_external_id_type = getattr(entity, f"{field_name}_type")
+                    staff_external_id_type = getattr(
+                        entity, staff_external_id_type_field_name(field_name)
+                    )
                     if staff_external_id:
                         return (
                             assert_type(staff_external_id, str),

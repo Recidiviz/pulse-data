@@ -49,17 +49,11 @@ class GenerateKeysFromIdentityExport(beam.PTransform):
     its coverage invariant: the legacy block builds the lookup from the
     ingested entities, so the lookup and the entities always cover exactly the
     same external IDs. The export and this run's ingested entities can each
-    hold IDs the other does not, and either mismatch crashes the shared
-    association join until TODO(OBT-51950) reconciles both before the join:
-
-    - The export holds an ID with no ingested rows this run, e.g. a person an
-      admin added to the identity service who hasn't appeared in state data
-      files yet. Expected and benign, but the resulting empty entity group
-      crashes MergeRootEntitiesAcrossDates.
-    - This run ingests an ID the export doesn't hold yet, e.g. a person new to
-      state data since the last export ran. Routine whenever ingest runs
-      between exports, but the missing primary key crashes
-      AssociateRootEntitiesWithPrimaryKeys.
+    hold IDs the other does not — e.g. a person an admin added to the identity
+    service who hasn't appeared in state data files yet, or a person new to
+    state data since the last export ran — so
+    DropRootEntitiesUnknownToIdentityExport reconciles this lookup with the
+    ingested entities before the association step assigns keys.
     """
 
     def __init__(
