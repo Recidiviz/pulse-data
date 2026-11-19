@@ -245,14 +245,26 @@ the message: network errors, 5xx, 408, 429, and auth failures (401, 403) so that
 
 ### Prerequisites
 
-1. **Docker Image**: Build and push the Docker image to Artifact Registry (only needed when the source code changes)
+1. **Docker Image**: Build and push the Docker image to Artifact Registry.
+
+   Rebuild when the source code changes, and also on a periodic cadence even when it has
+   not: the image is not built by CI, so nothing else picks up Debian security updates for
+   the base image. `--pull --no-cache` is what makes that happen — without both flags the
+   `apt-get upgrade` layer is replayed from cache and the OS packages stay frozen.
+
    ```bash
    cd /path/to/pulse-data
    docker build -f recidiviz/monitoring/pagerduty_alert_forwarder/Dockerfile \
      -t us-central1-docker.pkg.dev/recidiviz-123/pagerduty-alert-forwarder/pagerduty-alert-forwarder:latest . \
-     --platform linux/amd64
+     --platform linux/amd64 --pull --no-cache
    docker push us-central1-docker.pkg.dev/recidiviz-123/pagerduty-alert-forwarder/pagerduty-alert-forwarder:latest
    ```
+
+   `--platform linux/amd64` is required — Cloud Run will not start an arm64 image built on
+   an Apple Silicon machine.
+
+   The atmos component resolves the `:latest` tag to a digest, so push before you apply or
+   the apply is a no-op.
 
 ### Terraform Deployment
 
