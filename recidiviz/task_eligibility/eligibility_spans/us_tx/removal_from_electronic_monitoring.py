@@ -26,7 +26,7 @@ from recidiviz.task_eligibility.completion_events.state_specific.us_tx import (
     case_type_downgrade_from_electronic_monitoring,
 )
 from recidiviz.task_eligibility.criteria.general import (
-    at_least_3_months_since_most_recent_positive_drug_test,
+    at_least_2_months_since_most_recent_positive_drug_test,
     latest_drug_test_is_negative_or_missing,
     no_supervision_violation_within_30_days,
 )
@@ -59,7 +59,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         # TODO(TX-1100): Remove if we decide on start/end EM equipment service dates
         at_least_60_days_since_facility_or_temporary_housing_ended.VIEW_BUILDER,
         latest_drug_test_is_negative_or_missing.VIEW_BUILDER,
-        at_least_3_months_since_most_recent_positive_drug_test.VIEW_BUILDER,
+        at_least_2_months_since_most_recent_positive_drug_test.VIEW_BUILDER,
         no_supervision_violation_within_30_days.VIEW_BUILDER,
         not_interstate_compact_in.VIEW_BUILDER,
         no_pending_charges.VIEW_BUILDER,

@@ -1066,3 +1066,82 @@ def us_tx_program_attendance_case_notes(*, fallback_population_cte: str) -> str:
         USING(person_id)
     WHERE has_records.person_id IS NULL
     """
+
+
+_US_TX_DRUG_SCREEN_CASE_NOTES_COUNT = 3
+
+
+def us_tx_recent_drug_screen_case_notes(*, fallback_population_cte: str) -> str:
+    """Returns a SQL fragment selecting each client's most recent drug screens as case
+    notes, sourced from normalized_state.state_drug_screen.
+
+    Produces one row for each of a client's latest _US_TX_DRUG_SCREEN_CASE_NOTES_COUNT
+    screens, plus a "No records found" fallback row for every person in
+    fallback_population_cte with no screen. Screens whose specimen was never collected
+    or never tested are included, since a missed test matters to the officer. TDCJ
+    doesn't send which substance a screen detected, so the notes can't name it. For
+    example:
+
+        person_id,criteria,note_title,note_body,event_date
+        123,Drug Screens,Negative,Test type: Random | Medication reported: No,2026-10-28
+        123,Drug Screens,Not collected,Test type: Random | Medication reported: No,2026-10-07
+        123,Drug Screens,Positive,Test type: Reasonable Cause | Medication reported: Yes,2026-09-14
+        456,Drug Screens,No records found,If this is inconsistent with OIMS...
+
+    Args:
+        fallback_population_cte: Name of a CTE that covers the clients surfaced
+            for an opportunity. Only people in this population with no drug screen
+            get the "No records found" fallback row. Should be the same CTE name
+            passed as filtered_tes_cte to array_agg_case_notes_by_person_id for this
+            view.
+    """
+    criteria = "Drug Screens"
+    # INTERNAL_UNKNOWN is an undocumented code that only appears on screens TDCJ marks
+    # as not completed, so it has no meaning to show an officer.
+    screens_filter = """state_code = "US_TX"
+        AND drug_screen_result IN ("POSITIVE", "ADMITTED_POSITIVE", "NEGATIVE", "NO_RESULT")"""
+
+    return f"""
+    SELECT
+        person_id,
+        "{criteria}" AS criteria,
+        -- Codes from the DRUG_TEST_RESULTS category of DRUG_TEST_RESULTDescription.
+        CASE drug_screen_result_raw_text
+            WHEN "1" THEN "Positive"
+            WHEN "2" THEN "Negative"
+            WHEN "3" THEN "Not collected"
+            WHEN "4" THEN "Not tested"
+            WHEN "5" THEN "Admitted"
+        END AS note_title,
+        -- Ex: 'Test type: Reasonable Cause | Medication reported: Yes'
+        CONCAT(
+            "Test type: ",
+            IFNULL(
+                INITCAP(REPLACE(JSON_VALUE(drug_screen_metadata, '$.test_type'), "_", " ")),
+                "Unknown"
+            ),
+            " | Medication reported: ",
+            IF(JSON_VALUE(drug_screen_metadata, '$.medication_reported') = "Y", "Yes", "No")
+        ) AS note_body,
+        drug_screen_date AS event_date,
+    FROM `{{project_id}}.normalized_state.state_drug_screen`
+    WHERE {screens_filter}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY person_id
+        ORDER BY drug_screen_date DESC, external_id DESC
+    ) <= {_US_TX_DRUG_SCREEN_CASE_NOTES_COUNT}
+
+    UNION ALL
+
+    {_us_tx_no_records_fallback_select(
+        criteria=criteria,
+        fallback_population_cte=fallback_population_cte,
+    )}
+    LEFT JOIN (
+        SELECT DISTINCT person_id
+        FROM `{{project_id}}.normalized_state.state_drug_screen`
+        WHERE {screens_filter}
+    ) has_screens
+        USING(person_id)
+    WHERE has_screens.person_id IS NULL
+    """
