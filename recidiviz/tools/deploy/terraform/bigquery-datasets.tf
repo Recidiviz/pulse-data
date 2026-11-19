@@ -43,6 +43,12 @@ locals {
     if contains(try(config.projects, [var.project_id]), var.project_id)
   }
 
+  raw_data_view_dataset_ids = {
+    for dataset_id, _ in local.terraform_managed_bigquery_datasets :
+    dataset_id => dataset_id
+    if endswith(dataset_id, "_raw_data_views") || endswith(dataset_id, "_raw_data_up_to_date_views")
+  }
+
   # One entry per (dataset, service account, role) triple declared in the
   # registry's service_account_roles maps.
   terraform_managed_bigquery_dataset_iam_members = {
@@ -137,4 +143,13 @@ moved {
 import {
   to = module.terraform_managed_bigquery_dataset["normalized_state"].google_bigquery_dataset.dataset
   id = "projects/${var.project_id}/datasets/normalized_state"
+}
+
+# Adopt the pre-existing raw data view datasets into the registry.
+# TODO(OBT-51674) remove this block and `raw_data_view_dataset_ids`
+# once both projects have applied it.
+import {
+  for_each = local.raw_data_view_dataset_ids
+  to       = module.terraform_managed_bigquery_dataset[each.key].google_bigquery_dataset.dataset
+  id       = "projects/${var.project_id}/datasets/${each.key}"
 }

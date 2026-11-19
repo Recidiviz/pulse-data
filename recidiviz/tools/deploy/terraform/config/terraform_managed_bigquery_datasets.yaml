@@ -102,6 +102,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ar_raw_data_secondary:
     description: Raw data tables from Arkansas
+  us_ar_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ar_raw_data_up_to_date_views].
   us_ar_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -156,6 +158,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_az_raw_data_secondary:
     description: Raw data tables from Arizona
+  us_az_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_az_raw_data_up_to_date_views].
+  us_az_raw_data_views:
+    description: View-derived source tables materialized into [us_az_raw_data_views].
   us_az_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -197,6 +203,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ca_raw_data_secondary:
     description: Raw data tables from California
+  us_ca_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ca_raw_data_up_to_date_views].
   us_ca_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -257,6 +265,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_co_raw_data_secondary:
     description: Raw data tables from Colorado
+  us_co_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_co_raw_data_up_to_date_views].
   us_co_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -298,6 +308,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ia_raw_data_secondary:
     description: Raw data tables from Iowa
+  us_ia_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ia_raw_data_up_to_date_views].
   us_ia_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -399,6 +411,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ix_raw_data_secondary:
     description: Raw data tables from Idaho ATLAS
+  us_ix_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ix_raw_data_up_to_date_views].
+  us_ix_raw_data_views:
+    description: View-derived source tables materialized into [us_ix_raw_data_views].
   us_ix_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -440,6 +456,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ma_raw_data_secondary:
     description: Raw data tables from Massachusetts
+  us_ma_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ma_raw_data_up_to_date_views].
   us_ma_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -481,6 +499,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_me_raw_data_secondary:
     description: Raw data tables from Maine
+  us_me_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_me_raw_data_up_to_date_views].
+  us_me_raw_data_views:
+    description: View-derived source tables materialized into [us_me_raw_data_views].
   us_me_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -522,6 +544,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_mi_raw_data_secondary:
     description: Raw data tables from Michigan
+  us_mi_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_mi_raw_data_up_to_date_views].
+  us_mi_raw_data_views:
+    description: View-derived source tables materialized into [us_mi_raw_data_views].
   us_mi_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -563,6 +589,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_mo_raw_data_secondary:
     description: Raw data tables from Missouri
+  us_mo_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_mo_raw_data_up_to_date_views].
+  us_mo_raw_data_views:
+    description: View-derived source tables materialized into [us_mo_raw_data_views].
   us_mo_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -604,6 +634,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nc_raw_data_secondary:
     description: Raw data tables from North Carolina
+  us_nc_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_nc_raw_data_up_to_date_views].
   us_nc_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -645,6 +677,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nd_raw_data_secondary:
     description: Raw data tables from North Dakota
+  us_nd_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_nd_raw_data_up_to_date_views].
+  us_nd_raw_data_views:
+    description: View-derived source tables materialized into [us_nd_raw_data_views].
   us_nd_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -686,6 +722,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ne_raw_data_secondary:
     description: Raw data tables from Nebraska
+  us_ne_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ne_raw_data_up_to_date_views].
+  us_ne_raw_data_views:
+    description: View-derived source tables materialized into [us_ne_raw_data_views].
   us_ne_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -768,6 +808,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ny_raw_data_secondary:
     description: Raw data tables from New York
+  us_ny_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ny_raw_data_up_to_date_views].
+  us_ny_raw_data_views:
+    description: View-derived source tables materialized into [us_ny_raw_data_views].
   us_ny_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -809,6 +853,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nyc_raw_data_secondary:
     description: Raw data tables from New York City
+  us_nyc_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_nyc_raw_data_up_to_date_views].
+  us_nyc_raw_data_views:
+    description: View-derived source tables materialized into [us_nyc_raw_data_views].
   us_nyc_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -850,6 +898,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_or_raw_data_secondary:
     description: Raw data tables from Oregon
+  us_or_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_or_raw_data_up_to_date_views].
   us_or_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -956,6 +1006,10 @@ datasets:
     description: Raw data tables from Oz
     projects:
       - recidiviz-staging
+  us_oz_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_oz_raw_data_up_to_date_views].
+    projects:
+      - recidiviz-staging
   us_oz_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -1001,6 +1055,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_pa_raw_data_secondary:
     description: Raw data tables from Pennsylvania
+  us_pa_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_pa_raw_data_up_to_date_views].
   us_pa_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -1042,6 +1098,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_tn_raw_data_secondary:
     description: Raw data tables from Tennessee
+  us_tn_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_tn_raw_data_up_to_date_views].
+  us_tn_raw_data_views:
+    description: View-derived source tables materialized into [us_tn_raw_data_views].
   us_tn_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -1083,6 +1143,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_tx_raw_data_secondary:
     description: Raw data tables from Texas
+  us_tx_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_tx_raw_data_up_to_date_views].
   us_tx_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
@@ -1124,6 +1186,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ut_raw_data_secondary:
     description: Raw data tables from Utah
+  us_ut_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_ut_raw_data_up_to_date_views].
+  us_ut_raw_data_views:
+    description: View-derived source tables materialized into [us_ut_raw_data_views].
   us_ut_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000

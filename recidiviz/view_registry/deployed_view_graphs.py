@@ -46,8 +46,8 @@ from recidiviz.documents.extraction.views.llm_extraction_view_graphs import (
     deployed_state_agnostic_llm_extraction_results_view_builders,
     deployed_validation_audit_union_view_builder,
 )
-from recidiviz.ingest.direct.views.view_config import (
-    get_view_builders_for_views_to_update as get_direct_ingest_view_builders,
+from recidiviz.ingest.direct.views.raw_data_view_graphs import (
+    deployed_raw_data_view_graphs,
 )
 from recidiviz.ingest.views.view_config import (
     get_view_builders_for_views_to_update as get_ingest_infra_view_builders,
@@ -116,6 +116,7 @@ def _all_view_graphs(project_id: str) -> list[BigQueryViewGraph]:
         _calculation_view_graph(
             project_id, _calculation_view_builders_across_projects()
         ),
+        *deployed_raw_data_view_graphs(project_id),
         *deployed_llm_extraction_view_graphs(project_id),
     ]
 
@@ -146,7 +147,6 @@ def _calculation_view_builders_across_projects() -> list[BigQueryViewBuilder]:
     return list(
         itertools.chain(
             get_aggregated_metrics_view_builders(),
-            get_direct_ingest_view_builders(),
             EXPERIMENTS_VIEW_BUILDERS,
             EXTERNALLY_SHARED_VIEW_BUILDERS,
             get_ingest_infra_view_builders(),
@@ -185,6 +185,7 @@ def builders_for_all_view_graphs_across_projects() -> list[BigQueryViewBuilder]:
     for project_id in environment.DATA_PLATFORM_GCP_PROJECTS:
         all_graphs = [
             _calculation_view_graph(project_id, calculation_view_builder_candidates),
+            *deployed_raw_data_view_graphs(project_id),
             *deployed_llm_extraction_view_graphs(project_id),
         ]
         for graph in all_graphs:
