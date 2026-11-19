@@ -23,3 +23,48 @@ updates:
     # in pyproject.toml.
     cooldown:
       default-days: 7
+
+  # Minor and patch bumps for the root uv.lock arrive as one weekly PR.
+  # Security updates stay ungrouped, one PR per advisory.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      python-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - dependencies
+      - python:uv
+      - "Type: Dependency Upgrade"
+    # Matches exclude-newer in pyproject.toml, so uv lock accepts the bump.
+    cooldown:
+      default-days: 7
+
+  # Base images for the Dockerfiles that build from public images: Dockerfile
+  # and Dockerfile.recidiviz-base at the root, and the PagerDuty alert
+  # forwarder. Dependabot can bump a versioned tag such as node:22.23.5-alpine
+  # but not an unversioned one such as ubuntu:noble. recidiviz/pipelines is
+  # left out because its base is a Google Dataflow template image.
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/recidiviz/monitoring/pagerduty_alert_forwarder"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      docker-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    labels:
+      - dependencies
+      - "Type: Dependency Upgrade"
+    cooldown:
+      default-days: 7
