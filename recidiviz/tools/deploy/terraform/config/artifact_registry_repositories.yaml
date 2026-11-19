@@ -5,6 +5,8 @@ repositories:
     description: "Repository for docker images for Case Triage / Pathways. Contractors may have access to images in this repository."
     format: "DOCKER"
     cleanup_policy_dry_run: false
+    max_image_age_days: 730
+    keep_count: 10
 
   recidiviz_base:
     location: "us"
@@ -12,6 +14,8 @@ repositories:
     description: "Repository for base image layers used while building other images"
     format: "DOCKER"
     cleanup_policy_dry_run: false
+    max_image_age_days: 730
+    keep_count: 10
 
   appengine:
     location: "us"
@@ -19,6 +23,8 @@ repositories:
     description: "Repository for docker images used in App Engine, Cloud Run, and GKE"
     format: "DOCKER"
     cleanup_policy_dry_run: false
+    max_image_age_days: 730
+    keep_count: 10
 
   dataflow:
     location: "us"
@@ -26,6 +32,10 @@ repositories:
     description: "Repository for docker images used in Dataflow pipeline runners"
     format: "DOCKER"
     cleanup_policy_dry_run: false
+    # Pipelines launch from the newest release images, so older releases only
+    # add storage and scanner findings.
+    max_image_age_days: 90
+    keep_count: 10
 
   dataflow_dev:
     location: "us"
@@ -33,3 +43,7 @@ repositories:
     description: "Repository for docker images used when running sandbox pipelines"
     format: "DOCKER"
     cleanup_policy_dry_run: false
+    # Sandbox pipeline images. A sandbox run rebuilds its image unless --skip_build
+    # is set, so no image needs to outlive two weeks.
+    max_image_age_days: 14
+    keep_count: 0

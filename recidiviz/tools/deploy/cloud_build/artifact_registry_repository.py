@@ -59,6 +59,8 @@ class ArtifactRegistryDockerImageRepository:
     description: str
     format: str
     cleanup_policy_dry_run: bool
+    max_image_age_days: int
+    keep_count: int
 
     @cached_property
     def image_kind(self) -> ImageKind:

@@ -46,21 +46,26 @@ resource "google_artifact_registry_repository" "repositories" {
     }
   }
 
-  # Delete all image versions older than 2 years (see #12137)
+  # Delete image versions older than the repository's max_image_age_days (see #12137)
   cleanup_policies {
     id     = "delete-old-images"
     action = "DELETE"
     condition {
-      older_than = "${730 * 24 * 60 * 60}s"
+      older_than = "${each.value.max_image_age_days * 24 * 60 * 60}s"
     }
   }
 
-  # Safety net: always keep the 10 most recent versions per image path
-  cleanup_policies {
-    id     = "keep-minimum-versions"
-    action = "KEEP"
-    most_recent_versions {
-      keep_count = 10
+  # Safety net: always keep the keep_count most recent versions per image path. A
+  # keep_count of 0 turns the safety net off, so every version older than
+  # max_image_age_days is deleted.
+  dynamic "cleanup_policies" {
+    for_each = each.value.keep_count > 0 ? [each.value.keep_count] : []
+    content {
+      id     = "keep-minimum-versions"
+      action = "KEEP"
+      most_recent_versions {
+        keep_count = cleanup_policies.value
+      }
     }
   }
 
