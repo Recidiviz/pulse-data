@@ -6,6 +6,7 @@ input_columns:
   PERSON_ID: STRING
   STAFF_REVIEW_ID: STRING
   STATE_VIOLATION_ID: STRING
+  rule_violation_code: STRING
   incident_type: STRING
   incident_date: STRING
   facility: STRING
@@ -55,6 +56,7 @@ output:
               major_or_minor: major_or_minor
               STATE_VIOLATION_ID: STATE_VIOLATION_ID
               decision: decision
+              rule_violation_code: rule_violation_code
           incarceration_incident_outcomes:
             # Sometimes there is no penalty, so wrap this in a conditional.
             - $conditional:
