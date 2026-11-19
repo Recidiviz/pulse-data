@@ -42,9 +42,12 @@ large.
 
 These are either handled elsewhere or not exploitable:
 
-- **PII exposure of any kind** — a separate dedicated GitHub Action scans for
-  PII logging, PII in error messages, PII in URLs, PII in client storage, and
-  missing redaction. Do not duplicate that coverage.
+- **Literal PII values in the diff** — the pii-check workflow already scans
+  for names, emails, phone numbers, and ID numbers. Do not report a string
+  only because it looks like PII, unless it is real person data in a test
+  fixture. Code that sends PII to logs, error reporting, analytics, URLs, or
+  error responses is in scope; see "PII Handling" in
+  `@.claude/rules/security.md`.
 - **SQL injection in backend data processing code** — ETL pipelines, BigQuery
   view builders, ingest views, calculators, Airflow DAGs, Beam pipelines,
   aggregated metrics, validation queries, notebooks. These construct SQL from
@@ -141,7 +144,7 @@ comments, or meta-commentary about the review process.
    - It matches a pattern in `@.claude/rules/security.md`
    - It is exploitable in production
    - It is at least Medium severity
-   - It is not already covered by existing CI / the PII action
+   - It is not already covered by existing CI or the pii-check workflow
 6. Trim to the top 3 by severity and specificity.
 7. Post each finding as an inline review comment on the offending line using
    the format above. If no finding qualifies, post nothing.

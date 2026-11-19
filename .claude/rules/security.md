@@ -5,9 +5,9 @@ Claude Code sessions. They encode the security patterns and anti-patterns that
 Recidiviz requires, derived from our state partner compliance requirements, the
 existing codebase conventions, and historical incidents.
 
-**PII handling is out of scope for this file.** A separate dedicated GitHub
-Action scans for PII exposure (logs, error messages, URLs, client-side storage).
-Do not duplicate that coverage here.
+The pii-check workflow scans each PR diff for literal PII values (names,
+emails, phone numbers, ID numbers). These rules cover the code that handles PII,
+which that scan does not see.
 
 ---
 
@@ -43,6 +43,42 @@ job_config = bigquery.QueryJobConfig(
         )
     ]
 )
+```
+
+---
+
+## PII Handling
+
+Pipelines, views, and products here process the records of justice-involved
+people and staff: names, DOBs, state IDs, addresses, phone numbers, emails.
+Moving those values through BigQuery, Dataflow, or Cloud SQL is the job and is
+not a finding. Sending them anywhere else is.
+
+- Never log PII in server logs, pipeline logs, Airflow task logs, or print
+  statements. Log pseudonymized IDs instead.
+- Never send PII to Sentry, Segment, or other error reporting and analytics
+  tools: exception messages, event properties, breadcrumbs, user context.
+- Never put PII in URL paths or query strings.
+- Never return PII, record contents, queries, or stack traces in an error
+  response to the caller.
+- Never commit real person data in fixtures, seed data, tests, or docs.
+  Generate clearly synthetic values.
+- Code that detects PII reports category labels, never the values it found.
+- Authentication events, authorization denials, and person-record access must
+  emit audit records, with values hashed or masked rather than left out.
+
+**Bad — PII in a log line and an error response:**
+```python
+logging.info("Loaded client %s (DOB %s)", person.full_name, person.birthdate)
+...
+return jsonify({"error": f"No record for {request.args['ssn']}"}), 404
+```
+
+**Good — pseudonymized ID in the log, no record contents in the response:**
+```python
+logging.info("Loaded client %s", person.pseudonymized_id)
+...
+return jsonify({"error": "Record not found"}), 404
 ```
 
 ---
