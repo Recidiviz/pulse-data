@@ -15,21 +15,20 @@
 #  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #  =============================================================================
 """Tests for the Workflows Firestore ETL Delegate."""
+import io
 from datetime import datetime, timezone
-from typing import Any, Optional, Tuple
+from typing import Any, Optional
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
-import mock.mock
 from freezegun import freeze_time
 from google.api_core.exceptions import AlreadyExists
 from google.cloud.firestore_admin_v1 import CreateIndexRequest
-from mock.mock import call
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.utils.metadata import local_project_id_override
 from recidiviz.workflows.etl.workflows_etl_delegate import (
-    MAX_FIRESTORE_RECORDS_PER_BATCH,
+    WorkflowsETLDelegate,
     WorkflowsFirestoreETLDelegate,
 )
 
@@ -43,37 +42,14 @@ class TestETLDelegate(WorkflowsFirestoreETLDelegate):
 
     def __init__(self, state_code: StateCode, filename: str):
         super().__init__(state_code, filename)
-        self.collection_name = "testOpportunity"
+        self.collection_name = "testCollection"
 
-    def transform_row(self, row: dict[str, Any]) -> Tuple[str, dict]:
-        return str(row), {"data": row, "stateCode": StateCode.US_XX.value}
+    def transform_row(self, row: dict[str, Any]) -> tuple[str | None, dict | None]:
+        return row["id"], row["document"]
 
 
-class FakeBatchWriter(IsolatedAsyncioTestCase):
-    def __init__(
-        self,
-        verify_batch_size: bool = False,
-        verify_timestamp: Optional[datetime] = None,
-    ) -> None:
-        super().__init__()
-        self.doc_count = 0
-        self.verify_batch_size = verify_batch_size
-        self.verify_timestamp = verify_timestamp
-
-    def set(self, doc_id: str, doc: dict) -> None:  # pylint: disable=unused-argument
-        self.doc_count += 1
-        if self.verify_batch_size:
-            self.assertGreaterEqual(MAX_FIRESTORE_RECORDS_PER_BATCH, self.doc_count)
-        if self.verify_timestamp is not None:
-            self.assertEqual(doc["__loadedAt"], self.verify_timestamp)
-
-    async def commit(self) -> None:
-        if self.verify_batch_size:
-            self.assertGreaterEqual(MAX_FIRESTORE_RECORDS_PER_BATCH, self.doc_count)
-        self.doc_count = 0
-
-    def __len__(self) -> int:
-        return self.doc_count
+class TestETLDelegateWithPseudonymizedFields(TestETLDelegate):
+    PSEUDONYMIZED_FIELDS = {"document": {"name": "first_name"}}
 
 
 class FakeFileStream:
@@ -89,292 +65,449 @@ class FakeFileStream:
         return [str(self.values_written)]
 
 
-# Because we are testing an abstract class, we need to subclass it within this test,
-# which ultimately means we have to patch the individual client methods instead of the
-# entire class (because our test instance already has a reference to the real class,
-# which also references google.cloud at instantiation, which is why we have to patch that too)
-@patch("google.cloud.firestore_v1.AsyncClient")
-@patch("google.cloud.firestore_admin_v1.FirestoreAdminClient")
-@patch("google.cloud.firestore_v1.Client")
-@patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.get_collection")
-@patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.async_batch")
-@patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.delete_old_documents")
-@patch(
-    "recidiviz.workflows.etl.workflows_etl_delegate.WorkflowsETLDelegate.get_file_stream"
-)
-class WorkflowsFirestoreEtlDelegateTest(IsolatedAsyncioTestCase):
-    """Tests for the Firestore ETL Delegate."""
+class FakeAsyncBatch:
+    """
+    Fake Firestore batch that records the documents set on it and, on commit,
+    appends them to committed_batches.
+    """
 
-    async def test_run_etl_respects_batching(
-        self,
-        mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate respects the max batch size for writing to Firestore."""
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter(verify_batch_size=True)
-        mock_get_file_stream.return_value = [FakeFileStream(3000)]
-        with local_project_id_override("test-project"):
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            await delegate.run_etl()
+    def __init__(self, committed_batches: list[dict[str, dict]]) -> None:
+        self._documents: dict[str, dict] = {}
+        self._committed_batches = committed_batches
 
-        mock_get_collection.assert_has_calls(
-            [call("testOpportunity"), call("PSEUDONYMIZED_testOpportunity")]
+    def set(self, document_id: str, document: dict) -> None:
+        self._documents[document_id] = document
+
+    async def commit(self) -> None:
+        self._committed_batches.append(self._documents)
+
+    def __len__(self) -> int:
+        return len(self._documents)
+
+
+@freeze_time(datetime(2026, 1, 1, tzinfo=timezone.utc))
+class WorkflowsFirestoreETLDelegateTest(IsolatedAsyncioTestCase):
+    """Tests for WorkflowsFirestoreETLDelegate."""
+
+    def setUp(self) -> None:
+        self.committed_batches: list[dict[str, dict]] = []
+
+        self.mock_firestore_client = self.enterContext(
+            patch("recidiviz.workflows.etl.workflows_etl_delegate.FirestoreClientImpl")
+        ).return_value
+        self.mock_firestore_client.async_batch.side_effect = lambda: FakeAsyncBatch(
+            self.committed_batches
+        )
+        # Return the document ID itself as the document reference so that committed
+        # batches are keyed by document ID.
+        self.mock_firestore_client.get_collection.return_value.document.side_effect = (
+            lambda document_id: document_id
+        )
+        self.mock_firestore_client.index_exists_for_collection.return_value = True
+
+        self.mock_get_file_stream = self.enterContext(
+            patch.object(WorkflowsETLDelegate, "get_file_stream")
+        )
+        self.enterContext(local_project_id_override("test-project"))
+
+        self.delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
+
+    async def test_run_etl_writes_transformed_documents(self) -> None:
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX", "name": "Ann"}}\n'
+                '{"id": "B2", "document": {"stateCode": "US_XX", "name": "Bea"}}\n'
+            )
+        ]
+
+        await self.delegate.run_etl()
+
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "name": "Ann",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                    "us_xx_b2": {
+                        "stateCode": "US_XX",
+                        "name": "Bea",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(2, self.delegate.total_records_written)
+
+        # The index already exists, so it is checked but not created.
+        self.assertEqual(
+            [call("testCollection")],
+            self.mock_firestore_client.index_exists_for_collection.call_args_list,
+        )
+        self.assertEqual([], self.mock_firestore_client.create_index.call_args_list)
+
+        self.assertEqual(
+            [
+                call(
+                    "testCollection",
+                    "US_XX",
+                    "__loadedAt",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                )
+            ],
+            self.mock_firestore_client.delete_old_documents.call_args_list,
         )
 
-    async def test_run_etl_timestamp(
-        self,
-        mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate adds timestamp to each loaded record."""
-        mock_now = datetime(2022, 5, 1, tzinfo=timezone.utc)
+    async def test_run_etl_sanitizes_document_ids(self) -> None:
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "FUNKY ID//Slash!!!", "document": {"stateCode": "US_XX"}}\n'
+            )
+        ]
 
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter(
-            verify_timestamp=mock_now
-        )
-        mock_get_file_stream.return_value = [FakeFileStream(2)]
-        with local_project_id_override("test-project"):
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            with freeze_time(mock_now):
-                await delegate.run_etl()
+        await self.delegate.run_etl()
 
-    async def test_run_etl_delete_outdated(
-        self,
-        _mock_get_file_stream: mock.MagicMock,
-        mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate deletes records with outdated timestamps"""
-
-        mock_now = datetime(2022, 5, 1, tzinfo=timezone.utc)
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
-
-        with local_project_id_override("test-project"):
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            with freeze_time(mock_now):
-                await delegate.run_etl()
-
-        mock_delete_old_documents.assert_called_once_with(
-            "testOpportunity", "US_XX", "__loadedAt", mock_now
+        self.assertEqual(
+            [
+                {
+                    "us_xx_funky_id--slash": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
         )
 
-    async def test_run_etl_transform_error(
-        self,
-        mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate logs an error when transform_row raises Exception"""
+    async def test_run_etl_skips_rows_that_are_not_valid_json(self) -> None:
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\nnot valid json\n'
+            )
+        ]
 
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
+        with self.assertLogs(level="ERROR") as logs:
+            await self.delegate.run_etl()
 
-        mock_now = datetime(2022, 5, 1, tzinfo=timezone.utc)
-        mock_get_file_stream.return_value = [FakeFileStream(2)]
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(1, self.delegate.total_records_written)
+        self.assertEqual(
+            [
+                "ERROR:root:Failed to parse row [not valid json\n] due to: Expecting "
+                "value: line 1 column 1 (char 0)"
+            ],
+            logs.output,
+        )
 
-        with local_project_id_override("test-project"):
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            with freeze_time(mock_now):
-                with mock.patch.object(
-                    TestETLDelegate, "transform_row"
-                ) as mock_transform:
-                    with patch("logging.Logger.error") as mock_logger:
-                        mock_transform.side_effect = [
-                            (
-                                123,
-                                {
-                                    "personExternalId": 123,
-                                    "stateCode": StateCode.US_XX.value,
-                                },
-                            ),
-                            Exception,
-                        ]
-                        await delegate.run_etl()
-                        mock_logger.assert_called_once()
-                        assert mock_transform.call_count == 2
+    async def test_run_etl_skips_rows_that_fail_to_transform(self) -> None:
+        # The second row has no "id", so transform_row raises a KeyError.
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\n'
+                '{"document": {"stateCode": "US_XX"}}\n'
+            )
+        ]
 
-    async def test_run_etl_skips_row_with_missing_state_code(
-        self,
-        mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that a document with no stateCode is skipped rather than written.
+        with self.assertLogs(level="ERROR") as logs:
+            await self.delegate.run_etl()
 
-        Documents without one are invisible to the prune and the composite index, so
-        they would linger in Firestore forever.
-        """
-        batch_writer = FakeBatchWriter()
-        mock_batch_writer.side_effect = lambda: batch_writer
-        mock_get_file_stream.return_value = [FakeFileStream(3)]
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(1, self.delegate.total_records_written)
+        self.assertEqual(
+            [
+                "ERROR:root:Transform row failed on [{'document': {'stateCode': "
+                "'US_XX'}}] due to: 'id'"
+            ],
+            logs.output,
+        )
 
-        with local_project_id_override("test-project"):
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            with mock.patch.object(TestETLDelegate, "transform_row") as mock_transform:
-                with patch("logging.Logger.error") as mock_logger:
-                    mock_transform.side_effect = [
-                        ("row-1", {"data": 1, "stateCode": StateCode.US_XX.value}),
-                        # Missing the key entirely.
-                        ("row-2", {"data": 2}),
-                        # Present but empty, which is just as unusable.
-                        ("row-3", {"data": 3, "stateCode": ""}),
-                    ]
-                    await delegate.run_etl()
+    async def test_run_etl_skips_rows_without_id_or_document(self) -> None:
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\n'
+                '{"id": null, "document": {"stateCode": "US_XX"}}\n'
+                '{"id": "C3", "document": null}\n'
+            )
+        ]
 
-        self.assertEqual(2, mock_logger.call_count)
-        for mock_call in mock_logger.call_args_list:
-            self.assertIn("has no [%s]", mock_call.args[0])
+        await self.delegate.run_etl()
+
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(1, self.delegate.total_records_written)
+
+    async def test_run_etl_skips_rows_without_state_code(self) -> None:
+        """Documents without a stateCode are invisible to the prune and the composite
+        index, so they would linger in Firestore forever if written."""
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\n'
+                '{"id": "B2", "document": {}}\n'
+                '{"id": "C3", "document": {"stateCode": ""}}\n'
+            )
+        ]
+
+        with self.assertLogs(level="ERROR") as logs:
+            await self.delegate.run_etl()
+
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(1, self.delegate.total_records_written)
+        self.assertEqual(
+            [
+                "ERROR:root:Skipping row [B2] in [test_export.json]: document has no "
+                "[stateCode]",
+                "ERROR:root:Skipping row [C3] in [test_export.json]: document has no "
+                "[stateCode]",
+            ],
+            logs.output,
+        )
 
     @patch(
-        "recidiviz.firestore.firestore_client.FirestoreClientImpl.index_exists_for_collection"
+        "recidiviz.workflows.etl.workflows_etl_delegate.MAX_FIRESTORE_RECORDS_PER_BATCH",
+        2,
     )
-    @patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.create_index")
-    async def test_run_etl_creates_index_if_needed(
-        self,
-        mock_create_index: mock.MagicMock,
-        mock_index_exists_for_collection: mock.MagicMock,
-        _mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate calls create_index if one does not exist yet."""
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
+    async def test_run_etl_splits_documents_into_batches(self) -> None:
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\n'
+                '{"id": "B2", "document": {"stateCode": "US_XX"}}\n'
+                '{"id": "C3", "document": {"stateCode": "US_XX"}}\n'
+            )
+        ]
 
-        with local_project_id_override("test-project"):
-            mock_index_exists_for_collection.return_value = False
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            await delegate.run_etl()
-            mock_create_index.assert_called_once()
-            call_args = mock_create_index.mock_calls[0].args
+        await self.delegate.run_etl()
 
-            self.assertEqual("testOpportunity", call_args[0])
-            self.assertEqual(
-                CreateIndexRequest(
-                    index={
-                        "name": "testOpportunity",
-                        "query_scope": "COLLECTION",
-                        "fields": [
-                            {"field_path": "stateCode", "order": "ASCENDING"},
-                            {"field_path": "__loadedAt", "order": "ASCENDING"},
-                        ],
-                    }
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                    "us_xx_b2": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                },
+                {
+                    "us_xx_c3": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                },
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(3, self.delegate.total_records_written)
+
+    @patch("recidiviz.workflows.etl.workflows_etl_delegate.INPUT_CHUNK_SIZE", 1)
+    async def test_run_etl_commits_each_input_chunk_separately(self) -> None:
+        # With a 1-byte chunk size, each readlines call returns a single line.
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX"}}\n'
+                '{"id": "B2", "document": {"stateCode": "US_XX"}}\n'
+            )
+        ]
+
+        await self.delegate.run_etl()
+
+        self.assertEqual(
+            [
+                {
+                    "us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                },
+                {
+                    "us_xx_b2": {
+                        "stateCode": "US_XX",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                },
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(2, self.delegate.total_records_written)
+
+    async def test_run_etl_creates_index_if_missing(self) -> None:
+        self.mock_firestore_client.index_exists_for_collection.return_value = False
+        self.mock_get_file_stream.return_value = [
+            io.StringIO('{"id": "A1", "document": {"stateCode": "US_XX"}}\n')
+        ]
+
+        await self.delegate.run_etl()
+
+        self.assertEqual(
+            [
+                call(
+                    "testCollection",
+                    CreateIndexRequest(
+                        index={
+                            "name": "testCollection",
+                            "query_scope": "COLLECTION",
+                            "fields": [
+                                {"field_path": "stateCode", "order": "ASCENDING"},
+                                {"field_path": "__loadedAt", "order": "ASCENDING"},
+                            ],
+                        }
+                    ),
+                )
+            ],
+            self.mock_firestore_client.create_index.call_args_list,
+        )
+
+    async def test_run_etl_does_not_create_index_if_exists(self) -> None:
+        self.mock_firestore_client.index_exists_for_collection.return_value = True
+        self.mock_get_file_stream.return_value = [
+            io.StringIO('{"id": "A1", "document": {"stateCode": "US_XX"}}\n')
+        ]
+
+        await self.delegate.run_etl()
+        self.mock_firestore_client.create_index.assert_not_called()
+
+        # Old documents are still pruned after the index creation fails.
+        self.assertEqual(
+            [
+                call(
+                    "testCollection",
+                    "US_XX",
+                    "__loadedAt",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                )
+            ],
+            self.mock_firestore_client.delete_old_documents.call_args_list,
+        )
+
+    async def test_run_etl_does_not_create_index_on_exists_exception(self) -> None:
+        self.mock_firestore_client.index_exists_for_collection.return_value = False
+        self.mock_firestore_client.create_index.side_effect = AlreadyExists(
+            "Index already exists."
+        )
+        self.mock_get_file_stream.return_value = [
+            io.StringIO('{"id": "A1", "document": {"stateCode": "US_XX"}}\n')
+        ]
+
+        with self.assertLogs(level="INFO") as logs:
+            await self.delegate.run_etl()
+
+        self.assertIn(
+            "INFO:root:Skip create composite index for collection testCollection. "
+            "Index already exists.",
+            logs.output,
+        )
+        # Old documents are still pruned after the index creation fails.
+        self.assertEqual(
+            [
+                call(
+                    "testCollection",
+                    "US_XX",
+                    "__loadedAt",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                )
+            ],
+            self.mock_firestore_client.delete_old_documents.call_args_list,
+        )
+
+    async def test_run_etl_writes_pseudonymized_documents(self) -> None:
+        def build_collection(collection_name: str) -> MagicMock:
+            collection = MagicMock()
+            # Prefix document references with the collection name so that committed
+            # batches show which collection each document was written to.
+            collection.document.side_effect = (
+                lambda document_id: f"{collection_name}/{document_id}"
+            )
+            return collection
+
+        self.mock_firestore_client.get_collection.side_effect = build_collection
+        self.mock_get_file_stream.return_value = [
+            io.StringIO(
+                '{"id": "A1", "document": {"stateCode": "US_XX", "name": "Ann"}}\n'
+            )
+        ]
+        delegate = TestETLDelegateWithPseudonymizedFields(StateCode.US_XX, FILENAME)
+
+        await delegate.run_etl()
+
+        self.assertEqual(
+            [
+                {
+                    "testCollection/us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "name": "Ann",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                    "PSEUDONYMIZED_testCollection/us_xx_a1": {
+                        "stateCode": "US_XX",
+                        "name": "Alyssa",
+                        "__loadedAt": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    },
+                }
+            ],
+            self.committed_batches,
+        )
+        self.assertEqual(2, delegate.total_records_written)
+
+        self.assertEqual(
+            [call("testCollection"), call("PSEUDONYMIZED_testCollection")],
+            self.mock_firestore_client.index_exists_for_collection.call_args_list,
+        )
+        self.assertEqual(
+            [
+                call(
+                    "testCollection",
+                    "US_XX",
+                    "__loadedAt",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
                 ),
-                call_args[1],
-            )
-
-    @patch(
-        "recidiviz.firestore.firestore_client.FirestoreClientImpl.index_exists_for_collection"
-    )
-    @patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.create_index")
-    async def test_run_etl_does_not_create_index_if_exists(
-        self,
-        mock_create_index: mock.MagicMock,
-        mock_index_exists_for_collection: mock.MagicMock,
-        _mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate does not call create_index if one already exists."""
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
-
-        with local_project_id_override("test-project"):
-            mock_index_exists_for_collection.return_value = True
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            await delegate.run_etl()
-            mock_create_index.assert_not_called()
-
-    @patch(
-        "recidiviz.firestore.firestore_client.FirestoreClientImpl.index_exists_for_collection"
-    )
-    @patch("recidiviz.firestore.firestore_client.FirestoreClientImpl.create_index")
-    async def test_run_etl_does_not_create_index_on_exists_exception(
-        self,
-        mock_create_index: mock.MagicMock,
-        mock_index_exists_for_collection: mock.MagicMock,
-        _mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        _mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate logs when creating an index fails on the AlreadyExists exception."""
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
-
-        with local_project_id_override("test-project"):
-            mock_index_exists_for_collection.return_value = False
-            mock_create_index.side_effect = AlreadyExists("Index already exists.")
-            with self.assertLogs(level="INFO") as log:
-                delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-                await delegate.run_etl()
-                self.assertTrue("Index already exists." in str(log.output))
-
-    async def test_run_etl_sanitize_doc_id(
-        self,
-        mock_get_file_stream: mock.MagicMock,
-        _mock_delete_old_documents: mock.MagicMock,
-        mock_batch_writer: mock.MagicMock,
-        mock_get_collection: mock.MagicMock,
-        _mock_firestore_client: mock.MagicMock,
-        _mock_firestore_admin_client: mock.MagicMock,
-        _mock_firestore_async_client: mock.MagicMock,
-    ) -> None:
-        """Tests that the ETL Delegate sanitizes document ids"""
-        # need a function here to create a new batchwriter instance
-        # pylint: disable-next=unnecessary-lambda
-        mock_batch_writer.side_effect = lambda: FakeBatchWriter()
-        mock_get_file_stream.return_value = [FakeFileStream(1)]
-        mock_collection = MagicMock()
-        mock_get_collection.return_value = mock_collection
-        raw_row_id = "FUNKY ID//Slash!!!"
-        document_id = "us_xx_funky_id--slash"
-        with local_project_id_override("test-project"), patch.object(
-            TestETLDelegate, "transform_row"
-        ) as mock_transform:
-            mock_transform.return_value = (
-                raw_row_id,
-                {"stateCode": StateCode.US_XX.value},
-            )
-            delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
-            await delegate.run_etl()
-            mock_collection.document.assert_called_once_with(document_id)
+                call(
+                    "PSEUDONYMIZED_testCollection",
+                    "US_XX",
+                    "__loadedAt",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                ),
+            ],
+            self.mock_firestore_client.delete_old_documents.call_args_list,
+        )
