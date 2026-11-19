@@ -1883,6 +1883,43 @@
     width: 24
     height: 6
 
+  - name: recidiviz_classification_forms
+    title: recidiviz_classification_forms
+    explore: us_mi_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_mi_recidiviz_classification_forms.primary_key,
+      us_mi_recidiviz_classification_forms.id,
+      us_mi_recidiviz_classification_forms.personExternalId,
+      us_mi_recidiviz_classification_forms.opportunityType,
+      us_mi_recidiviz_classification_forms.classificationType,
+      us_mi_recidiviz_classification_forms.assessmentDate__raw,
+      us_mi_recidiviz_classification_forms.calculatedLevel,
+      us_mi_recidiviz_classification_forms.actualLevel,
+      us_mi_recidiviz_classification_forms.totalScore,
+      us_mi_recidiviz_classification_forms.formSchemaVersion,
+      us_mi_recidiviz_classification_forms.currentLevel,
+      us_mi_recidiviz_classification_forms.departureReason,
+      us_mi_recidiviz_classification_forms.trueSecurityLevel,
+      us_mi_recidiviz_classification_forms.waiverReason,
+      us_mi_recidiviz_classification_forms.actualPlacementLevel,
+      us_mi_recidiviz_classification_forms.completedAt__raw,
+      us_mi_recidiviz_classification_forms.gender,
+      us_mi_recidiviz_classification_forms.file_id,
+      us_mi_recidiviz_classification_forms.is_deleted]
+    sorts: [us_mi_recidiviz_classification_forms.assessmentDate__raw]
+    note_display: hover
+    note_text: "Security classification screens that MDOC staff finalized in the Recidiviz Workflows tool under the 2026 classification policy."
+    listen: 
+      View Type: us_mi_ADH_OFFENDER.view_type
+      US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
+      US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
+      US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
+    row: 318
+    col: 0
+    width: 24
+    height: 6
+
   - name: ADH_CASE_NOTE_DETAIL
     title: ADH_CASE_NOTE_DETAIL
     explore: us_mi_raw_data
@@ -1921,7 +1958,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 318
+    row: 324
     col: 0
     width: 24
     height: 6
@@ -1971,7 +2008,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 324
+    row: 330
     col: 0
     width: 24
     height: 6
@@ -2013,7 +2050,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 330
+    row: 336
     col: 0
     width: 24
     height: 6
@@ -2075,7 +2112,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 336
+    row: 342
     col: 0
     width: 24
     height: 6
@@ -2127,7 +2164,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 342
+    row: 348
     col: 0
     width: 24
     height: 6
@@ -2166,7 +2203,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 348
+    row: 354
     col: 0
     width: 24
     height: 6
@@ -2387,7 +2424,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 354
+    row: 360
     col: 0
     width: 24
     height: 6
@@ -2471,7 +2508,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 360
+    row: 366
     col: 0
     width: 24
     height: 6
@@ -2497,7 +2534,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 366
+    row: 372
     col: 0
     width: 24
     height: 6
@@ -2549,7 +2586,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 372
+    row: 378
     col: 0
     width: 24
     height: 6
@@ -2606,7 +2643,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 378
+    row: 384
     col: 0
     width: 24
     height: 6
@@ -2641,7 +2678,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 384
+    row: 390
     col: 0
     width: 24
     height: 6
@@ -2692,7 +2729,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 390
+    row: 396
     col: 0
     width: 24
     height: 6
@@ -2734,7 +2771,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 396
+    row: 402
     col: 0
     width: 24
     height: 6
@@ -2767,7 +2804,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 402
+    row: 408
     col: 0
     width: 24
     height: 6
@@ -2807,7 +2844,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 408
+    row: 414
     col: 0
     width: 24
     height: 6
@@ -2846,7 +2883,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 414
+    row: 420
     col: 0
     width: 24
     height: 6
@@ -2881,7 +2918,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 420
+    row: 426
     col: 0
     width: 24
     height: 6
@@ -2909,7 +2946,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 426
+    row: 432
     col: 0
     width: 24
     height: 6
@@ -2939,7 +2976,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 432
+    row: 438
     col: 0
     width: 24
     height: 6
@@ -2997,7 +3034,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 438
+    row: 444
     col: 0
     width: 24
     height: 6
@@ -3052,7 +3089,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 444
+    row: 450
     col: 0
     width: 24
     height: 6
@@ -3122,7 +3159,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 450
+    row: 456
     col: 0
     width: 24
     height: 6
@@ -3160,7 +3197,7 @@
       US_MI_DOC_ID: us_mi_ADH_OFFENDER.offender_id
       US_MI_DOC: us_mi_ADH_OFFENDER.offender_number
       US_MI_DOC_BOOK: us_mi_ADH_OFFENDER_BOOKING.offender_booking_id
-    row: 456
+    row: 462
     col: 0
     width: 24
     height: 6

@@ -330,6 +330,7 @@ FILES_EXEMPT_FROM_MANUAL_RAW_DATA_PRUNING_BY_STATE: dict[
         "COMS_Sentences": ManualRawDataPruningExemptionReason.USED_AS_ALL_DEPENDENCY,
         "COMS_Supervision_Status_Charges": ManualRawDataPruningExemptionReason.AUTOMATICALLY_PRUNED,
         "COMS_Work_Units": ManualRawDataPruningExemptionReason.AUTOMATICALLY_PRUNED,
+        "recidiviz_classification_forms": ManualRawDataPruningExemptionReason.AUTOMATICALLY_PRUNED,
     },
     StateCode.US_AR: {
         "INTERVENTSANCTION": ManualRawDataPruningExemptionReason.USED_AS_ALL_DEPENDENCY,
