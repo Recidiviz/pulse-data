@@ -60,6 +60,26 @@ EARNED_CREDIT_ASSIGNMENT_NAMES_TO_TYPES = {
 # Suggestions are the displayed values: the generated dimension applies
 # INITCAP(REPLACE(field, '_', ' ')) to each one.
 EARNED_CREDIT_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[str, list[str]] = {
+    "credit_type": [
+        # US_CO
+        "Achievement",
+        "Earned Time",
+        "Good Time",
+        "Other",
+        # US_MA
+        "Earned Good Time",
+        # US_NE, US_TN
+        "Behavior",
+        # US_TN
+        "60 Day Ed Credit",
+        "60 Day Treatment",
+        "Bonus Behavior",
+        "Bonus Program",
+        "Drug Alcohol",
+        "Ged",
+        "Program",
+        "Removal",
+    ],
     # US_CO
     "pathway": ["Cert", "Edovo", "Ged", "Unrecognized", "Work"],
     "outcome_category": ["Not Written", "Unconfirmed", "Written"],
@@ -87,6 +107,15 @@ EARNED_CREDIT_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[str, list[str]] = {
 
 EARNED_CREDIT_LOOKER_METRICS: list[AggregatedMetric] = [
     metric_config.AVG_DAILY_POPULATION,
+    metric_config.EARNED_CREDIT_EVENTS,
+    metric_config.POSITIVE_EARNED_CREDIT_EVENTS,
+    metric_config.SUM_EARNED_CREDITS,
+    metric_config.DISTINCT_POPULATION_WITH_EARNED_CREDITS,
+    metric_config.DISTINCT_POPULATION_WITH_POSITIVE_EARNED_CREDITS,
+    metric_config.DISTINCT_POPULATION_MAXED_OUT_CREDITS,
+    metric_config.PERSON_DAYS_WEIGHTED_EARNED_CREDIT_BALANCE,
+    metric_config.PERSON_DAYS_WEIGHTED_ACHIEVEMENT_EARNED_CREDIT_BALANCE,
+    metric_config.DISTINCT_POPULATION_AT_ACHIEVEMENT_EARNED_CREDIT_CAP,
     metric_config.EARNED_CREDIT_WRITEBACK_ATTEMPT_EVENTS,
     metric_config.DISTINCT_POPULATION_EARNED_CREDIT_WRITEBACK_ATTEMPT,
     metric_config.SUM_EARNED_CREDIT_WRITEBACK_DAYS_REQUESTED,
