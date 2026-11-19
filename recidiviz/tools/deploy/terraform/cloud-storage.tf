@@ -753,6 +753,61 @@ module "us-tn-persistence-redirect" {
   use_cmek    = true
 }
 
+# Staging target for the dashboards' nightly US_MI Classification export, so
+# staging never adds files to real ingest. Production exports to the US_MI
+# ingest bucket instead.
+module "us-mi-classification-redirect" {
+  source = "./modules/cloud-storage-bucket"
+
+  count = var.project_id == "recidiviz-staging" ? 1 : 0
+
+  project_id  = var.project_id
+  name_suffix = "us-mi-classification-archive"
+  use_cmek    = true
+
+  lifecycle_rules = [
+    {
+      action = {
+        type = "Delete"
+      }
+      condition = {
+        age = 7
+      }
+    },
+  ]
+}
+
+locals {
+  us_mi_classification_export_bucket = (
+    var.project_id == "recidiviz-123"
+    ? module.state_direct_ingest_buckets_and_accounts["US_MI"].primary_ingest_bucket_name
+    : module.us-mi-classification-redirect[0].name
+  )
+  # Must match classification_export_object in the dashboards repo's classification_export.tf.
+  us_mi_classification_export_object = "recidiviz_classification_forms.csv"
+}
+
+# The dashboards' Classification export copies each night's US_MI file here under
+# one name. Production ingest moves it on arrival; staging overwrites the last one.
+resource "google_storage_bucket_iam_member" "us-mi-classification-export-writer" {
+  bucket = local.us_mi_classification_export_bucket
+  role = (
+    var.project_id == "recidiviz-123"
+    ? "roles/storage.objectCreator"
+    : "roles/storage.objectUser"
+  )
+  member = (
+    var.project_id == "recidiviz-123"
+    ? "serviceAccount:classification-export@recidiviz-dashboard-production.iam.gserviceaccount.com"
+    : "serviceAccount:classification-export@recidiviz-dashboard-staging.iam.gserviceaccount.com"
+  )
+  # Limits the grant to the export's one object, so it can't add other US_MI raw files.
+  condition {
+    title      = "Classification export object only"
+    expression = "resource.name == \"projects/_/buckets/${local.us_mi_classification_export_bucket}/objects/${local.us_mi_classification_export_object}\""
+  }
+}
+
 module "intercom-export" {
   source = "./modules/cloud-storage-bucket"
 
