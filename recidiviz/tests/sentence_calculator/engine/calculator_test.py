@@ -266,6 +266,54 @@ class TestCalculateSentences(unittest.TestCase):
         # 365 - int(365 * 0.65)
         self.assertEqual(128, context.good_time_days.value)
 
+    def test_jail_credit_days_comes_from_the_first_path_sentence(self) -> None:
+        calculation_input = SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            sentences=[
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S1",
+                    offense_id=9999,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    initial_time_served=Term(days=100),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+                # A separate chain that starts five months later, with its own
+                # jail credit.
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S2",
+                    offense_id=9999,
+                    start_date=date(2025, 6, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    initial_time_served=Term(days=200),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+            ],
+        )
+
+        with mock.patch.object(
+            calculator,
+            "evaluate_date_formulas",
+            wraps=calculator.evaluate_date_formulas,
+        ) as mock_evaluate_date_formulas:
+            result = calculate_sentences(calculation_input)
+
+        assert result.longest_path is not None
+        # S1 ends 650 - 100 days in, on 2026-07-04, and S2 ends 650 - 200 days
+        # in, on 2026-08-24, so S2 becomes controlling.
+        self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
+        context = mock_evaluate_date_formulas.call_args.kwargs["context"]
+        # S1's 100 days, not 100 + 200.
+        self.assertEqual(100, context.jail_credit_days.value)
+
     def test_concurrent_sentences_longer_one_controls(self) -> None:
         calculation_input = SentenceCalculationInput(
             state_code=StateCode.US_NV,

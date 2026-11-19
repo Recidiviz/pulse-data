@@ -151,21 +151,30 @@ def _calculate_projected_dates(
     path_adjustments = [term.adjustment for term in path_terms]
 
     # TODO(NV-9): Summing each controlling sentence's full term overcounts when
-    # they overlap. adjusted_max_days counts the path's span instead; the other
-    # sums below still need the same fix.
+    # they overlap. adjusted_max_days counts the path's span instead, and
+    # jail_credit_days takes only the first path sentence's jail credit; the
+    # other sums below still need the same fix.
     earliest_start_date = path_terms[0].start_date
     unadjusted_max_days = tracked_sum(
         [a.original_max_days for a in path_adjustments], "unadjusted_max_days"
     )
     adjusted_max_days = longest_path.total_days
-    jail_credit_days = tracked_sum(
-        [a.jail_credit for a in path_adjustments], "jail_credit_days"
+    # Only root sentences carry jail credit. That credit should be applied only
+    # once, to the first sentence in the path.
+    # TODO(NV-99): Right now, we get the earliest sentence BEFORE applying any jail
+    # credit. It's possible we should use RETRO instead of SBD to pick the earliest
+    # sentence when there are multiple different jail credits.
+    first_jail_credit = path_adjustments[0].jail_credit
+    jail_credit_days = first_jail_credit.derive(
+        new_value=first_jail_credit.value,
+        label="jail_credit_days",
+        formula=first_jail_credit.label,
     )
     good_time_days = tracked_sum(
         [a.max_term_reduction_days for a in path_adjustments], "good_time_days"
     )
     # The terms count from the RETRO date, so their whole years do too.
-    # TODO(NV-9): This uses only the first path sentence's RETRO date, which is
+    # TODO(NV-99): This uses only the first path sentence's RETRO date, which is
     # right for one consecutive chain. A path that picks up a later chain whose
     # root has its own jail credit needs that chain's RETRO date too.
     retro_date = path_adjustments[0].retro_date
