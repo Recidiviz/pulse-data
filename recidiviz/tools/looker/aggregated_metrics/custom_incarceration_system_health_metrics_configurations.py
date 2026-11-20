@@ -26,12 +26,28 @@ from recidiviz.aggregated_metrics.models.aggregated_metric import AggregatedMetr
 from recidiviz.aggregated_metrics.models.aggregated_metric_configurations import (
     APPROVED_RISK_ASSESSMENT_OVERRIDES,
     APPROVED_RISK_ASSESSMENTS,
+    AVG_POPULATION_CLASSIFICATION_ABOVE_RECOMMENDED,
+    AVG_POPULATION_CLASSIFICATION_AT_RECOMMENDED_LEVEL,
+    AVG_POPULATION_CLASSIFICATION_BELOW_RECOMMENDED,
+    AVG_POPULATION_CLASSIFICATION_SCORED,
 )
 from recidiviz.aggregated_metrics.models.metric_population_type import (
     MetricPopulationType,
 )
 from recidiviz.aggregated_metrics.models.metric_unit_of_analysis_type import (
     MetricUnitOfAnalysisType,
+)
+from recidiviz.calculator.query.state.views.classification.all_recommended_classification_spans import (
+    SCORE_TYPE_COLUMN,
+)
+from recidiviz.calculator.query.state.views.classification.metrics.classification_race_groups import (
+    RACE_GROUP_COLUMN_NAME,
+)
+from recidiviz.calculator.query.state.views.classification.recommended_classification_spans_big_query_view_builder import (
+    RECOMMENDED_CUSTODY_LEVEL_COLUMN_NAME,
+)
+from recidiviz.calculator.query.state.views.classification.recommended_classification_spans_big_query_view_collector import (
+    RecommendedClassificationSpansBigQueryViewCollector,
 )
 from recidiviz.common.constants.state.state_assessment import (
     StateAssessmentLevel,
@@ -42,13 +58,21 @@ from recidiviz.common.constants.state.state_incarceration_period import (
     StateIncarcerationPeriodCustodyLevel,
 )
 from recidiviz.common.str_field_utils import snake_to_title
+from recidiviz.observations.views.spans.person.classification_recommendation_session import (
+    SEX_COLUMN_NAME,
+)
 
-# Risk assessment metrics live only here, not in the standard collection, to keep
-# the materialized aggregated_metrics views under their time limits.
+# Risk assessment and classification recommendation metrics live only here, not in
+# the standard collection, to keep the materialized aggregated_metrics views under
+# their time limits.
 INCARCERATION_SYSTEM_HEALTH_LOOKER_METRICS: list[AggregatedMetric] = [
     *METRICS_BY_POPULATION_TYPE[MetricPopulationType.INCARCERATION],
     APPROVED_RISK_ASSESSMENTS,
     APPROVED_RISK_ASSESSMENT_OVERRIDES,
+    AVG_POPULATION_CLASSIFICATION_SCORED,
+    AVG_POPULATION_CLASSIFICATION_ABOVE_RECOMMENDED,
+    AVG_POPULATION_CLASSIFICATION_AT_RECOMMENDED_LEVEL,
+    AVG_POPULATION_CLASSIFICATION_BELOW_RECOMMENDED,
 ]
 
 INCARCERATION_SYSTEM_HEALTH_ASSIGNMENT_NAMES_TO_TYPES = {
@@ -86,6 +110,14 @@ _ASSESSMENT_SUBTYPE_SUGGESTIONS = [
     snake_to_title(subtype.value) for subtype in StateAssessmentSubtype
 ]
 
+# Policies in different states can share a score_type, so this lists each one once.
+_CLASSIFICATION_SCORE_TYPE_SUGGESTIONS = sorted(
+    {
+        snake_to_title(view_builder.score_type)
+        for view_builder in RecommendedClassificationSpansBigQueryViewCollector().collect_view_builders()
+    }
+)
+
 INCARCERATION_SYSTEM_HEALTH_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[
     str, list[str]
 ] = {
@@ -99,4 +131,9 @@ INCARCERATION_SYSTEM_HEALTH_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[
     "assessment_type": _ASSESSMENT_TYPE_SUGGESTIONS,
     "assessment_subtype": _ASSESSMENT_SUBTYPE_SUGGESTIONS,
     "assessment_score": [],
+    SCORE_TYPE_COLUMN: _CLASSIFICATION_SCORE_TYPE_SUGGESTIONS,
+    RECOMMENDED_CUSTODY_LEVEL_COLUMN_NAME: _CUSTODY_LEVEL_SUGGESTIONS,
+    SEX_COLUMN_NAME: [],
+    # Race groups are set per state from the data, so there is no fixed list.
+    RACE_GROUP_COLUMN_NAME: [],
 }

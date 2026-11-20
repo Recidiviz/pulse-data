@@ -61,9 +61,6 @@ from recidiviz.calculator.query.state.views.classification.all_classification_sc
 from recidiviz.calculator.query.state.views.classification.all_recommended_classification_spans import (
     ALL_RECOMMENDED_CLASSIFICATION_SPANS_VIEW_ID,
 )
-from recidiviz.calculator.query.state.views.classification.metrics.classification_race_groups import (
-    CLASSIFICATION_RACE_GROUPS_VIEW_ID,
-)
 from recidiviz.calculator.query.state.views.classification.metrics.classification_score_component_contribution import (
     CLASSIFICATION_SCORE_COMPONENT_CONTRIBUTION_VIEW_ID,
 )
@@ -240,15 +237,6 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
             CLASSIFICATION_SCORE_VIOLENCE_AUC_VIEW_BUILDER,
         ]
     },
-    BigQueryAddress(
-        dataset_id=CLASSIFICATION_VIEWS_DATASET,
-        table_id=CLASSIFICATION_RACE_GROUPS_VIEW_ID,
-    ): (
-        "Classification race groups view; its consumer is the "
-        "classification_recommendation_session span observation, which reports each "
-        "resident's race group to the launch monitoring metrics. Remove this entry "
-        "once TODO(OBT-57289) lands that span change. (Hugo Salas, 2026-11-16)"
-    ),
     CLIENT_SNOOZE_SPANS_VIEW_BUILDER.address: (
         "New Tasks snooze span view; no downstream consumer yet. "
         "TODO(MO-549): remove this exemption once the post-full-launch "

@@ -411,6 +411,12 @@ class ViewDagInvariantTests(unittest.TestCase):
             # without adding a branch here.
             RECOMMENDED_CUSTODY_LEVEL_FUTURE_SCORE_INCREASE_VIEW_BUILDER.address,
             RECOMMENDED_CUSTODY_LEVEL_MULTI_LEVEL_DROP_VIEW_BUILDER.address,
+            # Exposes every policy's recommended spans to aggregated metrics, which
+            # generate one metric per policy.
+            BigQueryAddress(
+                dataset_id="observations__person_span",
+                table_id="classification_recommendation_session",
+            ),
             # Sessionized views over validated document extraction results, each
             # tracking a status field over time across all states at once.
             *(

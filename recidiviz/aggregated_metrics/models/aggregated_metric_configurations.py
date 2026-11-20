@@ -50,6 +50,11 @@ from recidiviz.calculator.query.state.views.analyst_data.route_planner_client_in
 from recidiviz.calculator.query.state.views.analyst_data.workflows_person_events import (
     USAGE_EVENTS_DICT,
 )
+from recidiviz.calculator.query.state.views.classification.recommended_classification_spans_big_query_view_builder import (
+    CUSTODY_LEVEL_VS_RECOMMENDED_COLUMN_NAME,
+    TOTAL_SCORE_COLUMN_NAME,
+    CustodyLevelVsRecommended,
+)
 from recidiviz.calculator.query.state.views.sessions.justice_impact_sessions import (
     JusticeImpactType,
 )
@@ -694,6 +699,70 @@ AVG_DAILY_POPULATION_TASK_ELIGIBLE_METRICS_SUPERVISION = [
     for b in DEDUPED_TASK_COMPLETION_EVENT_VB
     if b.completion_event_type.system_type == WorkflowsSystemType.SUPERVISION
 ]
+
+# Every classification policy has a span for each resident it scores, so a resident
+# scored by several policies counts once per policy. Filter on score_type to count one
+# policy's residents.
+_CLASSIFICATION_POLICY_DESCRIPTION_SUFFIX = (
+    ", counting a resident once per classification policy unless filtered to one "
+    "policy by score_type"
+)
+
+AVG_POPULATION_CLASSIFICATION_SCORED = DailyAvgSpanCountMetric(
+    name="avg_population_classification_scored",
+    display_name="Average Population: Classification Scored",
+    description="Average daily count of residents a classification policy can score"
+    + _CLASSIFICATION_POLICY_DESCRIPTION_SUFFIX,
+    span_selector=SpanSelector(
+        span_type=SpanType.CLASSIFICATION_RECOMMENDATION_SESSION,
+        span_conditions_dict={TOTAL_SCORE_COLUMN_NAME: "IS NOT NULL"},
+    ),
+)
+
+AVG_POPULATION_CLASSIFICATION_ABOVE_RECOMMENDED = DailyAvgSpanCountMetric(
+    name="avg_population_classification_above_recommended",
+    display_name="Average Population: Above Recommended Custody Level",
+    description="Average daily count of residents whose custody level is higher than "
+    "a classification policy recommends" + _CLASSIFICATION_POLICY_DESCRIPTION_SUFFIX,
+    span_selector=SpanSelector(
+        span_type=SpanType.CLASSIFICATION_RECOMMENDATION_SESSION,
+        span_conditions_dict={
+            CUSTODY_LEVEL_VS_RECOMMENDED_COLUMN_NAME: [
+                CustodyLevelVsRecommended.HIGHER_THAN_RECOMMENDED.value
+            ]
+        },
+    ),
+)
+
+AVG_POPULATION_CLASSIFICATION_AT_RECOMMENDED_LEVEL = DailyAvgSpanCountMetric(
+    name="avg_population_classification_at_recommended_level",
+    display_name="Average Population: At Recommended Custody Level",
+    description="Average daily count of residents whose custody level is the one a "
+    "classification policy recommends" + _CLASSIFICATION_POLICY_DESCRIPTION_SUFFIX,
+    span_selector=SpanSelector(
+        span_type=SpanType.CLASSIFICATION_RECOMMENDATION_SESSION,
+        span_conditions_dict={
+            CUSTODY_LEVEL_VS_RECOMMENDED_COLUMN_NAME: [
+                CustodyLevelVsRecommended.AS_RECOMMENDED.value
+            ]
+        },
+    ),
+)
+
+AVG_POPULATION_CLASSIFICATION_BELOW_RECOMMENDED = DailyAvgSpanCountMetric(
+    name="avg_population_classification_below_recommended",
+    display_name="Average Population: Below Recommended Custody Level",
+    description="Average daily count of residents whose custody level is lower than a "
+    "classification policy recommends" + _CLASSIFICATION_POLICY_DESCRIPTION_SUFFIX,
+    span_selector=SpanSelector(
+        span_type=SpanType.CLASSIFICATION_RECOMMENDATION_SESSION,
+        span_conditions_dict={
+            CUSTODY_LEVEL_VS_RECOMMENDED_COLUMN_NAME: [
+                CustodyLevelVsRecommended.LOWER_THAN_RECOMMENDED.value
+            ]
+        },
+    ),
+)
 
 AVG_DAILY_POPULATION_TREATMENT_IN_PRISON = DailyAvgSpanCountMetric(
     name="avg_population_treatment_in_prison",
