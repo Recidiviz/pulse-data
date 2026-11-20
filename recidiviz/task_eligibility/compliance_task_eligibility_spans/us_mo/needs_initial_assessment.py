@@ -32,6 +32,7 @@ from recidiviz.task_eligibility.compliance_task_eligibility_spans_big_query_view
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_mo import (
     meets_initial_assessment_trigger,
+    on_low_supervision_level_when_oras_started,
     scored_low_risk_on_last_cst_or_csst,
 )
 from recidiviz.task_eligibility.inverted_task_criteria_big_query_view_builder import (
@@ -48,7 +49,8 @@ from recidiviz.utils.metadata import local_project_id_override
 # CSST) — including one completed during the pre-sentence SAR process, or one
 # that predates a suspension/reinstatement — is exempt from the
 # initial-assessment requirement (MO-11750), up until their next full
-# discharge from DOC custody and supervision.
+# discharge from DOC custody and supervision. Clients on low supervision when
+# ORAS went live are also exempt.
 meets_initial_assessment_eligibility_criteria = (
     StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
         criteria_name="US_MO_MEETS_INITIAL_ASSESSMENT_ELIGIBILITY_CRITERIA",
@@ -57,6 +59,9 @@ meets_initial_assessment_eligibility_criteria = (
             meets_initial_assessment_trigger.VIEW_BUILDER,
             StateSpecificInvertedTaskCriteriaBigQueryViewBuilder(
                 sub_criteria=scored_low_risk_on_last_cst_or_csst.VIEW_BUILDER
+            ),
+            StateSpecificInvertedTaskCriteriaBigQueryViewBuilder(
+                sub_criteria=on_low_supervision_level_when_oras_started.VIEW_BUILDER
             ),
         ],
     )
