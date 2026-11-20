@@ -126,6 +126,11 @@ class RawDataExportLookbackWindow(Enum):
     # column that allows the state to generate date-bounded diffs.
     ONE_WEEK_INCREMENTAL_LOOKBACK = "ONE_WEEK_INCREMENTAL_LOOKBACK"
 
+    # We expect each raw data file to ONLY include the last day's worth of data for this file
+    # tag. This means that this file tag or table itself likely has some sort of audit
+    # column that allows the state to generate date-bounded diffs.
+    ONE_DAY_INCREMENTAL_LOOKBACK = "ONE_DAY_INCREMENTAL_LOOKBACK"
+
     # We expect each raw data file to only include recent data for this file tag, but
     # we're not exactly sure how much historical data is included with each file. This
     # means that this file tag or table itself likely has some sort of audit column that
