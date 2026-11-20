@@ -94,6 +94,19 @@ source "amazon-ebs" "build-x64" {
   # machine running Packer; the default is 0.0.0.0/0.
   temporary_security_group_source_public_ip = true
   user_data_file = "${path.root}/../scripts/build/user_data.sh"
+  # Require IMDSv2 (session tokens) on the temporary build instance.
+  # The provisioners don't call the metadata endpoint or run containers, so a
+  # hop limit of 1 is enough.
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+  # Instances launched from the resulting AMI default to IMDSv2 only
+  imds_support = "v2.0"
+  run_tags = {
+    Name = "packer-ami-build"
+  }
 }
 
 
@@ -113,6 +126,19 @@ source "amazon-ebs" "build-arm64" {
   # machine running Packer; the default is 0.0.0.0/0.
   temporary_security_group_source_public_ip = true
   user_data_file = "${path.root}/../scripts/build/user_data.sh"
+  # Require IMDSv2 (session tokens) on the temporary build instance.
+  # The provisioners don't call the metadata endpoint or run containers, so a
+  # hop limit of 1 is enough.
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+  # Instances launched from the resulting AMI default to IMDSv2 only
+  imds_support = "v2.0"
+  run_tags = {
+    Name = "packer-ami-build"
+  }
 }
 
 build {
