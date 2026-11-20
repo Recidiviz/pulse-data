@@ -101,7 +101,7 @@ Each field listed above is reported with a metadata wrapper, in one of two shape
 
 When you extract a value:
   {
-    "adversarial_interpretation": <The strongest alternative reading of the source text — how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists.>,
+    "adversarial_interpretation": <The strongest alternative reading of the source text — how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to "speculative": if this is non-null, confidence_level MUST be "speculative". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice.>,
     "value": <the extracted value>,
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
@@ -116,7 +116,7 @@ When you extract a value:
 
 When you cannot extract a value:
   {
-    "adversarial_interpretation": <The strongest alternative reading of the source text — how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists.>,
+    "adversarial_interpretation": <The strongest alternative reading of the source text — how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to "speculative": if this is non-null, confidence_level MUST be "speculative". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice.>,
     "null_reason": "not_applicable" | "no_info_found" | "explicitly_unknown",
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
@@ -131,8 +131,17 @@ When you cannot extract a value:
 
 The null shape is not available for `primary_status`, `employers[].employer_name` — the schema requires a value for each, so always use the value shape.
 
-- When `adversarial_interpretation` is non-null, set
-  `confidence_level` to "speculative".
+- `adversarial_interpretation` and `confidence_level` must agree.
+  If you write a non-null `adversarial_interpretation`, `confidence_level`
+  MUST be "speculative". If `adversarial_interpretation` is
+  null, `confidence_level` must not be "speculative". If an
+  alternative reading is not strong enough to lower your confidence to
+  "speculative", leave `adversarial_interpretation` null. This
+  applies to fields with no value as well as fields with a value.
+- `adversarial_interpretation` is only for a competing reading of what the note says
+  that would lead to a different value. Do not use it to note that information is missing or to
+  explain why you chose a value. If the information is simply not in the note, leave the value null
+  with the appropriate `null_reason` and leave `adversarial_interpretation` null.
 
 `confidence_level` values, ordered from least to most
 confident:

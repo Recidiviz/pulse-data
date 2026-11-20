@@ -37,7 +37,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                  "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                 },
                 "value": {
                   "type": "string",
@@ -50,7 +50,7 @@
                 },
                 "confidence_level": {
                   "type": "string",
-                  "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                  "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                   "enum": [
                     "speculative",
                     "inferred",
@@ -105,7 +105,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                  "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                 },
                 "value": {
                   "type": "string",
@@ -118,7 +118,7 @@
                 },
                 "confidence_level": {
                   "type": "string",
-                  "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                  "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                   "enum": [
                     "speculative",
                     "inferred",
@@ -175,7 +175,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                      "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                     },
                     "value": {
                       "type": "string",
@@ -183,7 +183,7 @@
                     },
                     "confidence_level": {
                       "type": "string",
-                      "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                      "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                       "enum": [
                         "speculative",
                         "inferred",
@@ -238,7 +238,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                      "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                     },
                     "null_reason": {
                       "type": "string",
@@ -251,7 +251,7 @@
                     },
                     "confidence_level": {
                       "type": "string",
-                      "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                      "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                       "enum": [
                         "speculative",
                         "inferred",
@@ -318,7 +318,7 @@
                           "string",
                           "null"
                         ],
-                        "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                        "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                       },
                       "value": {
                         "type": "string",
@@ -326,7 +326,7 @@
                       },
                       "confidence_level": {
                         "type": "string",
-                        "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                        "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                         "enum": [
                           "speculative",
                           "inferred",
@@ -383,7 +383,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "value": {
                             "type": "string",
@@ -399,7 +399,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -454,7 +454,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "null_reason": {
                             "type": "string",
@@ -467,7 +467,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -525,7 +525,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "value": {
                             "type": "string",
@@ -533,7 +533,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -588,7 +588,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "null_reason": {
                             "type": "string",
@@ -601,7 +601,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -659,7 +659,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "value": {
                             "type": "number",
@@ -667,7 +667,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -722,7 +722,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "null_reason": {
                             "type": "string",
@@ -735,7 +735,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -793,7 +793,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "value": {
                             "type": "string",
@@ -808,7 +808,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -863,7 +863,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "null_reason": {
                             "type": "string",
@@ -876,7 +876,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -950,7 +950,7 @@
                           "string",
                           "null"
                         ],
-                        "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                        "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                       },
                       "value": {
                         "type": "string",
@@ -964,7 +964,7 @@
                       },
                       "confidence_level": {
                         "type": "string",
-                        "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                        "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                         "enum": [
                           "speculative",
                           "inferred",
@@ -1021,7 +1021,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "value": {
                             "type": "string",
@@ -1029,7 +1029,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",
@@ -1084,7 +1084,7 @@
                               "string",
                               "null"
                             ],
-                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Null when no reasonable alternative exists."
+                            "description": "The strongest alternative reading of the source text \u2014 how one could reasonably arrive at a different value, or why a value might be present when none was extracted. Record one only when the doubt is serious enough to lower confidence_level to \"speculative\": if this is non-null, confidence_level MUST be \"speculative\". Null when no reasonable alternative exists, or when an alternative was considered and rejected. Not for noting that information is missing or for explaining a choice."
                           },
                           "null_reason": {
                             "type": "string",
@@ -1097,7 +1097,7 @@
                           },
                           "confidence_level": {
                             "type": "string",
-                            "description": "The evidence quality behind this field's value. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
+                            "description": "The evidence quality behind this field's value. Must be \"speculative\" whenever adversarial_interpretation is non-null, and must not be \"speculative\" when it is null. Allowed values:\n- speculative: Lowest confidence: a plausible alternative reading of the document exists (i.e. the model recorded an adversarial interpretation), so there is genuine doubt about whether the extracted value is correct.\n- inferred: The value follows from one clear inferential step over direct evidence in the document; there is no adversarial interpretation.\n- explicit: The value is directly stated in the document, with at most minor normalization (synonym, abbreviation, or paraphrase).\n- verbatim: Highest confidence: the value appears exactly as-is in the document \u2014 the citation text IS the value, with zero rewording or substitution.",
                             "enum": [
                               "speculative",
                               "inferred",

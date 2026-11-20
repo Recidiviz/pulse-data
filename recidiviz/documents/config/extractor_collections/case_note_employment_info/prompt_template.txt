@@ -24,6 +24,15 @@ The value is directly stated. One could argue that 'reports' means the claim is 
     "citations": [{{"text": "FT employment at Maverik", ...}}]
   }}
 
+Note C: "Applied at two warehouses this week. Officer reminded him of curfew."
+The note shows job searching but says nothing about whether he currently works. Searching does not imply unemployment, and there is no serious alternative reading to record, so primary_status is:
+  {{
+    "adversarial_interpretation": null,
+    "null_reason": "no_info_found",
+    "confidence_level": "explicit",
+    "citations": []
+  }}
+
 {reference_data}
 
 Hierarchy of Evidence (apply in this order):

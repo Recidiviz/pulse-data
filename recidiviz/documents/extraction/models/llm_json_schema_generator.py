@@ -383,7 +383,11 @@ class LLMJsonSchemaGenerator:
         """Returns the schema for the `confidence_level` property."""
         return cls._described_enum_schema(
             enum_cls=ConfidenceLevel,
-            description="The evidence quality behind this field's value.",
+            description=(
+                "The evidence quality behind this field's value. Must be "
+                '"speculative" whenever adversarial_interpretation is non-null, '
+                'and must not be "speculative" when it is null.'
+            ),
         )
 
     @staticmethod
@@ -395,8 +399,12 @@ class LLMJsonSchemaGenerator:
             description=(
                 "The strongest alternative reading of the source text — how one "
                 "could reasonably arrive at a different value, or why a value "
-                "might be present when none was extracted. Null when no "
-                "reasonable alternative exists."
+                "might be present when none was extracted. Record one only when "
+                "the doubt is serious enough to lower confidence_level to "
+                '"speculative": if this is non-null, confidence_level MUST be '
+                '"speculative". Null when no reasonable alternative exists, or '
+                "when an alternative was considered and rejected. Not for noting "
+                "that information is missing or for explaining a choice."
             ),
             json_type=JSONScalarType.STRING,
             nullable=True,

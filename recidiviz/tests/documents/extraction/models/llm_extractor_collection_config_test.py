@@ -643,7 +643,7 @@ class CollectionVersionIdTest(TestCase):
             _FAKE_COLLECTION_NAME, config_module=fake_config
         )
         self.assertEqual(
-            "fee4c9f26a177a4d9728150c9fb6456545800fe5f8787f036c36cff011ae3dfe",
+            "6fd977691d52a86de40ba1bc9c541b0e76642580316f856f37a9419b3c6c0772",
             collection.collection_version_id,
         )
 

@@ -5,7 +5,7 @@ description: >
 relevance_criteria: >
   Whether the document mentions the person's living situation
 
-default_model_config_name: GEMINI_2_5_FLASH_NO_THINKING
+default_model_config_name: GEMINI_3_5_FLASH_LITE_MINIMAL_THINKING
 
 minimum_confidence_level: inferred
 
@@ -19,8 +19,10 @@ reference_data:
           housed_type based on these alone):
         types: [nonresidential_program, staffing_agency, employer]
       - label: >
-          The following ARE custody locations (set primary_status=in_custody
-          when the person is living there):
+          The following ARE custody locations. Set primary_status=in_custody
+          when the note shows the person is currently staying at one of them.
+          Do not set it when the stay is only planned or ordered, or has
+          already ended:
         types: [community_corrections]
       - label: >
           The following ARE temporary housing locations (use
@@ -72,16 +74,22 @@ output_schema:
             visited.
         - name: in_custody
           description: >
-            Currently staying in an incarceration facility (jail or prison).
-            Requires explicit mention of living there; parole revocations,
-            hearings, or court dates alone do not qualify. If any housing
-            information is present, extract that instead.
+            Currently confined to a custody setting: a jail, a prison, or a
+            community corrections facility listed under KNOWN ENTITIES as a
+            custody location. The note must show the person is there now.
+            Parole revocations, hearings, court dates, sanctions or jail days
+            that are ordered but not yet started, and stays that have already
+            ended do not qualify. If the note gives an address where the person
+            lives now, extract that instead. An address they lived at before
+            custody or will move to after release does not override in_custody.
 
     - name: housed_type
       type: ENUM
       description: >
         The type of housing the person is living in. Living in an apartment does
-        not imply renting. Living with others does not imply dependence.
+        not imply renting. Living with others does not imply dependence. If the
+        note does not say which type applies, leave housed_type null
+        (no_info_found) rather than guessing or choosing 'other'.
       values:
         - name: renting
           description: Renting a residence — use only when explicitly stated.

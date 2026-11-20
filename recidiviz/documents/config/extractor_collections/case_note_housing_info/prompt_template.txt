@@ -24,6 +24,17 @@ The value is directly stated. One could argue that the note does not say how lon
     "citations": [{{"text": "Client resides at 1420 Oak Ave", ...}}]
   }}
 
+Worked example for housed_type:
+
+Note C: "Client resides at 412 Pine St with two roommates."
+The note establishes that he is housed but does not say whether he rents, owns, or depends on someone. That is missing information, not a competing reading, so housed_type is null and nothing is written as an alternative reading:
+  {{
+    "adversarial_interpretation": null,
+    "null_reason": "no_info_found",
+    "confidence_level": "explicit",
+    "citations": []
+  }}
+
 {reference_data}
 
 Hierarchy of Evidence (apply in this order):

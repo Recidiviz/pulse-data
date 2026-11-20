@@ -112,8 +112,17 @@ When you cannot extract a value:
 
 {{required_inferred_fields_sentence}}
 
-- When `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` is non-null, set
-  `{CONFIDENCE_LEVEL_FIELD_NAME}` to "{ConfidenceLevel.SPECULATIVE.value}".
+- `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` and `{CONFIDENCE_LEVEL_FIELD_NAME}` must agree.
+  If you write a non-null `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}`, `{CONFIDENCE_LEVEL_FIELD_NAME}`
+  MUST be "{ConfidenceLevel.SPECULATIVE.value}". If `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` is
+  null, `{CONFIDENCE_LEVEL_FIELD_NAME}` must not be "{ConfidenceLevel.SPECULATIVE.value}". If an
+  alternative reading is not strong enough to lower your confidence to
+  "{ConfidenceLevel.SPECULATIVE.value}", leave `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` null. This
+  applies to fields with no value as well as fields with a value.
+- `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` is only for a competing reading of what the note says
+  that would lead to a different value. Do not use it to note that information is missing or to
+  explain why you chose a value. If the information is simply not in the note, leave the value null
+  with the appropriate `{NULL_REASON_FIELD_NAME}` and leave `{ADVERSARIAL_INTERPRETATION_FIELD_NAME}` null.
 
 `{CONFIDENCE_LEVEL_FIELD_NAME}` values, ordered from least to most
 confident:
