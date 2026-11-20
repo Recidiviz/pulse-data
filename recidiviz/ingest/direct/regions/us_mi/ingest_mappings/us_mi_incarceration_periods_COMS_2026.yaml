@@ -154,6 +154,7 @@ output:
                       StateIncarcerationPeriodAdmissionReason.TRANSFER:
                         - "Transfer Between Facilities"
                         - "Transfer Between Offices in Michigan"
+                        - "Overnight Transfer Hold"
                       # Release and supervision movements only start a period when the Prison
                       # status runs past the movement, usually to the end of that same day
                       StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE:
@@ -169,6 +170,7 @@ output:
                         - "Discharged - Early from Parole"
                         - "Discharged - From Parole"
                         - "Discharged - From Prison on Max - Transfer for Probation"
+                        - "Discharged - From Prison Under HYTA & Continued on Probation"
                         - "Discharged - From Probation"
                         - "Discharged - From Probation Without Improvement"
                         - "Discharged - On the Maximum"
@@ -271,6 +273,7 @@ output:
                         - "Death"
                       StateIncarcerationPeriodReleaseReason.VACATED:
                         - "Acquitted/Dismissed"
+                        - "Vacated"
                       # Ends a Pending MDOC Custody status once the person reaches prison
                       StateIncarcerationPeriodReleaseReason.RELEASED_FROM_TEMPORARY_CUSTODY:
                         - "MDOC Custody Confirmed"
@@ -298,6 +301,7 @@ output:
                             StateIncarcerationPeriodReleaseReason.RELEASED_TO_SUPERVISION:
                               - "Reinstated on Probation"
                               - "Discharged - From Prison on Max - Transfer for Probation"
+                              - "Discharged - From Prison Under HYTA & Continued on Probation"
                             StateIncarcerationPeriodReleaseReason.SENTENCE_SERVED:
                               - "Discharged - On the Maximum"
                               - "Discharged - From Parole"
@@ -314,6 +318,7 @@ output:
                             StateIncarcerationPeriodReleaseReason.TRANSFER:
                               - "Transfer Between Facilities"
                               - "Transfer Between Offices in Michigan"
+                              - "Overnight Transfer Hold"
                             StateIncarcerationPeriodReleaseReason.TRANSFER_TO_OTHER_JURISDICTION:
                               - "Transferred Out of State"
                             StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE:

@@ -79,6 +79,7 @@ output:
                         - "18" # Returned While on Parole Sentenced in Michigan
                         - "New Commitment - Parole Viol. w/ New Sentence" # COMS movement entered before the cutover date
                         - "New Commitment - Probation Technical Violator" # COMS movement entered before the cutover date
+                        - "Returned - As Parole Technical Rule Violator - Violation Sustained" # COMS movement entered before the cutover date
                       StateIncarcerationPeriodAdmissionReason.RETURN_FROM_ESCAPE:
                         - "80" # Escaper Returned to the Institution
                       StateIncarcerationPeriodAdmissionReason.RETURN_FROM_TEMPORARY_RELEASE:
@@ -277,9 +278,11 @@ output:
                               - "139" # Sentence Suspended by the Court
                               - "Held Under Custody" # COMS movement entered before the cutover date
                               - "Intake" # COMS movement entered before the cutover date
+                              - "New Commitment" # COMS movement entered before the cutover date
                               - "New Commitment - Parole Viol. w/ New Sentence" # COMS movement entered before the cutover date
                               - "New Commitment - Probation Technical Violator" # COMS movement entered before the cutover date
                               - "New Commitment - While Under Sentence" # COMS movement entered before the cutover date
+                              - "Returned - As Parole Technical Rule Violator - Violation Sustained" # COMS movement entered before the cutover date
                               - "Returned - From Temporary Release" # COMS movement entered before the cutover date
                             StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE:
                               - "95" # Temporary Release - Outside Hospital/Funerals Only

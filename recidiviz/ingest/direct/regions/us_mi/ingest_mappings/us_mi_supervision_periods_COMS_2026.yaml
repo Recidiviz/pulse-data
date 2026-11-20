@@ -114,6 +114,7 @@ output:
                         - "Paroled in Custody"
                         - "Reinstated on Parole"
                         - "Discharged - From Prison on Max - Transfer for Probation"
+                        - "Discharged - From Prison Under HYTA & Continued on Probation"
                       StateSupervisionPeriodAdmissionReason.RETURN_FROM_ABSCONSION:
                         - "Reinstated on Parole - While at Large/No Parole Revocation"
                       StateSupervisionPeriodAdmissionReason.RETURN_FROM_SUSPENSION:
@@ -154,6 +155,7 @@ output:
                         - "Discharged - From Parole"
                         - "Discharged - Early from Parole"
                         - "Released - Court Released on Bond"
+                        - "Released - Other Criminal Justice Agencies"
                         - "Dismissed by Court"
                         - "Discharged - From Probation"
                         - "Discharged - Probation Revoked"
@@ -256,6 +258,7 @@ output:
                         - "Released - To Court on Writ"
                         - "Interstate Compact Transfer Request Rescinded"
                         - "Interest Closed for Interstate Order"
+                        - "Released - Other Criminal Justice Agencies"
                       StateSupervisionPeriodTerminationReason.TRANSFER_WITHIN_STATE:
                         - "Transfer Between Offices in Michigan"
                         - "Paroled"
@@ -264,6 +267,7 @@ output:
                         - "Transferred Back to Michigan"
                         - "Reparoled While on Same Term"
                         - "Discharged - From Prison on Max - Transfer for Probation"
+                        - "Discharged - From Prison Under HYTA & Continued on Probation"
                         - "Transfer Between Facilities"
                       StateSupervisionPeriodTerminationReason.VACATED:
                         - "Dismissed by Court"
