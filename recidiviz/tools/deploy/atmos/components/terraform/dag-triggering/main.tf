@@ -139,7 +139,10 @@ resource "google_cloud_run_v2_job" "trigger_dag" {
       }
 
       containers {
-        image = "google/cloud-sdk:stable"
+        # Cloud Run resolves a tag again on every execution, so only the digest
+        # keeps the image fixed between applies. trigger_dag.sh must run on
+        # BusyBox sh, date and grep, which is what this Alpine variant ships.
+        image = "gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.0-alpine-20261119@sha256:a234d0f7e2adbfc45529052b2df8ee779607903634f6968204267922dceb42ff"
 
         volume_mounts {
           name       = "source_files"
@@ -165,6 +168,11 @@ resource "google_cloud_run_v2_job" "trigger_dag" {
       }
     }
   }
+
+  # The job reads the script from the bucket mount at run time. Uploading the
+  # script first means a new image never runs against a script written for the
+  # previous one.
+  depends_on = [google_storage_bucket_object.trigger_dag_script]
 
   lifecycle {
     ignore_changes = [

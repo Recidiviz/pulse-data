@@ -54,12 +54,13 @@ if [ -z "${SCHEDULE_ID:-}" ]; then
 fi
 
 # Round to the nearest hour by adding 30 minutes then truncating: anything
-# with minute >= 30 rolls up, anything with minute < 30 stays. Requires GNU
-# `date -d` (present in the google/cloud-sdk:stable container).
+# with minute >= 30 rolls up, anything with minute < 30 stays. The job image is
+# Alpine, whose BusyBox date rejects relative input such as '+30 minutes' but,
+# like GNU date, accepts "@<epoch seconds>".
 # This run id format is recognized by is_cloud_scheduler_run() in
 # recidiviz/airflow/dags/utils/cloud_scheduler_run.py, and DAG behavior keys
 # off it. Schedule ids must stay lowercase [a-z0-9-]. Update both together.
-RUN_ID="${SCHEDULE_ID}--$(date -u -d '+30 minutes' +%Y-%m-%dT%H)"
+RUN_ID="${SCHEDULE_ID}--$(date -u -d "@$(($(date +%s) + 1800))" +%Y-%m-%dT%H)"
 echo "Triggering ${DAG_ID} with run_id=${RUN_ID}"
 
 OUTPUT=$(gcloud composer environments run "${COMPOSER_ENVIRONMENT}" \
