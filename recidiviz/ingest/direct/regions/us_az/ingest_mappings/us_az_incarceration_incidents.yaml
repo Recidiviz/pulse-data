@@ -57,6 +57,29 @@ output:
               STATE_VIOLATION_ID: STATE_VIOLATION_ID
               decision: decision
               rule_violation_code: rule_violation_code
+          is_violent:
+            $conditional:
+              - $if:
+                  $in:
+                    $value: incident_type
+                    $options:
+                      - $literal("ARSON")
+                      - $literal("FIGHTING")
+                      - $literal("ASSAULT ON INMATE")
+                      - $literal("ASSAULT ON STAFF THAT DID NOT INVOLVE SERIOUS INJURY")
+                      - $literal("AGGRAVATED ASSAULT (INMATE ON INMATE)")
+                      - $literal("ASSAULT ON STAFF (THAT INVOLVED SERIOUS INJURY)")
+                      - $literal("MANSLAUGHTER")
+                      - $literal("THREATENING OR INTIMIDATING")
+                      - $literal("TAMPERING WITH SECURITY OR SAFETY DEVICES")
+                      - $literal("ASSAULT (SEXUAL)")
+                      - $literal("ASSAULT ON INMATE")
+                      - $literal("ASSAULT ON STAFF BY THROWING SUBSTANCES")
+                      - $literal("KIDNAPPING/TAKING OF A HOSTAGE")
+                      - $literal("MURDER (1ST DEGREE)")
+                      - $literal("MURDER (2ND DEGREE)")
+                $then: $literal_bool(True)
+              - $else: $literal_bool(False)
           incarceration_incident_outcomes:
             # Sometimes there is no penalty, so wrap this in a conditional.
             - $conditional:
