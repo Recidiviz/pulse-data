@@ -361,26 +361,25 @@ function check_running_in_venv {
 
 function check_python_version {
   PYTHON_VERSION=$(python -V | grep "Python " | cut -d ' ' -f 2)
-  # Fetch the required Python version from pyproject.toml
+  # Prints the requires-python specifier from pyproject.toml, then exits 0 if
+  # the version passed as the first argument satisfies it and 1 otherwise.
   PYTHON_SCRIPT=$(cat << EOM
+import sys
 import tomllib
 from packaging.specifiers import SpecifierSet
 with open("pyproject.toml", "rb") as f:
     spec = SpecifierSet(tomllib.load(f)["project"]["requires-python"])
-# Extract the minimum version from the specifier (the >= bound)
-for s in spec:
-    if s.operator in (">=", "=="):
-        print(s.version)
-        break
+print(spec)
+sys.exit(0 if spec.contains(sys.argv[1]) else 1)
 EOM
 )
-  MIN_REQUIRED_PYTHON_VERSION=$(echo -e "$PYTHON_SCRIPT" | uv run python) || exit_on_fail
-  PYTHON_MAJOR_MINOR_VERSION=${PYTHON_VERSION:0:${#MIN_REQUIRED_PYTHON_VERSION}}  || exit_on_fail
-
-  if [[ "${MIN_REQUIRED_PYTHON_VERSION}" != "${PYTHON_MAJOR_MINOR_VERSION}" ]]; then
-    echo_error "Installed Python version [v${PYTHON_VERSION}] must be at least [v${MIN_REQUIRED_PYTHON_VERSION}]."
-    echo_error "Please install [v$MIN_REQUIRED_PYTHON_VERSION]. "
-    echo_error "See instructions at go/backend-eng-setup for how to upgrade to [$MIN_REQUIRED_PYTHON_VERSION]."
+  if ! REQUIRED_PYTHON_SPECIFIER=$(uv run python -c "$PYTHON_SCRIPT" "${PYTHON_VERSION}"); then
+    if [[ -z "${REQUIRED_PYTHON_SPECIFIER}" ]]; then
+      echo_error "Failed to read requires-python from pyproject.toml."
+      exit 1
+    fi
+    echo_error "Installed Python version [v${PYTHON_VERSION}] does not satisfy [${REQUIRED_PYTHON_SPECIFIER}]."
+    echo_error "See instructions at go/backend-eng-setup for how to install a compatible version."
     exit 1
   fi
 }
