@@ -92,6 +92,43 @@ credit_caps:
     statute: NRS 209.4465(9)
 
 # ===========================================================================
+# Earned credits
+# ===========================================================================
+#
+# NRS 209.4465(7)(a) deducts every credit from the maximum term, and (7)(b) and (8)
+# apply credits to the minimum term except for the offenses carved out above.
+#
+# TODO(NV-44): merit_credits lists only MR_SV_EC. NDOC records 200+ more credit
+# types whose codes start with MR_, many of them for individual programs. Add these!
+earned_credits:
+  - name: stat_and_work_credits
+    description: >-
+      Stat and work credits reduce every sentence that was active during the
+      credit's date range. They come off the max term, and off the min term outside
+      the subsection (8) offenses.
+    credit_types: [STAT, WORK]
+    term_selection_strategy: active_sentences
+    applies_to_terms:
+      max_term: always
+      min_term:
+        when:
+          condition: credits_reach_min_term
+    statute: NRS 209.4465(1), (2), (7), (8)
+  - name: exceptional_merit_credits
+    description: >-
+      Merit credits reduce only the terms NDOC attached them to, whatever their
+      date range, and a merit credit attached to no terms reduces nothing. They come
+      off the max term, and off the min term outside the subsection (8) offenses.
+    credit_types: [MR_SV_EC]
+    term_selection_strategy: specified_terms
+    applies_to_terms:
+      max_term: always
+      min_term:
+        when:
+          condition: credits_reach_min_term
+    statute: NRS 209.4465(2), (3), (5), (7), (8)
+
+# ===========================================================================
 # Projected dates
 # ===========================================================================
 #

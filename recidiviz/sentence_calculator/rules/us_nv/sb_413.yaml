@@ -25,7 +25,33 @@ term_multipliers:
           condition: reduction_reaches_min_term
     statute: NRS 209.4467
 
-# TODO(NV-44): Add exceptional merit credits to the reductions
+# Credits NDOC recorded subtract from the terms after the multiplier.
+earned_credits:
+  - name: exceptional_merit_credits
+    description: >-
+      Merit credits reduce only the terms NDOC attached them to, whatever their
+      date range, and a merit credit attached to no terms reduces nothing. They come
+      off the max term, and off the min term outside the offenses the multiplier
+      skips.
+    credit_types: [MR_SV_EC]
+    term_selection_strategy: specified_terms
+    applies_to_terms:
+      max_term: always
+      min_term:
+        when:
+          condition: reduction_reaches_min_term
+  - name: consecutive_sentence_jail_credits
+    description: >-
+      When a non-root sentence has jail credit, it is applied as a posted credit.
+      This is essentially flat time, so it applies to every specified term, even
+      for sentences that don't get credit off the min.
+    credit_types: [CS_JC]
+    term_selection_strategy: specified_terms
+    applies_to_terms:
+      max_term: always
+      min_term: always
+
+# TODO(NV-44): Add exceptional merit credits to the multiplier's reductions
 
 projected_dates:
   # TODO(NV-15): For consecutive sentences, the test in test_golden_state_provided.py

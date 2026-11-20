@@ -16,7 +16,7 @@
 # =============================================================================
 """Rule engine that evaluates a law regime's rules against sentences."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from enum import Enum
 from typing import TypeVar
 
@@ -25,24 +25,39 @@ from recidiviz.sentence_calculator.models.conditions import (
     Condition,
     condition_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Person, Sentence, TermType
+from recidiviz.sentence_calculator.models.inputs import (
+    CreditType,
+    EarnedCredit,
+    Person,
+    Sentence,
+    TermType,
+)
 from recidiviz.sentence_calculator.models.outputs import (
     CreditCap,
+    EarnedCreditReduction,
     ProjectedCreditRate,
     TermMultiplier,
 )
 from recidiviz.sentence_calculator.models.rules import (
+    EARNED_CREDIT_APPLIES_TO_TERMS_FIELD,
+    REDUCTION_APPLIES_TO_FIELD,
     SENTENCE_LENGTH_DAYS_VARIABLE,
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    EarnedCreditRule,
     LawRegime,
+    ReductionTarget,
     TermMultiplierRule,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 
 _SentenceRuleT = TypeVar(
-    "_SentenceRuleT", TermMultiplierRule, CreditRateRule, CreditCapRule
+    "_SentenceRuleT",
+    TermMultiplierRule,
+    CreditRateRule,
+    CreditCapRule,
+    EarnedCreditRule,
 )
 
 
@@ -61,7 +76,9 @@ def sentence_meets_condition(
         ) from e
 
 
-def _rule_location(rule: TermMultiplierRule | CreditRateRule | CreditCapRule) -> str:
+def _rule_location(
+    rule: TermMultiplierRule | CreditRateRule | CreditCapRule | EarnedCreditRule,
+) -> str:
     """Returns where rule appears in its regime, for error messages, e.g.
     term_multipliers entry [standard_term_reduction]."""
     if isinstance(rule, TermMultiplierRule):
@@ -70,6 +87,8 @@ def _rule_location(rule: TermMultiplierRule | CreditRateRule | CreditCapRule) ->
         return f"credit_rates entry [{rule.name}]"
     if isinstance(rule, CreditCapRule):
         return f"credit_caps entry [{rule.name}]"
+    if isinstance(rule, EarnedCreditRule):
+        return f"earned_credits entry [{rule.name}]"
     raise ValueError(f"Unexpected rule type: [{type(rule)}]")
 
 
@@ -87,7 +106,7 @@ def _condition_field_values(condition: Condition, sentence: Sentence) -> str:
 
 
 def _rule_match_reason(
-    rule: TermMultiplierRule | CreditRateRule, sentence: Sentence
+    rule: TermMultiplierRule | CreditRateRule | EarnedCreditRule, sentence: Sentence
 ) -> str:
     """Returns why rule applies to sentence, e.g. "violent_term_reduction
     matches offense_group=VIOLENCE"."""
@@ -96,30 +115,48 @@ def _rule_match_reason(
     return f"{rule.name} matches {_condition_field_values(rule.when, sentence)}"
 
 
+def _reduction_targets(
+    rule: TermMultiplierRule | CreditRateRule | EarnedCreditRule,
+) -> tuple[str, list[ReductionTarget]]:
+    """Returns the name of the field that lists the terms the given rule's reduction
+    reduces, as well as the terms it lists, e.g.
+    ("applies_to_terms", [ReductionTarget(...)])
+    for an earned credit rule."""
+    if isinstance(rule, EarnedCreditRule):
+        return EARNED_CREDIT_APPLIES_TO_TERMS_FIELD, rule.applies_to_terms
+    if isinstance(rule, (TermMultiplierRule, CreditRateRule)):
+        return REDUCTION_APPLIES_TO_FIELD, rule.applies_to
+    raise ValueError(f"Unexpected rule type: [{type(rule)}]")
+
+
 def _reduction_reaches_term(
-    *, rule: TermMultiplierRule | CreditRateRule, term: TermType, sentence: Sentence
+    *,
+    rule: TermMultiplierRule | CreditRateRule | EarnedCreditRule,
+    term: TermType,
+    sentence: Sentence,
 ) -> tuple[bool, str]:
     """Returns whether rule's reduction comes off sentence's term, and why, e.g.
     (False, "applies_to min_term doesn't match offense_group=VIOLENCE")."""
-    target = next((target for target in rule.applies_to if target.term is term), None)
+    field_name, targets = _reduction_targets(rule)
+    target = next((target for target in targets if target.term is term), None)
     if target is None:
-        return False, f"applies_to doesn't list {term.value}"
+        return False, f"{field_name} doesn't list {term.value}"
     if target.when is None:
-        return True, f"applies_to lists {term.value} with no conditions"
+        return True, f"{field_name} lists {term.value} with no conditions"
     reaches_term = sentence_meets_condition(
         target.when,
         sentence,
-        location=f"{_rule_location(rule)} applies_to [{term.value}]",
+        location=f"{_rule_location(rule)} {field_name} [{term.value}]",
     )
     match_description = "matches" if reaches_term else "doesn't match"
     return reaches_term, (
-        f"applies_to {term.value} {match_description} "
+        f"{field_name} {term.value} {match_description} "
         f"{_condition_field_values(target.when, sentence)}"
     )
 
 
 def _reduced_terms(
-    *, rule: TermMultiplierRule | CreditRateRule, sentence: Sentence
+    *, rule: TermMultiplierRule | CreditRateRule | EarnedCreditRule, sentence: Sentence
 ) -> tuple[frozenset[TermType], list[str]]:
     """Returns the terms rule's reduction comes off for sentence, and why for
     each term, e.g. (frozenset({TermType.MAX_TERM}), ["doesn't reduce min_term
@@ -193,10 +230,22 @@ class RuleEngine:
                 f"for each."
             )
 
+    @property
+    def covered_credit_types(self) -> frozenset[CreditType]:
+        """Returns the credit types that at least one of the regime's
+        earned_credits rules lists. Credits of any other type reduce nothing."""
+        return frozenset(
+            credit_type
+            for rule in self.regime.earned_credits
+            for credit_type in rule.credit_types
+        )
+
     @staticmethod
     def _first_matching_rule(
-        rules: list[_SentenceRuleT], sentence: Sentence
+        rules: Iterable[_SentenceRuleT], sentence: Sentence
     ) -> _SentenceRuleT | None:
+        """Returns the first of rules whose when conditions sentence meets, or
+        None."""
         return next(
             (
                 rule
@@ -280,6 +329,36 @@ class RuleEngine:
             per_unit=rule.per_unit,
             unit=rule.unit,
             reduced_terms=reduced_terms,
+        )
+
+    def get_earned_credit_reduction(
+        self, *, sentence: Sentence, credit: EarnedCredit
+    ) -> EarnedCreditReduction | None:
+        """Returns an object describing the rule that governs how terms will be reduced
+        by this credit and which terms will be reduced, or None if no rule covers the
+        credit's type for the given sentence. The chosen rule is the first that applies
+        to the type of the credit and whose conditions the sentence meets. The reason
+        is a justification of why the credit comes off the terms it reduces, e.g.
+
+            stat_and_work_credits applies to every sentence; reduces max_term
+            because applies_to_terms lists max_term with no conditions; doesn't
+            reduce min_term because applies_to_terms min_term doesn't match
+            offense_group=VIOLENCE
+        """
+        rules_for_credit_type = (
+            rule
+            for rule in self.regime.earned_credits
+            if credit.credit_type in rule.credit_types
+        )
+        rule = self._first_matching_rule(rules_for_credit_type, sentence)
+        if rule is None:
+            return None
+        reduced_terms, term_reasons = _reduced_terms(rule=rule, sentence=sentence)
+        return EarnedCreditReduction(
+            rule_name=rule.name,
+            term_selection_strategy=rule.term_selection_strategy,
+            reduced_terms=reduced_terms,
+            reason="; ".join([_rule_match_reason(rule, sentence)] + term_reasons),
         )
 
     def get_credit_cap(

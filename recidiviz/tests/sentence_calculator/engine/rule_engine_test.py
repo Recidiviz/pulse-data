@@ -31,9 +31,15 @@ from recidiviz.sentence_calculator.models.conditions import (
     ConditionOperator,
     FieldCondition,
 )
-from recidiviz.sentence_calculator.models.inputs import SentenceType, Term, TermType
+from recidiviz.sentence_calculator.models.inputs import (
+    EarnedCredit,
+    SentenceType,
+    Term,
+    TermType,
+)
 from recidiviz.sentence_calculator.models.outputs import (
     CreditCap,
+    EarnedCreditReduction,
     ProjectedCreditRate,
     TermMultiplier,
 )
@@ -42,6 +48,8 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditRateRule,
     CreditRateUnit,
     DateFormulaRule,
+    EarnedCreditRule,
+    EarnedCreditTermSelectionStrategy,
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
@@ -49,6 +57,7 @@ from recidiviz.sentence_calculator.models.rules import (
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -130,6 +139,46 @@ _STAT_TIME = CreditRateRule(
     ],
     statute="Test Statute 1",
 )
+_STAT_AND_WORK_CREDITS = EarnedCreditRule(
+    name="stat_and_work_credits",
+    description=(
+        "Stat and work credits reduce active sentences' max terms, and their min "
+        "terms unless they are violent"
+    ),
+    when=None,
+    credit_types=frozenset({NevadaCreditType.STAT, NevadaCreditType.WORK}),
+    term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+    applies_to_terms=[
+        ReductionTarget(term=TermType.MAX_TERM, when=None),
+        ReductionTarget(term=TermType.MIN_TERM, when=_IS_NOT_VIOLENT),
+    ],
+    statute=None,
+)
+_MERIT_CREDITS = EarnedCreditRule(
+    name="merit_credits",
+    description="Merit credits reduce the max term of the terms they name",
+    when=_IS_NOT_VIOLENT,
+    credit_types=frozenset({NevadaCreditType.MR_SV_EC}),
+    term_selection_strategy=EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+    applies_to_terms=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
+    statute=None,
+)
+
+
+def _credit(
+    credit_id: str, credit_type: NevadaCreditType, days: int = 20
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=credit_type,
+        days=days,
+        granted_date=date(2024, 2, 1),
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=None,
+        period_end_date=None,
+    )
 
 
 def _engine(
@@ -137,6 +186,7 @@ def _engine(
     term_multipliers: list[TermMultiplierRule],
     credit_rates: list[CreditRateRule],
     credit_caps: list[CreditCapRule],
+    earned_credits: list[EarnedCreditRule] | None = None,
     projected_dates: dict[str, list[DateFormulaRule]] | None = None,
 ) -> RuleEngine:
     return RuleEngine(
@@ -151,7 +201,7 @@ def _engine(
             term_multipliers=term_multipliers,
             credit_rates=credit_rates,
             credit_caps=credit_caps,
-            earned_credits=[],
+            earned_credits=earned_credits or [],
             projected_dates=projected_dates or {},
         )
     )
@@ -799,6 +849,165 @@ class TestCheckPersonFields(unittest.TestCase):
             r"for each\.$",
         ):
             self.engine.check_person_fields(NevadaPerson())
+
+
+class TestGetEarnedCreditReduction(unittest.TestCase):
+    """Tests for RuleEngine.get_earned_credit_reduction."""
+
+    def test_unmet_min_term_condition_keeps_credit_off_min_term(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_STAT_AND_WORK_CREDITS],
+        )
+
+        self.assertEqual(
+            EarnedCreditReduction(
+                rule_name="stat_and_work_credits",
+                term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+                reduced_terms=frozenset({TermType.MAX_TERM}),
+                reason=(
+                    "stat_and_work_credits applies to every sentence; "
+                    "doesn't reduce min_term because applies_to_terms min_term "
+                    "doesn't match offense_group=VIOLENCE; reduces max_term because "
+                    "applies_to_terms lists max_term with no conditions"
+                ),
+            ),
+            engine.get_earned_credit_reduction(
+                sentence=_VIOLENT_SENTENCE,
+                credit=_credit("C1", NevadaCreditType.STAT),
+            ),
+        )
+
+    def test_met_min_term_condition_reduces_both_terms(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_STAT_AND_WORK_CREDITS],
+        )
+
+        reduction = engine.get_earned_credit_reduction(
+            sentence=_NONVIOLENT_SENTENCE,
+            credit=_credit("C1", NevadaCreditType.WORK),
+        )
+
+        assert reduction is not None
+        self.assertEqual(
+            frozenset({TermType.MIN_TERM, TermType.MAX_TERM}), reduction.reduced_terms
+        )
+
+    def test_reach_comes_from_the_rule_that_covers_the_credit_type(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_STAT_AND_WORK_CREDITS, _MERIT_CREDITS],
+        )
+
+        reduction = engine.get_earned_credit_reduction(
+            sentence=_NONVIOLENT_SENTENCE,
+            credit=_credit("C2", NevadaCreditType.MR_SV_EC),
+        )
+
+        assert reduction is not None
+        self.assertEqual("merit_credits", reduction.rule_name)
+        self.assertEqual(
+            EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+            reduction.term_selection_strategy,
+        )
+        self.assertEqual(frozenset({TermType.MAX_TERM}), reduction.reduced_terms)
+
+    def test_credit_type_no_rule_covers_has_no_reduction(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_STAT_AND_WORK_CREDITS],
+        )
+
+        self.assertIsNone(
+            engine.get_earned_credit_reduction(
+                sentence=_NONVIOLENT_SENTENCE,
+                credit=_credit("C2", NevadaCreditType.MR_SV_EC),
+            )
+        )
+
+    def test_rule_whose_conditions_the_sentence_fails_has_no_reduction(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_MERIT_CREDITS],
+        )
+
+        self.assertIsNone(
+            engine.get_earned_credit_reduction(
+                sentence=_VIOLENT_SENTENCE,
+                credit=_credit("C2", NevadaCreditType.MR_SV_EC),
+            )
+        )
+
+    def test_first_matching_rule_applies(self) -> None:
+        stat_only_for_violent = EarnedCreditRule(
+            name="stat_for_violent",
+            description="Stat credits for violent offenses reduce nothing",
+            when=_IS_VIOLENT,
+            credit_types=frozenset({NevadaCreditType.STAT}),
+            term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+            applies_to_terms=[
+                ReductionTarget(term=TermType.MIN_TERM, when=_IS_NOT_VIOLENT)
+            ],
+            statute=None,
+        )
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[stat_only_for_violent, _STAT_AND_WORK_CREDITS],
+        )
+        credit = _credit("C1", NevadaCreditType.STAT)
+
+        violent = engine.get_earned_credit_reduction(
+            sentence=_VIOLENT_SENTENCE, credit=credit
+        )
+        nonviolent = engine.get_earned_credit_reduction(
+            sentence=_NONVIOLENT_SENTENCE, credit=credit
+        )
+
+        assert violent is not None and nonviolent is not None
+        self.assertEqual("stat_for_violent", violent.rule_name)
+        self.assertEqual(frozenset(), violent.reduced_terms)
+        self.assertEqual("stat_and_work_credits", nonviolent.rule_name)
+
+
+class TestCoveredCreditTypes(unittest.TestCase):
+    """Tests for RuleEngine.covered_credit_types."""
+
+    def test_types_listed_by_any_rule_are_covered(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[_STAT_AND_WORK_CREDITS, _MERIT_CREDITS],
+        )
+
+        self.assertEqual(
+            frozenset(
+                {
+                    NevadaCreditType.STAT,
+                    NevadaCreditType.WORK,
+                    NevadaCreditType.MR_SV_EC,
+                }
+            ),
+            engine.covered_credit_types,
+        )
+
+    def test_regime_without_earned_credit_rules_covers_nothing(self) -> None:
+        engine = _engine(term_multipliers=[], credit_rates=[], credit_caps=[])
+
+        self.assertEqual(frozenset(), engine.covered_credit_types)
 
 
 if __name__ == "__main__":

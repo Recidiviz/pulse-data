@@ -26,7 +26,10 @@ from recidiviz.sentence_calculator.models.inputs import (
     SentenceType,
     TermType,
 )
-from recidiviz.sentence_calculator.models.rules import CreditRateUnit
+from recidiviz.sentence_calculator.models.rules import (
+    CreditRateUnit,
+    EarnedCreditTermSelectionStrategy,
+)
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.utils.types import assert_type
 
@@ -115,6 +118,31 @@ class CreditCap:
     )
     """The terms whose credits the ceiling limits. Credits against any other term
     are uncapped."""
+
+
+@attr.define(frozen=True, kw_only=True)
+class EarnedCreditReduction:
+    """How a regime's earned_credits rules treat one type of credit on one
+    sentence."""
+
+    rule_name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Name of the earned_credits rule that applies."""
+
+    term_selection_strategy: EarnedCreditTermSelectionStrategy = attr.ib(
+        validator=attr.validators.in_(EarnedCreditTermSelectionStrategy)
+    )
+    """Which sentences the rule says the credit reduces."""
+
+    reduced_terms: frozenset[TermType] = attr.ib(
+        validator=attr_validators.is_frozenset_of(TermType)
+    )
+    """The terms of this sentence the credit can come off. Empty when the rule's
+    applies_to_terms reaches none of the sentence's terms."""
+
+    reason: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Why the rule applies and which terms it reaches, e.g. "stat_and_work_credits
+    matches offense_group=VIOLENCE; reduces max_term because applies_to_terms lists
+    max_term with no conditions"."""
 
 
 @attr.define(frozen=True, kw_only=True)
