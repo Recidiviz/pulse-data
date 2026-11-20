@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_sentence` to the
+# corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  OFFENDERID: STRING
+  OFFSENTENCESID: STRING
+  imposed_date: DATE
+  start_date: DATE
+  jail_credit_days: INTEGER
+  is_life: BOOLEAN
+  is_capital_punishment: BOOLEAN
+  is_parole_possible: BOOLEAN
+  SNTLEVEL: STRING
+  count_number: STRING
+  SENTJURISDICTIONID: STRING
+  OFFENDERCASESID: STRING
+  SYSOFFENDERSID: STRING
+  SMARTNOCCODE: STRING
+  LONGDESCRIPTION: STRING
+  offense_date: DATE
+  service_begin_date: DATE
+  retro_date: DATE
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OFFENDERID
+          id_type: $literal("US_NV_OFFENDERID")
+    sentences:
+      - StateSentence:
+          external_id: OFFSENTENCESID
+          imposed_date: imposed_date
+          # TODO(NV-114): Decide whether the start date includes jail credit.
+          current_state_provided_start_date: start_date
+          initial_time_served_days: jail_credit_days
+          # NDOC only holds people sentenced to state prison.
+          sentence_type: $literal_enum(StateSentenceType.STATE_PRISON)
+          # Nevada district courts are state courts. We do not yet receive the
+          # lookup table that names each SENTJURISDICTIONID.
+          sentencing_authority: $literal_enum(StateSentencingAuthority.STATE)
+          # TODO(NV-100): Fill parent_sentence_external_id_array from sentrelations
+          # once we receive sentrelations and sentrelationtype regularly.
+          is_life:
+            $equal:
+              - is_life
+              - $literal("True")
+          is_capital_punishment:
+            $equal:
+              - is_capital_punishment
+              - $literal("True")
+          # is_parole_possible is NULL for a sentence with no term rows.
+          parole_possible:
+            $conditional:
+              - $if:
+                  $not_null: is_parole_possible
+                $then:
+                  $equal:
+                    - is_parole_possible
+                    - $literal("True")
+          sentence_metadata:
+            $normalized_values_json_dict:
+              SENTENCE_LEVEL: SNTLEVEL
+              COUNT_NUMBER: count_number
+              SENTENCE_JURISDICTION_ID: SENTJURISDICTIONID
+              OFFENDER_CASE_ID: OFFENDERCASESID
+              BOOKING_ID: SYSOFFENDERSID
+              SERVICE_BEGIN_DATE: service_begin_date
+              RETRO_DATE: retro_date
+          charges:
+            - StateChargeV2:
+                external_id: OFFSENTENCESID
+                status: $literal_enum(StateChargeV2Status.CONVICTED)
+                offense_date: offense_date
+                statute: SMARTNOCCODE
+                description: LONGDESCRIPTION

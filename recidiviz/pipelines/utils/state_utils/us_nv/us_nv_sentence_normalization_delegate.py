@@ -22,3 +22,28 @@ from recidiviz.pipelines.ingest.activity.normalization.normalization_managers.se
 
 class UsNvSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelegate):
     """US_NV implementation of the StateSpecificSentenceNormalizationDelegate."""
+
+    @property
+    def allow_non_credit_serving(self) -> bool:
+        """NV gives an explicit service begin date (SBD) for each sentence, but we only
+        see sentence statuses from the day we started to receive data. This creates a
+        SERVING status at the service begin date, so a sentence's serving history
+        starts when NDOC says it began instead of when it first appeared in an export.
+        """
+        return True
+
+    @property
+    def correct_early_completed_statuses(self) -> bool:
+        """NDOC can change a discharged sentence back to another status, for example
+        to correct a data entry error. We change any non-final COMPLETED status to
+        SERVING.
+        """
+        return True
+
+    @property
+    def correct_early_terminating_statuses(self) -> bool:
+        """NDOC can change an overturned sentence back to another status. We change any
+        non-final terminating status other than DEATH to SERVING. This only has an
+        effect because correct_early_completed_statuses is also True.
+        """
+        return True

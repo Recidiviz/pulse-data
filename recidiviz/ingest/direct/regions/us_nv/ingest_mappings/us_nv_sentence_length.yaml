@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_sentence_length`
+# to the corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  OFFENDERID: STRING
+  OFFSENTENCESID: STRING
+  length_update_datetime: DATETIME
+  parole_eligibility_date: DATE
+  projected_expiration_date: DATE
+  current_earned_expiration_date: DATE
+  max_term_years: INTEGER
+  max_term_months: INTEGER
+  max_term_days: INTEGER
+  min_term_years: INTEGER
+  min_term_months: INTEGER
+  min_term_days: INTEGER
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OFFENDERID
+          id_type: $literal("US_NV_OFFENDERID")
+    sentences:
+      - StateSentence:
+          external_id: OFFSENTENCESID
+          sentence_lengths:
+            - StateSentenceLength:
+                length_update_datetime: length_update_datetime
+                parole_eligibility_date_external: parole_eligibility_date
+                # The projected expiration date (PEXD) assumes that the person keeps
+                # earning every credit they can, so it is the earliest projected end.
+                projected_completion_date_min_external: projected_expiration_date
+                # The current earned expiration date (CEXD) counts only the credits
+                # earned so far, so it is the latest projected end.
+                projected_completion_date_max_external: current_earned_expiration_date
+                max_term_years: max_term_years
+                max_term_months: max_term_months
+                max_term_days: max_term_days
+                min_term_years: min_term_years
+                min_term_months: min_term_months
+                min_term_days: min_term_days

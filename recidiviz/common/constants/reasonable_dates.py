@@ -40,6 +40,12 @@ US_AZ_PROJECTED_SENTENCE_DATE_REASONABLE_UPPER_BOUND = datetime.date.fromisoform
     "2700-01-01"
 )
 
+# Upper bound for US_NV projected sentence dates. Nevada stacks consecutive sentences
+# behind life sentences, which puts some projected dates past the year 2400.
+US_NV_PROJECTED_SENTENCE_DATE_REASONABLE_UPPER_BOUND = datetime.date.fromisoformat(
+    "2500-01-01"
+)
+
 # Upper bound for US_TN projected sentence dates. Tennessee tracks sentences with
 # release dates in the far future for very long or consecutive sentences.
 US_TN_PROJECTED_SENTENCE_DATE_REASONABLE_UPPER_BOUND = datetime.date.fromisoformat(
