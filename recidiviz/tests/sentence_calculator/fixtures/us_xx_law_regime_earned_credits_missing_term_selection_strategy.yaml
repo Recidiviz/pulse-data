@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime that exercises the earned_credits section.
+effective_date: "2020-01-01"
+use_calendar_term_conversion: true
+
+credit_rates:
+  - name: stat_rate
+    description: Statutory monthly credits
+    rate: 20
+    per_unit: 1
+    unit: MONTH
+    applies_to:
+      max_term: always
+      min_term: always
+
+earned_credits:
+  - name: timed_credits
+    description: >-
+      Stat and work credits reduce every sentence that was active when they were
+      granted, applied to whichever terms are eligible for that credit
+    credit_types: [STAT, WORK]
+    term_selection_strategy: active_sentences
+    applies_to_terms:
+      max_term: always
+      min_term:
+        when:
+          offense_group: { not_in: [VIOLENCE, SEX] }
+    statute: Test Statute 3
+  - name: attached_credits
+    description: Merit credits reduce only the terms they are attached to
+    when:
+      offense_category: { not_in: [A] }
+    credit_types: [MR_SV_EC]
+    applies_to_terms:
+      max_term: always

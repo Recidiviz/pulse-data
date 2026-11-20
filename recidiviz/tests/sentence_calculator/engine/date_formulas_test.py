@@ -125,6 +125,7 @@ def _regime(projected_dates: dict[str, list[DateFormulaRule]]) -> LawRegime:
         term_multipliers=[],
         credit_rates=[],
         credit_caps=[],
+        earned_credits=[],
         projected_dates=projected_dates,
     )
 

@@ -32,6 +32,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     Sentence,
     SentenceType,
     Term,
+    parse_credit_type,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaCreditType,
@@ -158,7 +159,7 @@ def create_earned_credit(
     *,
     state_code: StateCode,
     credit_id: str,
-    raw_credit_type: str,
+    credit_type_code: str,
     days: int,
     granted_date: date,
     credit_type_description: str,
@@ -168,26 +169,26 @@ def create_earned_credit(
     period_end_date: date | None,
     specified_terms: frozenset[CreditTarget] = frozenset(),
 ) -> EarnedCredit | None:
-    """Builds an EarnedCredit whose credit_type is raw_credit_type parsed into
+    """Builds an EarnedCredit whose credit_type is credit_type_code parsed into
     state_code's credit types. Returns None, skipping the credit, when
-    raw_credit_type isn't one of state_code's credit types."""
-    credit_type_type = credit_type_class(state_code)
-    if not credit_type_type.__members__:
-        raise ValueError(
-            f"State [{state_code.value}] has no earned credit types, so credit "
-            f"[{credit_id}] of type [{raw_credit_type}] can't be built. Add the "
-            f"state's credit types to {credit_type_type.__name__}."
-        )
-    try:
-        credit_type = credit_type_type(raw_credit_type)
-    except ValueError:
+    credit_type_code isn't one of state_code's credit types."""
+    state_credit_type_class = credit_type_class(state_code)
+    if state_credit_type_class.__members__ and credit_type_code not in {
+        credit_type.value for credit_type in state_credit_type_class
+    }:
         # TODO(NV-81): Pass the skipped credit back up the stack as a warning.
         # TODO(NV-82): Skipping unknown credit types suits SB 413, since 413
         # sentences shouldn't use most types of credit. Each law regime will need
         # to say which credit types it takes, with an allowlist of the types it
         # accepts, a denylist of the types it rejects, or acceptance of every
         # credit regardless of type (perhaps an empty denylist).
+        # This should skip any credit type not permitted in the current regime,
+        # not accept any credit type from the state!
         return None
+    credit_type = parse_credit_type(
+        credit_type_class=state_credit_type_class,
+        credit_type_code=credit_type_code,
+    )
     return EarnedCredit(
         credit_id=credit_id,
         credit_type=credit_type,

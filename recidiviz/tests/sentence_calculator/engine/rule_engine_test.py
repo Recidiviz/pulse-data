@@ -151,6 +151,7 @@ def _engine(
             term_multipliers=term_multipliers,
             credit_rates=credit_rates,
             credit_caps=credit_caps,
+            earned_credits=[],
             projected_dates=projected_dates or {},
         )
     )

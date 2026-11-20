@@ -28,6 +28,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaOffenseCategory,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaPerson,
     NevadaSentence,
 )
@@ -43,6 +44,9 @@ _SENTENCE_CLASS_PATH = (
     "recidiviz.sentence_calculator.models.state_inputs.sentence_class"
 )
 _PERSON_CLASS_PATH = "recidiviz.sentence_calculator.models.state_inputs.person_class"
+_CREDIT_TYPE_CLASS_PATH = (
+    "recidiviz.sentence_calculator.models.state_inputs.credit_type_class"
+)
 _STATE_RULES_DIR_PATH = "recidiviz.sentence_calculator.rules.loader._state_rules_dir"
 
 
@@ -68,20 +72,26 @@ class TestLoadLawRegime(unittest.TestCase):
     """Tests for load_law_regime."""
 
     def setUp(self) -> None:
-        # The fixtures are for US_XX, which has no Sentence or Person class of
-        # its own, so their conditions compare Nevada sentence fields.
+        # The fixtures are for US_XX, which has no Sentence class, Person class,
+        # or credit types of its own, so their conditions compare Nevada sentence
+        # fields and their credit types are Nevada's.
         self.sentence_class_patcher = mock.patch(
             _SENTENCE_CLASS_PATH, return_value=NevadaSentence
+        )
+        self.credit_type_class_patcher = mock.patch(
+            _CREDIT_TYPE_CLASS_PATH, return_value=NevadaCreditType
         )
         self.sentence_class_patcher.start()
         self.person_class_patcher = mock.patch(
             _PERSON_CLASS_PATH, return_value=NevadaPerson
         )
         self.person_class_patcher.start()
+        self.credit_type_class_patcher.start()
 
     def tearDown(self) -> None:
         self.sentence_class_patcher.stop()
         self.person_class_patcher.stop()
+        self.credit_type_class_patcher.stop()
 
     def test_load_regime(self) -> None:
         with mock.patch(

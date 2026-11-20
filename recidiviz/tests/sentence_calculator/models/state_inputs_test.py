@@ -52,12 +52,12 @@ class TestCreditTypeClass(unittest.TestCase):
 class TestCreateEarnedCredit(unittest.TestCase):
     """Tests for create_earned_credit."""
 
-    def test_parses_the_raw_credit_type_into_the_states_enum(self) -> None:
+    def test_parses_the_credit_type_code_into_the_states_enum(self) -> None:
         credit = assert_type(
             create_earned_credit(
                 state_code=StateCode.US_NV,
                 credit_id="C1",
-                raw_credit_type="WORK",
+                credit_type_code="WORK",
                 days=10,
                 granted_date=date(2024, 2, 1),
                 credit_type_description="Work Credit",
@@ -82,7 +82,7 @@ class TestCreateEarnedCredit(unittest.TestCase):
             create_earned_credit(
                 state_code=StateCode.US_NV,
                 credit_id="C3",
-                raw_credit_type="MR_SV_EC",
+                credit_type_code="MR_SV_EC",
                 days=60,
                 granted_date=date(2024, 3, 15),
                 credit_type_description="Meritorious Credit",
@@ -101,7 +101,7 @@ class TestCreateEarnedCredit(unittest.TestCase):
             create_earned_credit(
                 state_code=StateCode.US_NV,
                 credit_id="C1",
-                raw_credit_type="BONUS",
+                credit_type_code="BONUS",
                 days=5,
                 granted_date=date(2024, 2, 1),
                 credit_type_description="Statutory Good Time",
@@ -113,13 +113,11 @@ class TestCreateEarnedCredit(unittest.TestCase):
         )
 
     def test_state_without_credit_types_raises(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError, r"State \[US_AZ\] has no earned credit types"
-        ):
+        with self.assertRaisesRegex(ValueError, r"ArizonaCreditType has no members"):
             create_earned_credit(
                 state_code=StateCode.US_AZ,
                 credit_id="C1",
-                raw_credit_type="STAT",
+                credit_type_code="STAT",
                 days=20,
                 granted_date=date(2024, 2, 1),
                 credit_type_description="Statutory Good Time",

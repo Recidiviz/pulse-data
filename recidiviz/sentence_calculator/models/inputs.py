@@ -185,6 +185,27 @@ class Person(abc.ABC):
     """
 
 
+def parse_credit_type(
+    *, credit_type_class: type[CreditType], credit_type_code: str
+) -> CreditType:
+    """Returns the member of credit_type_class with the given credit code. Raises a
+    ValueError that lists the valid names if there is no such member."""
+    if not credit_type_class.__members__:
+        raise ValueError(
+            f"{credit_type_class.__name__} has no members, so [{credit_type_code}] "
+            f"is not a credit type. Add the state's credit types to "
+            f"{credit_type_class.__name__}."
+        )
+    try:
+        return credit_type_class(credit_type_code)
+    except ValueError as e:
+        raise ValueError(
+            f"Unknown credit type [{credit_type_code}] for "
+            f"{credit_type_class.__name__}. Expected one of "
+            f"{[credit_type.value for credit_type in credit_type_class]}."
+        ) from e
+
+
 @attr.define(frozen=True, kw_only=True)
 class CreditTarget:
     """A term of one sentence that an earned credit is specified to reduce."""

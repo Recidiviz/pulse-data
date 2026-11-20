@@ -78,7 +78,13 @@ from recidiviz.sentence_calculator.models.conditions import (
     sentence_condition_field_types,
     sentence_nullable_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Person, Sentence, TermType
+from recidiviz.sentence_calculator.models.inputs import (
+    CreditType,
+    Person,
+    Sentence,
+    TermType,
+    parse_credit_type,
+)
 from recidiviz.utils.yaml_dict import YAMLDict
 from recidiviz.utils.yaml_dict_validator import validate_yaml_matches_schema
 
@@ -185,6 +191,14 @@ MONTHS_PER_YEAR = 12
 # The applies_to value for a term that a reduction comes off for every sentence
 # the rule applies to.
 APPLIES_TO_ALWAYS = "always"
+
+# The field that maps each term a term multiplier or credit rate comes off to the
+# conditions for it to come off that term.
+REDUCTION_APPLIES_TO_FIELD = "applies_to"
+
+# The field that maps each term an earned credit comes off to the conditions for
+# it to come off that term.
+EARNED_CREDIT_APPLIES_TO_TERMS_FIELD = "applies_to_terms"
 
 # The key in a projected date's 'when' mapping that holds conditions on sentence
 # fields, which some sentence on the controlling path must meet.
@@ -506,9 +520,13 @@ class ReductionTarget:
 
 
 def _pop_applies_to(
-    yaml_dict: YAMLDict, *, parser: ConditionParser, rule_location: str
+    yaml_dict: YAMLDict,
+    *,
+    field_name: str,
+    parser: ConditionParser,
+    rule_location: str,
 ) -> list[ReductionTarget]:
-    """Returns the ReductionTargets in a rule's applies_to mapping, which maps each
+    """Returns the ReductionTargets in a rule's field_name mapping, which maps each
     term the reduction comes off to always, or to the when conditions a sentence
     must meet for the reduction to come off it, e.g.
 
@@ -519,16 +537,18 @@ def _pop_applies_to(
               offense_category: { not_in: [A, B] }
 
     Args:
-        yaml_dict: The rule, which holds the applies_to mapping.
+        yaml_dict: The rule, which holds the mapping.
+        field_name: The field that holds the mapping, REDUCTION_APPLIES_TO_FIELD or
+            EARNED_CREDIT_APPLIES_TO_TERMS_FIELD.
         parser: Parses conditions on sentence fields.
         rule_location: Where the rule appears, e.g. term_multipliers entry
             [standard_term_reduction], for error messages.
     """
-    applies_to_dict = yaml_dict.pop_dict("applies_to")
+    applies_to_dict = yaml_dict.pop_dict(field_name)
     targets = []
     for term_name in applies_to_dict.keys():
         term = TermType(term_name)
-        location = f"{rule_location} applies_to [{term.value}]"
+        location = f"{rule_location} {field_name} [{term.value}]"
         if applies_to_dict.peek_type(term_name) is str:
             value = applies_to_dict.pop(term_name, str)
             if value != APPLIES_TO_ALWAYS:
@@ -550,16 +570,23 @@ def _pop_applies_to(
 
 
 def _check_applies_to_lists_each_term_once(
-    *, rule_label: str, applies_to: list[ReductionTarget]
+    *, rule_label: str, field_name: str, applies_to: list[ReductionTarget]
 ) -> None:
-    """Raises if applies_to lists a term more than once. rule_label names the
-    rule in the error, e.g. Term multiplier [standard_term_reduction]."""
+    """Raises if applies_to lists a term more than once.
+
+    Args:
+        rule_label: Names the rule in the error, e.g. Term multiplier
+            [standard_term_reduction].
+        field_name: The field applies_to came from, REDUCTION_APPLIES_TO_FIELD or
+            EARNED_CREDIT_APPLIES_TO_TERMS_FIELD, for the error.
+        applies_to: The terms the rule's reduction comes off.
+    """
     terms = [target.term.value for target in applies_to]
     duplicate_terms = sorted({term for term in terms if terms.count(term) > 1})
     if duplicate_terms:
         raise ValueError(
             f"{rule_label} lists the terms {duplicate_terms} more than once in "
-            f"applies_to. List each term once, and combine its conditions with "
+            f"{field_name}. List each term once, and combine its conditions with "
             f"any_of or all_of."
         )
 
@@ -596,7 +623,9 @@ class TermMultiplierRule:
 
     def __attrs_post_init__(self) -> None:
         _check_applies_to_lists_each_term_once(
-            rule_label=f"Term multiplier [{self.name}]", applies_to=self.applies_to
+            rule_label=f"Term multiplier [{self.name}]",
+            field_name=REDUCTION_APPLIES_TO_FIELD,
+            applies_to=self.applies_to,
         )
 
     @classmethod
@@ -612,7 +641,10 @@ class TermMultiplierRule:
             when=_pop_when(yaml_dict, parser=parser, location=location),
             multiplier=_pop_number(yaml_dict, "multiplier"),
             applies_to=_pop_applies_to(
-                yaml_dict, parser=parser, rule_location=location
+                yaml_dict,
+                field_name=REDUCTION_APPLIES_TO_FIELD,
+                parser=parser,
+                rule_location=location,
             ),
             statute=yaml_dict.pop_optional("statute", str),
         )
@@ -662,7 +694,9 @@ class CreditRateRule:
 
     def __attrs_post_init__(self) -> None:
         _check_applies_to_lists_each_term_once(
-            rule_label=f"Credit rate [{self.name}]", applies_to=self.applies_to
+            rule_label=f"Credit rate [{self.name}]",
+            field_name=REDUCTION_APPLIES_TO_FIELD,
+            applies_to=self.applies_to,
         )
 
     @property
@@ -688,7 +722,10 @@ class CreditRateRule:
             per_unit=yaml_dict.pop("per_unit", int),
             unit=CreditRateUnit(yaml_dict.pop("unit", str)),
             applies_to=_pop_applies_to(
-                yaml_dict, parser=parser, rule_location=location
+                yaml_dict,
+                field_name=REDUCTION_APPLIES_TO_FIELD,
+                parser=parser,
+                rule_location=location,
             ),
             statute=yaml_dict.pop_optional("statute", str),
         )
@@ -753,6 +790,132 @@ class CreditCapRule:
             max_credit_days=yaml_dict.pop("max_credit_days", str),
             binds=frozenset(
                 TermType(term) for term in yaml_dict.pop_list("binds", str)
+            ),
+            statute=yaml_dict.pop_optional("statute", str),
+        )
+        _check_no_unexpected_keys(yaml_dict, location=location)
+        return rule
+
+
+class EarnedCreditTermSelectionStrategy(Enum):
+    """How the calculator selects the terms an earned credit reduces. Each strategy
+    says which of the credit's fields (its specified terms or its date range) the
+    calculator checks to find applicable terms."""
+
+    ACTIVE_SENTENCES = "active_sentences"
+    """A credit applies to every sentence that was active during the time range
+    associated with the credit. Sentences that only overlap part of the time will
+    have the credit scaled -- so a sentence starting on the 15th of a month would
+    only get half of a credit that was associated with that whole month. This is
+    typically used for credits that recur regularly, like statutory good time or
+    work time.
+    Using this reduction strategy, any specified terms are ignored, and only
+    terms overlapping with the credit's date range (which also meet any additional
+    criteria) will be reduced."""
+
+    SPECIFIED_TERMS = "specified_terms"
+    """The specific terms the state attached the credit to (e.g. "the min term of
+    sentence S3"). Using this reduction strategy, ONLY terms listed in the
+    specified terms will be reduced. If a term is specified explicitly but is not
+    eligible because it doesn't meet the criteria (e.g. the min term of a
+    sentence not eligible for credits of the min), an error will be thrown.
+    Typically terms are specified explicitly for merit credits, like completing a
+    program, and not for recurring grants like statutory good time.
+    A credit having specified terms may also have a time range associated with it --
+    this just says that the calculator should check the terms list, not the date
+    range."""
+
+
+@attr.define(frozen=True, kw_only=True)
+class EarnedCreditRule:
+    """Says which sentences and terms credits of certain types reduce."""
+
+    name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier for the rule, unique within its regime."""
+
+    description: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Plain-language explanation of what the rule does and why."""
+
+    when: Condition | None = attr.ib(validator=is_opt_condition)
+    """Conditions a sentence must meet for the rule to apply, or None if it
+    applies to every sentence."""
+
+    credit_types: frozenset[CreditType] = attr.ib(
+        validator=attr_validators.is_frozenset_of(CreditType)
+    )
+    """The types of credit the rule covers. The first rule that covers a credit's
+    type and whose conditions a sentence meets decides how the credit reduces
+    that sentence."""
+
+    term_selection_strategy: EarnedCreditTermSelectionStrategy = attr.ib(
+        validator=attr.validators.in_(EarnedCreditTermSelectionStrategy)
+    )
+    """How to determine which terms the credit will reduce. For instance, it might
+    only reduce terms explicitly specified in a list, or it might reduce all
+    credit-eligible terms that overlap with the credit's date range."""
+
+    applies_to_terms: list[ReductionTarget] = attr.ib(
+        validator=[
+            attr_validators.is_non_empty_list,
+            attr_validators.is_list_of(ReductionTarget),
+        ]
+    )
+    """Conditions determining which terms can be reduced. For instance, a credit might
+    always reduce the max term of a sentence it's applied to, but only reduce the min
+    for non-violent offenses. These conditions typically correspond to statutory
+    constraints."""
+
+    statute: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """Citation for the law the rule encodes, if any."""
+
+    def __attrs_post_init__(self) -> None:
+        if not self.credit_types:
+            raise ValueError(
+                f"Earned credit rule [{self.name}] covers no credit types. List "
+                f"one or more in credit_types."
+            )
+        _check_applies_to_lists_each_term_once(
+            rule_label=f"Earned credit rule [{self.name}]",
+            field_name=EARNED_CREDIT_APPLIES_TO_TERMS_FIELD,
+            applies_to=self.applies_to_terms,
+        )
+
+    @classmethod
+    def from_yaml_dict(
+        cls,
+        yaml_dict: YAMLDict,
+        *,
+        parser: ConditionParser,
+        credit_type_class: type[CreditType],
+    ) -> "EarnedCreditRule":
+        """Returns the EarnedCreditRule defined by one earned_credits entry.
+
+        Args:
+            yaml_dict: The entry.
+            parser: Parses conditions on sentences.
+            credit_type_class: The enum of the credit types the regime's state
+                uses, which the entry's credit_types must name.
+        """
+        name = yaml_dict.pop("name", str)
+        location = f"earned_credits entry [{name}]"
+        rule = EarnedCreditRule(
+            name=name,
+            description=yaml_dict.pop("description", str),
+            when=_pop_when(yaml_dict, parser=parser, location=location),
+            credit_types=frozenset(
+                parse_credit_type(
+                    credit_type_class=credit_type_class, credit_type_code=raw_name
+                )
+                for raw_name in yaml_dict.pop_list("credit_types", str)
+            ),
+            term_selection_strategy=EarnedCreditTermSelectionStrategy(
+                yaml_dict.pop("term_selection_strategy", str)
+            ),
+            applies_to_terms=_pop_applies_to(
+                yaml_dict,
+                field_name=EARNED_CREDIT_APPLIES_TO_TERMS_FIELD,
+                parser=parser,
+                rule_location=location,
             ),
             statute=yaml_dict.pop_optional("statute", str),
         )
@@ -1024,6 +1187,13 @@ class LawRegime:
     """Ceilings on the credits from credit_rates. The first rule whose conditions
     a sentence meets applies, and a sentence that meets none is uncapped."""
 
+    earned_credits: list[EarnedCreditRule] = attr.ib(
+        validator=attr_validators.is_list_of(EarnedCreditRule)
+    )
+    """Rules for the credits the state has recorded. For each sentence and credit,
+    the first rule that covers the credit's type and whose conditions the sentence
+    meets decides whether and how the credit reduces the sentence."""
+
     projected_dates: dict[str, list[DateFormulaRule]] = attr.ib(
         validator=attr_validators.is_dict_where_each(
             key_validator=attr_validators.is_str,
@@ -1041,6 +1211,7 @@ class LawRegime:
             *(rule.name for rule in self.term_multipliers),
             *(rule.name for rule in self.credit_rates),
             *(rule.name for rule in self.credit_caps),
+            *(rule.name for rule in self.earned_credits),
             *(rule.name for rules in self.projected_dates.values() for rule in rules),
         ]
 
@@ -1062,12 +1233,18 @@ class LawRegime:
             *(rule.when for rule in self.term_multipliers),
             *(rule.when for rule in self.credit_rates),
             *(rule.when for rule in self.credit_caps),
+            *(rule.when for rule in self.earned_credits),
             *(
                 target.when
                 for rule in self.term_multipliers
                 for target in rule.applies_to
             ),
             *(target.when for rule in self.credit_rates for target in rule.applies_to),
+            *(
+                target.when
+                for rule in self.earned_credits
+                for target in rule.applies_to_terms
+            ),
             *(
                 date_condition.sentence_condition
                 for date_condition in self._projected_date_conditions
@@ -1253,6 +1430,7 @@ class LawRegime:
         *,
         sentence_class: type[Sentence],
         person_class: type[Person],
+        credit_type_class: type[CreditType],
         shared_conditions: Mapping[str, Condition],
     ) -> "LawRegime":
         """Returns the LawRegime defined in the YAML file at yaml_path, after
@@ -1265,6 +1443,8 @@ class LawRegime:
                 fields conditions on sentences can compare.
             person_class: The Person subclass for the regime's state, whose
                 fields a projected date's conditions can compare.
+            credit_type_class: The enum of the regime's state's earned credit
+                types, which the earned_credits rules name.
             shared_conditions: The state's named conditions, which the regime's
                 conditions can refer to.
         """
@@ -1312,6 +1492,14 @@ class LawRegime:
             credit_caps=[
                 CreditCapRule.from_yaml_dict(rule_dict, parser=sentence_parser)
                 for rule_dict in yaml_dict.pop_dicts_optional("credit_caps") or []
+            ],
+            earned_credits=[
+                EarnedCreditRule.from_yaml_dict(
+                    rule_dict,
+                    parser=sentence_parser,
+                    credit_type_class=credit_type_class,
+                )
+                for rule_dict in yaml_dict.pop_dicts_optional("earned_credits") or []
             ],
             projected_dates=_parse_projected_dates(
                 yaml_dict.pop_dict_optional("projected_dates") or YAMLDict({}),

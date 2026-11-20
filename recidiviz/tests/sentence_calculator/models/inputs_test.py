@@ -25,6 +25,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
     TermType,
+    parse_credit_type,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaCreditType
 
@@ -163,3 +164,26 @@ class TestEarnedCreditHistory(unittest.TestCase):
             ],
         )
         self.assertEqual(["C1", "C2"], [c.credit_id for c in history.credits])
+
+
+class TestParseCreditType(unittest.TestCase):
+    """Tests for parse_credit_type."""
+
+    def test_returns_the_named_member(self) -> None:
+        self.assertIs(
+            NevadaCreditType.MR_SV_EC,
+            parse_credit_type(
+                credit_type_class=NevadaCreditType, credit_type_code="MR_SV_EC"
+            ),
+        )
+
+    def test_unknown_name_lists_the_valid_names(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Unknown credit type \[stat\] for NevadaCreditType. Expected one of "
+            r"\['WORK', 'STAT', 'FISCAL', 'FLAT', 'CS_JC', 'WORK_ADJUST', "
+            r"'FLAT_ADJUST', 'MR_SV_EC'\]",
+        ):
+            parse_credit_type(
+                credit_type_class=NevadaCreditType, credit_type_code="stat"
+            )

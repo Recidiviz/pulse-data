@@ -43,6 +43,8 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditRateUnit,
     DateFloor,
     DateFormulaRule,
+    EarnedCreditRule,
+    EarnedCreditTermSelectionStrategy,
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
@@ -52,6 +54,7 @@ from recidiviz.sentence_calculator.models.rules import (
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -105,6 +108,7 @@ def _law_regime(
         term_multipliers=term_multipliers,
         credit_rates=credit_rates,
         credit_caps=credit_caps,
+        earned_credits=[],
         projected_dates=projected_dates,
     )
 
@@ -133,6 +137,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions=shared_conditions,
         )
 
@@ -211,6 +216,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ],
                 credit_rates=[],
                 credit_caps=[],
+                earned_credits=[],
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -257,6 +263,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime_credits.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions=shared_conditions,
         )
 
@@ -346,6 +353,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                         statute=None,
                     )
                 ],
+                earned_credits=[],
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -406,6 +414,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime_term_multipliers.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -448,6 +457,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime_daily_credits.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -478,6 +488,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime_person_field.yaml"),
             sentence_class=NevadaSentence,
             person_class=ArizonaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -505,6 +516,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_person_field.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -518,6 +530,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_daily_credits.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=_PersonNamedLikeAValue,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -529,6 +542,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_unknown_credit_unit.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -537,6 +551,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             fixtures.as_filepath("us_xx_law_regime_months_to_days.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -551,7 +566,173 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_short_months_to_days.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
+            )
+
+    def test_parse_earned_credits(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_earned_credits.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            [
+                EarnedCreditRule(
+                    name="timed_credits",
+                    description=(
+                        "Stat and work credits reduce every sentence that was "
+                        "active when they were granted, applied to whichever terms "
+                        "are eligible for that credit"
+                    ),
+                    when=None,
+                    credit_types=frozenset(
+                        {NevadaCreditType.STAT, NevadaCreditType.WORK}
+                    ),
+                    term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+                    applies_to_terms=[
+                        ReductionTarget(term=TermType.MAX_TERM, when=None),
+                        ReductionTarget(
+                            term=TermType.MIN_TERM,
+                            when=FieldCondition(
+                                field="offense_group",
+                                operator=ConditionOperator.NOT_IN,
+                                value=[
+                                    NevadaOffenseGroup.VIOLENCE,
+                                    NevadaOffenseGroup.SEX,
+                                ],
+                            ),
+                        ),
+                    ],
+                    statute="Test Statute 3",
+                ),
+                EarnedCreditRule(
+                    name="attached_credits",
+                    description=(
+                        "Merit credits reduce only the terms they are attached to"
+                    ),
+                    when=FieldCondition(
+                        field="offense_category",
+                        operator=ConditionOperator.NOT_IN,
+                        value=[NevadaOffenseCategory.CATEGORY_A],
+                    ),
+                    credit_types=frozenset({NevadaCreditType.MR_SV_EC}),
+                    term_selection_strategy=EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+                    applies_to_terms=[
+                        ReductionTarget(term=TermType.MAX_TERM, when=None)
+                    ],
+                    statute=None,
+                ),
+            ],
+            regime.earned_credits,
+        )
+
+    def test_earned_credit_conditions_count_as_sentence_fields(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_earned_credits.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            ["offense_category", "offense_group"], regime.sentence_condition_field_names
+        )
+
+    def test_parse_earned_credits_unknown_credit_type_fails(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Unknown credit type \[BONUS\] for NevadaCreditType. Expected one of "
+            r"\['WORK', 'STAT', 'FISCAL', 'FLAT', 'CS_JC', 'WORK_ADJUST', "
+            r"'FLAT_ADJUST', 'MR_SV_EC'\]",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath(
+                    "us_xx_law_regime_earned_credits_unknown_type.yaml"
+                ),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                shared_conditions={},
+            )
+
+    def test_parse_earned_credits_unknown_term_selection_strategy_fails_schema(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(ValidationError, r"^'everyone' is not one of"):
+            LawRegime.from_yaml(
+                fixtures.as_filepath(
+                    "us_xx_law_regime_earned_credits_unknown_term_selection_strategy.yaml"
+                ),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                shared_conditions={},
+            )
+
+    def test_parse_earned_credits_missing_term_selection_strategy_fails_schema(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(
+            ValidationError, r"^'term_selection_strategy' is a required property"
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath(
+                    "us_xx_law_regime_earned_credits_missing_term_selection_strategy.yaml"
+                ),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                shared_conditions={},
+            )
+
+    def test_parse_earned_credits_duplicate_rule_name_fails(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"duplicate rule names: \['timed_credits'\]"
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath(
+                    "us_xx_law_regime_earned_credits_duplicate_name.yaml"
+                ),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                shared_conditions={},
+            )
+
+    def test_earned_credit_rule_with_no_credit_types_fails(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"Earned credit rule \[merit\] covers no credit types"
+        ):
+            EarnedCreditRule(
+                name="merit",
+                description="Merit credits",
+                when=None,
+                credit_types=frozenset(),
+                term_selection_strategy=EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+                applies_to_terms=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
+                statute=None,
+            )
+
+    def test_earned_credit_rule_listing_a_term_twice_fails(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"lists the terms \['max_term'\] more than once"
+        ):
+            EarnedCreditRule(
+                name="merit",
+                description="Merit credits",
+                when=None,
+                credit_types=frozenset({NevadaCreditType.MR_SV_EC}),
+                term_selection_strategy=EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+                applies_to_terms=[
+                    ReductionTarget(term=TermType.MAX_TERM, when=None),
+                    ReductionTarget(term=TermType.MAX_TERM, when=None),
+                ],
+                statute=None,
             )
 
     def test_parse_rule_missing_name_fails_schema(self) -> None:
@@ -560,6 +741,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_rule_missing_name.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -580,6 +762,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -591,6 +774,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_rule_missing_applies_to.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -605,6 +789,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_both_reductions.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -620,6 +805,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_unknown_condition_value.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -631,6 +817,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 fixtures.as_filepath("us_xx_law_regime_applies_to_unknown_value.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -648,6 +835,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -665,6 +853,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -682,6 +871,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -723,6 +913,7 @@ term_multipliers:
                     yaml_path,
                     sentence_class=NevadaSentence,
                     person_class=NevadaPerson,
+                    credit_type_class=NevadaCreditType,
                     shared_conditions={},
                 )
 
@@ -739,6 +930,7 @@ term_multipliers:
                 fixtures.as_filepath("us_xx_law_regime_merge_key.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -753,6 +945,7 @@ term_multipliers:
                 fixtures.as_filepath("us_xx_law_regime_alias.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -767,6 +960,7 @@ term_multipliers:
                 fixtures.as_filepath("us_xx_law_regime.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={"not_violent_or_sex": _CATEGORY_E},
             )
 
@@ -775,6 +969,7 @@ term_multipliers:
             fixtures.as_filepath("us_xx_law_regime_whole_numbers.yaml"),
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -787,6 +982,7 @@ term_multipliers:
             fixtures.as_filepath("us_xx_law_regime_unquoted_dates.yaml"),
             sentence_class=_SentenceWithOffenseDate,
             person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
             shared_conditions={},
         )
 
@@ -817,6 +1013,7 @@ term_multipliers:
                 fixtures.as_filepath("us_xx_law_regime_date_with_time.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -848,6 +1045,7 @@ term_multipliers:
                 fixtures.as_filepath("us_xx_law_regime_start_date_condition.yaml"),
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
                 shared_conditions={},
             )
 
@@ -1648,6 +1846,8 @@ class TestSentenceConditionFieldNames(unittest.TestCase):
                 "credit_rates[].when",
                 "credit_rates[].applies_to[].when",
                 "credit_caps[].when",
+                "earned_credits[].when",
+                "earned_credits[].applies_to_terms[].when",
                 # A projected date condition's values_condition reads calculation
                 # values, not sentence fields, so sentence_condition_field_names
                 # leaves the two values_condition paths out.
@@ -1902,6 +2102,7 @@ class TestMonthsToDays(unittest.TestCase):
             term_multipliers=[],
             credit_rates=[],
             credit_caps=[],
+            earned_credits=[],
             projected_dates={},
         )
 
