@@ -61,6 +61,9 @@ from recidiviz.calculator.query.state.views.classification.all_classification_sc
 from recidiviz.calculator.query.state.views.classification.all_recommended_classification_spans import (
     ALL_RECOMMENDED_CLASSIFICATION_SPANS_VIEW_ID,
 )
+from recidiviz.calculator.query.state.views.classification.metrics.classification_score_component_contribution import (
+    CLASSIFICATION_SCORE_COMPONENT_CONTRIBUTION_VIEW_ID,
+)
 from recidiviz.calculator.query.state.views.classification.metrics.classification_score_violence_auc import (
     CLASSIFICATION_SCORE_VIOLENCE_AUC_VIEW_BUILDER,
 )
@@ -190,6 +193,11 @@ LOOKER_REFERENCED_ADDRESSES: Set[BigQueryAddress] = {
     SESSION_SUPERVISION_TERMINATIONS_TO_DATAFLOW_DISAGGREGATED_VIEW_BUILDER.address,
     # Read by the eng_metrics_delivery_flow dashboard in Looker
     PR_FIRST_FEEDBACK_VIEW_BUILDER.address,
+    # Read by the classification_score_component_contribution explore in Looker
+    BigQueryAddress(
+        dataset_id=CLASSIFICATION_VIEWS_DATASET,
+        table_id=CLASSIFICATION_SCORE_COMPONENT_CONTRIBUTION_VIEW_ID,
+    ),
 }
 
 
