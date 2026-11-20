@@ -31,13 +31,14 @@ updates:
     cooldown:
       default-days: 7
 
-  # Minor and patch bumps for the root uv.lock arrive as one weekly PR.
-  # Security updates stay ungrouped, one PR per advisory.
+  # Version updates are off (limit 0) because uv-lock.yaml re-locks uv.lock
+  # every Monday and also syncs the pinned requirements files, which
+  # Dependabot does not. Security updates still open, one PR per advisory.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
