@@ -44,6 +44,15 @@ output_schema:
               description:
                 Fees and costs associated with court proceedings, including
                 warrant-related fees.
+            - name: legal_fees
+              description: >
+                Fees for legal representation, such as public defender,
+                court-appointed attorney, or private attorney fees. Requires an
+                explicit mention of a fee, cost, or payment for representation
+                (e.g. "PD fee waived," "owes $800 in attorney fees," "paid his
+                lawyer"). Having, needing, or being assigned an attorney or
+                public defender does not by itself establish a legal fee. Does
+                not include court filing fees or other court costs.
             - name: supervision_fee
               description: >
                 Fees charged for the cost of supervision itself (monthly
