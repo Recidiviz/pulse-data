@@ -224,6 +224,59 @@ def us_mo_supervision_super_sessions_with_latest_liberty_start_query() -> str:
 """
 
 
+# ORAS tools that count as an initial assessment when done for a sentencing
+# assessment report (SAR). A Supplemental Reentry Tool (SRT) counts only this way.
+US_MO_SAR_ORAS_ASSESSMENT_TYPES = US_MO_CST_CSST_ASSESSMENT_TYPES + (
+    "ORAS_SUPPLEMENTAL_REENTRY",
+)
+
+# Field investigation types (TAK019.BP_INV) for sentencing assessment reports:
+# the full SAR and the preliminary SAR, which MO records as PSR.
+US_MO_SAR_INVESTIGATION_TYPES = ("PSR", "SAR")
+
+# An ORAS done for a SAR in the field is valid for 6 months.
+US_MO_SAR_ORAS_VALIDITY_MONTHS = 6
+
+
+def us_mo_sar_oras_assessments_before_supervision_query() -> str:
+    """Returns SQL with one row per US_MO ORAS assessment done for a SAR and
+    each supervision super session that starts within
+    US_MO_SAR_ORAS_VALIDITY_MONTHS after it. Our data doesn't link assessments
+    to SARs, so an assessment counts as done for a SAR when its date falls
+    between the SAR's request and completion dates, inclusive. A SAR with no
+    completion date counts as open until its due date.
+
+    For example, given a SAR requested 2026-01-07 and completed 2026-01-16, a
+    CST scored 2026-01-12 and super sessions starting 2024-07-17 and 2026-03-04,
+    the query returns:
+
+        supervision_start_date,assessment_date,assessment_type
+        2026-03-04,2026-01-12,ORAS_COMMUNITY_SUPERVISION
+    """
+    return f"""
+    SELECT DISTINCT
+        super_sessions.state_code,
+        super_sessions.person_id,
+        super_sessions.start_date AS supervision_start_date,
+        assessments.assessment_date,
+        assessments.assessment_type,
+    FROM `{{project_id}}.us_mo_normalized_state.state_assessment` assessments
+    INNER JOIN `{{project_id}}.{ANALYST_VIEWS_DATASET}.us_mo_field_investigations_preprocessed_materialized` investigations
+        ON assessments.state_code = investigations.state_code
+        AND assessments.person_id = investigations.person_id
+        AND assessments.assessment_date >= investigations.request_date
+        AND assessments.assessment_date <= IFNULL(investigations.completion_date, investigations.due_date)
+    INNER JOIN `{{project_id}}.sessions.prioritized_supervision_super_sessions_materialized` super_sessions
+        ON assessments.state_code = super_sessions.state_code
+        AND assessments.person_id = super_sessions.person_id
+        AND super_sessions.start_date >= assessments.assessment_date
+        AND super_sessions.start_date <= DATE_ADD(assessments.assessment_date, INTERVAL {US_MO_SAR_ORAS_VALIDITY_MONTHS} MONTH)
+    WHERE assessments.state_code = 'US_MO'
+        AND assessments.assessment_type IN ({list_to_query_string(US_MO_SAR_ORAS_ASSESSMENT_TYPES, quoted=True, single_quote=True)})
+        AND investigations.investigation_type IN ({list_to_query_string(US_MO_SAR_INVESTIGATION_TYPES, quoted=True, single_quote=True)})
+"""
+
+
 def classes_cte() -> str:
     """Helper method that returns a CTE getting
     information on classes in MO.
