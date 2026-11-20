@@ -454,16 +454,17 @@ def acis_date_not_set_criteria_builder(
         ReasonsField(
             name=f"{task.lower()}_latest_acis_update_date",
             type=bigquery.enums.StandardSqlTypeNames.DATE,
-            description=f"{task}: Most recent datetime ACIS date was set",
+            description=f"{task}: Most recent datetime {task} date or DPR {task} date was set",
         ),
         ReasonsField(
             name=f"{task.lower()}_latest_acis_date",
             type=bigquery.enums.StandardSqlTypeNames.DATE,
-            description=f"{task}: Most recent ACIS date",
+            description=f"{task}: Most recent {task} date or DPR {task} date",
         ),
     ]
-    # Map the ACIS date field to the metadata key in person_projected_date_sessions
+    # Map the ACIS date field to the metadata keys in person_projected_date_sessions
     metadata_key = "tpr" if task == "TPR" else "dtp"
+    dpr_metadata_key = f"dpr_{metadata_key}"
 
     _TBL = f"""(
         SELECT
@@ -471,11 +472,23 @@ def acis_date_not_set_criteria_builder(
             person_id,
             start_date,
             end_date_exclusive AS end_date,
-            {metadata_date_expr(metadata_key)} AS {acis_date},
+            COALESCE(
+                {metadata_date_expr(metadata_key)},
+                
+                -- Even if they don't have an ACIS date, someone might have a DPR version
+                -- of the date. We want to consider this date only if it is already "active",
+                -- i.e. the person has already completed the DPR requirements.
+                IF(
+                    JSON_VALUE(sentence_group_length_metadata, '$.state_specific_attributes__is_dpr_eligible') IN ('ELIGIBLE', 'ELIGIBLE – NOT APPLICABLE', 'ADMIN APPROVAL')
+                    AND JSON_VALUE(sentence_group_length_metadata, '$.state_specific_attributes__has_any_dpr_program_completed') = 'Y',
+                        {metadata_date_expr(dpr_metadata_key)},
+                        NULL
+                )
+            ) AS {acis_date},
         FROM `{{project_id}}.{{sentence_sessions_dataset}}.person_projected_date_sessions_materialized`
         WHERE state_code = 'US_AZ'
             AND JSON_VALUE(sentence_group_length_metadata, '$.state_specific_attributes__{metadata_key}_approval_status')
-                IN ('APPROVED', 'TENTATIVE')
+                IN ('APPROVED', 'TENTATIVE', 'NONE')
     )"""
     _QUERY_TEMPLATE = f"""
     SELECT
