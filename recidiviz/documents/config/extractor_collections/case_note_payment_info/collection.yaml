@@ -72,23 +72,50 @@ output_schema:
           type: ENUM
           description: >
             How much of the obligation has been satisfied — not whether the
-            person is on schedule. Use null if the obligation exists but there
-            is insufficient information to determine how much has been paid.
+            person is on schedule.
           values:
             - name: paid
               description: The obligation has been fully satisfied.
             - name: unpaid
-              description: The obligation exists but no payment has been made.
+              description: >
+                The obligation exists with no evidence that any prior payments
+                have been made toward it. Use when the note explicitly states no
+                payments have occurred (e.g. "has not made any payments," "paid
+                $0", "No payments"), OR when a balance is stated without any
+                mention of past payments (e.g. "carries a balance of $450,"
+                "owes $500"). Use unpaid even when a payment plan exists, unless
+                the note separately states that actual payments have been made.
             - name: partial
-              description:
-                Some payment has been made but the obligation is not fully
-                satisfied.
+              description: >
+                The obligation exists with evidence that prior payments have
+                been made toward it, but the outstanding balance has not been
+                fully satisfied. Use only when the note provides explicit
+                evidence that at least one payment has already occurred (e.g.
+                "paid $200 of $500," "has been making monthly payments," "made a
+                payment last week," "only three payments equaling $200"). A
+                payment plan alone — even an established one — is not evidence
+                of past payment; there must be a statement that payments have
+                actually been made.
             - name: waived
               description: >
                 The obligation has been officially waived or forgiven (must be
                 explicitly stated by the court or an officer). A person saying
                 they "can't pay" or "shouldn't have to pay" is NOT a waiver —
-                that is evidence for ability_to_pay, not payment_status.
+                that is evidence for ability_to_pay, not payment_status. Do not
+                use waived when the note says the obligation never existed
+                (e.g., "no restitution ordered", "REST: NONE") — use
+                not_applicable instead.
+            - name: not_applicable
+              description: >
+                The note explicitly states that this obligation type does not
+                exist for this person. Use only when the note names the
+                obligation type and directly negates it (e.g., "no restitution
+                ordered", "REST: NONE", "court costs: does not owe",
+                "restitution: N/A"). This is distinct from waived (obligation
+                existed and was forgiven) and from omitting the entry
+                (obligation simply not mentioned). Do not infer not_applicable
+                from indirect statements — the obligation type must literally
+                appear in the note alongside a clear negation.
 
         - name: amount_owed
           type: FLOAT
