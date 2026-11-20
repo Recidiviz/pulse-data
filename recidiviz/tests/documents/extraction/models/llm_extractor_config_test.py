@@ -421,7 +421,7 @@ When you extract a value:
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
       {
-        "text": <The exact quoted text from the document.>,
+        "text": <The exact text from the document, copied word for word as one continuous stretch. Never skip words with an ellipsis (...); to cite text from two places, add a separate citation for each.>,
         "start": <Character offset in the document where the quoted text begins.>,
         "end": <Character offset in the document where the quoted text ends.>,
       },
@@ -436,7 +436,7 @@ When you cannot extract a value:
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
       {
-        "text": <The exact quoted text from the document.>,
+        "text": <The exact text from the document, copied word for word as one continuous stretch. Never skip words with an ellipsis (...); to cite text from two places, add a separate citation for each.>,
         "start": <Character offset in the document where the quoted text begins.>,
         "end": <Character offset in the document where the quoted text ends.>,
       },
@@ -559,7 +559,7 @@ class LLMExtractorConfigVersionIdTest(TestCase):
             StateCode.US_XX, _FAKE_COLLECTION_NAME, config_module=fake_config
         )
         self.assertEqual(
-            "b3643c33d22560210e64103826c16760efc5b2e65a6dcff8f44931393819b18a",
+            "c00fef423caf2c2c5198f608c29a4e29c0f772b3d88b242aa32c50c006c2738a",
             config.extractor_version_id,
         )
 

@@ -106,7 +106,7 @@ When you extract a value:
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
       {
-        "text": <The exact quoted text from the document.>,
+        "text": <The exact text from the document, copied word for word as one continuous stretch. Never skip words with an ellipsis (...); to cite text from two places, add a separate citation for each.>,
         "start": <Character offset in the document where the quoted text begins.>,
         "end": <Character offset in the document where the quoted text ends.>,
       },
@@ -121,7 +121,7 @@ When you cannot extract a value:
     "confidence_level": "speculative" | "inferred" | "explicit" | "verbatim",
     "citations": [
       {
-        "text": <The exact quoted text from the document.>,
+        "text": <The exact text from the document, copied word for word as one continuous stretch. Never skip words with an ellipsis (...); to cite text from two places, add a separate citation for each.>,
         "start": <Character offset in the document where the quoted text begins.>,
         "end": <Character offset in the document where the quoted text ends.>,
       },

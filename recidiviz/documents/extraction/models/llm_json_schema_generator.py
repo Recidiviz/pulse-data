@@ -417,7 +417,12 @@ class LLMJsonSchemaGenerator:
             description="A single quote locating supporting text within the document.",
             properties={
                 CITATION_TEXT_FIELD_NAME: ScalarJSONSchema(
-                    description="The exact quoted text from the document.",
+                    description=(
+                        "The exact text from the document, copied word for word "
+                        "as one continuous stretch. Never skip words with an "
+                        "ellipsis (...); to cite text from two places, add a "
+                        "separate citation for each."
+                    ),
                     json_type=JSONScalarType.STRING,
                 ),
                 CITATION_START_FIELD_NAME: ScalarJSONSchema(
