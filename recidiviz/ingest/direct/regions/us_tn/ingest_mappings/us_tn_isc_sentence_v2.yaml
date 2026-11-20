@@ -26,6 +26,7 @@ input_columns:
   # StateSentence information
   SentenceImposedDate: DATE
   ISCSentencyType: STRING
+  LifeSentenceFlag: STRING
 
   # StateChargeV2 information
   OffenseDate: DATE
@@ -76,6 +77,10 @@ output:
                 StateSentenceType.STATE_PRISON:
                   - CUST
           imposed_date: SentenceImposedDate
+          is_life:
+            $equal:
+              - LifeSentenceFlag
+              - $literal("Y")
           # All of these sentences are from other US states or Puerto Rico.
           sentencing_authority: $literal_enum(StateSentencingAuthority.OTHER_STATE)
           # Tag ISC sentences with SENTENCE_SOURCE so downstream consumers
