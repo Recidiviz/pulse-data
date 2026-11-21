@@ -237,6 +237,9 @@ from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+)
 from recidiviz.monitoring.platform_kpis.cost.bq_monthly_costs_by_dataset import (
     BQ_MONTHLY_COSTS_BY_DATASET_VIEW_BUILDER,
 )
@@ -447,6 +450,7 @@ def state_agnostic_deployed_views_without_state_code_column(
         # no state.
         PR_FIRST_FEEDBACK_VIEW_BUILDER.address,
         PR_LATEST_CRAWL_VIEW_BUILDER.address,
+        PR_STATE_INTERVALS_VIEW_BUILDER.address,
         # These views calculate cross-state metrics for orgwide impact tracking
         *_get_breadth_depth_addresses_without_state_code(),
         # This view joins the Notion roadmap's free-text "state" column with Linear

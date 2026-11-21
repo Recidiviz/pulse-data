@@ -22,8 +22,15 @@ from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+)
 
 
 def get_eng_metrics_views_to_update() -> list[BigQueryViewBuilder]:
     """Returns every engineering metrics view builder, in dependency order."""
-    return [PR_LATEST_CRAWL_VIEW_BUILDER, PR_FIRST_FEEDBACK_VIEW_BUILDER]
+    return [
+        PR_LATEST_CRAWL_VIEW_BUILDER,
+        PR_STATE_INTERVALS_VIEW_BUILDER,
+        PR_FIRST_FEEDBACK_VIEW_BUILDER,
+    ]
