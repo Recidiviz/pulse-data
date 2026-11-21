@@ -134,7 +134,6 @@ COMMON_VESTIGES = [
     "intercom_export.tour_step_view",
     # Raw crawl tables read by no view yet; TODO(OBT-55693) removes these
     # when fct_pull_request lands.
-    "github_api_raw.pull_requests",
     "github_api_raw.reviews",
     "github_api_raw.review_comments",
     "github_api_raw.issue_comments",

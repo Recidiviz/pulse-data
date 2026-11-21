@@ -136,6 +136,9 @@ from recidiviz.metrics.export.exported_view_utils import (
 from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
     PR_FIRST_FEEDBACK_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
+    PR_LATEST_CRAWL_VIEW_BUILDER,
+)
 from recidiviz.monitoring.platform_kpis.dataset_config import PLATFORM_KPIS_DATASET
 from recidiviz.observations.dataset_config import dataset_for_observation_type_cls
 from recidiviz.observations.event_observation_big_query_view_builder import (
@@ -205,6 +208,11 @@ LOOKER_REFERENCED_ADDRESSES: Set[BigQueryAddress] = {
 # or be deleted - and cite a tracking issue for that follow-up work. Every entry
 # MUST cite that tracking issue, e.g. TODO(#12345).
 TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
+    PR_LATEST_CRAWL_VIEW_BUILDER.address: (
+        "Latest-crawl snapshot of each pull request for the engineering metrics "
+        "views. The fct_pull_request view reads it in a later PR. Tracked in "
+        "TODO(OBT-55693). (Matthew Root, 2026-11-11)"
+    ),
     **{
         BigQueryAddress.from_str(address): (
             "Cross-state document extraction UNION ALL view with no deployed "
