@@ -47,10 +47,18 @@ import math
 from datetime import date, timedelta
 from fractions import Fraction
 
+import attr
 from dateutil.relativedelta import relativedelta
 
+from recidiviz.common import attr_validators
+from recidiviz.sentence_calculator.engine.earned_credits import select_earned_credits
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
-from recidiviz.sentence_calculator.models.inputs import Sentence, Term, TermType
+from recidiviz.sentence_calculator.models.inputs import (
+    EarnedCreditHistory,
+    Sentence,
+    Term,
+    TermType,
+)
 from recidiviz.sentence_calculator.models.outputs import (
     ProjectedCreditRate,
     TermMultiplier,
@@ -212,7 +220,11 @@ def _retro_date(
 
 
 def calculate_sentence_adjustment(
-    *, sentence: Sentence, start_date: TrackedValue[date], engine: RuleEngine
+    *,
+    sentence: Sentence,
+    start_date: TrackedValue[date],
+    engine: RuleEngine,
+    earned_credit_history: EarnedCreditHistory | None,
 ) -> TrackedSentenceAdjustment:
     """Returns sentence's original and adjusted terms in days.
 
@@ -233,11 +245,22 @@ def calculate_sentence_adjustment(
     year sentence starting 01/01/2023 ends 12/31/2023) add this in the formulas in
     their YAML rules; this result is then consumed in those formulas.
 
+    With an earned credit history, the recorded credits that apply also reduce the
+    terms. Under a regime with credit_rates, they stand in for the credits on the jail
+    credit time and on the days served through the history's current_date, and the
+    regime projects credits only for the days after it. Under a regime with
+    term_multipliers, they come off the terms after the multiplier. Without a
+    history, every credit is projected from the sentence start.
+
     Args:
         sentence: The sentence to adjust.
         start_date: The date the sentence starts, used for calendar conversion,
             tracked back to the values it was computed from.
         engine: Rule engine for the regime that governs the sentence.
+        earned_credit_history: The credits the state has recorded for the person,
+            or None to project every credit from the sentence start, jail credit
+            time included. An empty history is not the same as None; it projects
+            no credits through its current_date.
     """
     regime = engine.regime
     sentence_id = sentence.sentence_id
@@ -267,6 +290,38 @@ def calculate_sentence_adjustment(
 
     if regime.credit_rates:
         credit_rate = engine.get_credit_rate(sentence)
+        applied_credits = None
+        recorded_min_credits = None
+        recorded_max_credits = None
+        if earned_credit_history is not None:
+            # TODO(NV-116): max_term_days_to_cover ignores the credit cap. When the
+            # cap binds the max term, the sentence ends later than
+            # select_earned_credits assumes, so it rejects credits whose date ranges
+            # start after that assumed end, though the sentence is still active.
+            applied_credits = select_earned_credits(
+                sentence=sentence,
+                start_date=start_date,
+                retro_date=retro_date,
+                max_term_days_to_cover=original_max_days.derive(
+                    new_value=original_max_days.value - jail_credit.value,
+                    label=f"{sentence_id}.max_days_before_earned_credits",
+                    formula=(
+                        f"{original_max_days.value} - {jail_credit.value} = "
+                        f"{original_max_days.value - jail_credit.value}"
+                    ),
+                    other_sources=[jail_credit],
+                ),
+                earned_credit_history=earned_credit_history,
+                engine=engine,
+            )
+            recorded_min_credits = _RecordedCredits(
+                through_date=earned_credit_history.current_date,
+                credit_days=applied_credits.days_for_term(TermType.MIN_TERM),
+            )
+            recorded_max_credits = _RecordedCredits(
+                through_date=earned_credit_history.current_date,
+                credit_days=applied_credits.days_for_term(TermType.MAX_TERM),
+            )
         adjusted_min_days, _ = _apply_credit_rate(
             sentence=sentence,
             start_date=start_date.value,
@@ -274,6 +329,7 @@ def calculate_sentence_adjustment(
             original_days=original_min_days,
             jail_credit=jail_credit,
             credit_rate=credit_rate,
+            recorded_credits=recorded_min_credits,
             term=TermType.MIN_TERM,
             term_label=MIN_TERM_LABEL,
         )
@@ -284,6 +340,7 @@ def calculate_sentence_adjustment(
             original_days=original_max_days,
             jail_credit=jail_credit,
             credit_rate=credit_rate,
+            recorded_credits=recorded_max_credits,
             term=TermType.MAX_TERM,
             term_label=MAX_TERM_LABEL,
         )
@@ -298,10 +355,11 @@ def calculate_sentence_adjustment(
             credit_rate=credit_rate,
             jail_credit=jail_credit,
             retro_date=retro_date,
+            earned_credits=applied_credits,
         )
 
     term_multiplier = engine.get_term_multiplier(sentence)
-    adjusted_min_days, _ = _apply_term_multiplier(
+    adjusted_min_days, min_term_reduction_days = _apply_term_multiplier(
         sentence_id=sentence_id,
         original_days=original_min_days,
         jail_credit=jail_credit,
@@ -317,6 +375,30 @@ def calculate_sentence_adjustment(
         term=TermType.MAX_TERM,
         term_label=MAX_TERM_LABEL,
     )
+    applied_credits = None
+    if earned_credit_history is not None:
+        applied_credits = select_earned_credits(
+            sentence=sentence,
+            start_date=start_date,
+            retro_date=retro_date,
+            max_term_days_to_cover=adjusted_max_days,
+            earned_credit_history=earned_credit_history,
+            engine=engine,
+        )
+        adjusted_min_days, _ = _subtract_recorded_credits(
+            sentence_id=sentence_id,
+            adjusted_days=adjusted_min_days,
+            reduction_days=min_term_reduction_days,
+            recorded_credit_days=applied_credits.days_for_term(TermType.MIN_TERM),
+            term_label=MIN_TERM_LABEL,
+        )
+        adjusted_max_days, max_term_reduction_days = _subtract_recorded_credits(
+            sentence_id=sentence_id,
+            adjusted_days=adjusted_max_days,
+            reduction_days=max_term_reduction_days,
+            recorded_credit_days=applied_credits.days_for_term(TermType.MAX_TERM),
+            term_label=MAX_TERM_LABEL,
+        )
     return TrackedSentenceAdjustment(
         sentence_id=sentence_id,
         original_min_days=original_min_days,
@@ -328,6 +410,54 @@ def calculate_sentence_adjustment(
         credit_rate=None,
         jail_credit=jail_credit,
         retro_date=retro_date,
+        earned_credits=applied_credits,
+    )
+
+
+@attr.define(frozen=True, kw_only=True)
+class _RecordedCredits:
+    """The credits the state recorded through a date that come off one term."""
+
+    through_date: date = attr.ib(validator=attr_validators.is_date)
+    """The last day the recorded credits cover. Credits for the days after it are
+    projected."""
+
+    credit_days: TrackedValue[int] = attr.ib(
+        validator=attr.validators.instance_of(TrackedValue)
+    )
+    """Days the recorded credits take off the term."""
+
+
+def _subtract_recorded_credits(
+    *,
+    sentence_id: str,
+    adjusted_days: TrackedValue[int],
+    reduction_days: TrackedValue[int],
+    recorded_credit_days: TrackedValue[int],
+    term_label: str,
+) -> tuple[TrackedValue[int], TrackedValue[int]]:
+    """Returns the term after the recorded credits come off, and the days the
+    regime's reduction took off it, which count the recorded credits too."""
+    adjusted = max(0, adjusted_days.value - recorded_credit_days.value)
+    return (
+        adjusted_days.derive(
+            new_value=adjusted,
+            label=f"{sentence_id}.adjusted_{term_label}_days",
+            formula=(
+                f"max(0, {adjusted_days.value} - {recorded_credit_days.value}) = "
+                f"{adjusted}"
+            ),
+            other_sources=[recorded_credit_days],
+        ),
+        reduction_days.derive(
+            new_value=reduction_days.value + recorded_credit_days.value,
+            label=f"{sentence_id}.{term_label}_term_reduction_days",
+            formula=(
+                f"{reduction_days.value} + {recorded_credit_days.value} recorded "
+                f"credit days"
+            ),
+            other_sources=[recorded_credit_days],
+        ),
     )
 
 
@@ -427,6 +557,7 @@ def _apply_credit_rate(
     original_days: TrackedValue[int],
     jail_credit: TrackedValue[int],
     credit_rate: ProjectedCreditRate,
+    recorded_credits: _RecordedCredits | None,
     term: TermType,
     term_label: str,
 ) -> tuple[TrackedValue[int], TrackedValue[int]]:
@@ -449,49 +580,103 @@ def _apply_credit_rate(
 
     The total is capped if the regime's CREDIT_CAP rule binds this term.
 
-    TODO(NV-44): Use the credits a person has actually earned for time already
-    served, and project credits only for the time not yet served. Today every
-    credit is projected from start_date.
+    With recorded_credits, the credits already earned come off the term instead.
+    They stand in for the credits on the jail credit time and on the days served
+    through their through_date, and credit_rate projects credits only for the days
+    after it. The cap applies to the recorded and projected credits together.
+    Recorded credits come off the term even when credit_rate doesn't reduce it,
+    since the regime's earned credit rules decide that.
     """
     tracked_rate = credit_rate.rate
     if term not in credit_rate.reduced_terms:
-        return _subtract_jail_credit_only(
+        jail_only_days, jail_only_reduction = _subtract_jail_credit_only(
             sentence_id=sentence.sentence_id,
             original_days=original_days,
             jail_credit=jail_credit,
             unapplied_reduction=tracked_rate,
             term_label=term_label,
         )
+        if recorded_credits is None:
+            return jail_only_days, jail_only_reduction
+        return _subtract_recorded_credits(
+            sentence_id=sentence.sentence_id,
+            adjusted_days=jail_only_days,
+            reduction_days=jail_only_reduction,
+            recorded_credit_days=recorded_credits.credit_days,
+            term_label=term_label,
+        )
     rate_description = credit_rate_description(
         rate=tracked_rate.value, per_unit=credit_rate.per_unit, unit=credit_rate.unit
     )
     rate_per_unit = _to_fraction(tracked_rate.value) / credit_rate.per_unit
-    if credit_rate.unit is CreditRateUnit.DAY:
-        served_days = _days_served_at_daily_rate(
+    credit_sources: tuple[TrackedValue[float], ...]
+    # TODO(NV-115): Whether a calculation takes the credits recorded so far or
+    # projects every credit from the sentence start depends only on whether the
+    # caller passes a history. Let each state choose instead. Nevada keeps a credit
+    # record, so it should never project credits backwards in time, while Arizona's
+    # worksheets project credits on jail credit time and the time served so far.
+    if recorded_credits is None:
+        served_days, accrual = _days_served_projecting_every_credit(
             original_days=original_days.value,
             jail_credit_days=jail_credit.value,
-            rate_per_day=rate_per_unit,
-        )
-        accrual = f"on every day served from {start_date}"
-    elif credit_rate.unit is CreditRateUnit.MONTH:
-        served_days = _days_served_at_monthly_rate(
-            original_days=original_days.value,
-            jail_credit_days=jail_credit.value,
-            rate_per_month=rate_per_unit,
+            credit_rate=credit_rate,
+            rate_per_unit=rate_per_unit,
             start_date=start_date,
             regime=engine.regime,
         )
-        accrual = f"month by month from {start_date}"
+        uncapped_credits_formula = (
+            f"{rate_description}, earned on {jail_credit.value} days of jail credit "
+            f"and {accrual}"
+        )
+        credit_sources = (original_days, tracked_rate, jail_credit)
     else:
-        raise ValueError(f"Unexpected credit rate unit: [{credit_rate.unit}]")
+        recorded_through_date = recorded_credits.through_date
+        days_served_to_date = max(0, (recorded_through_date - start_date).days + 1)
+        days_to_cover = (
+            original_days.value
+            - jail_credit.value
+            - recorded_credits.credit_days.value
+            - days_served_to_date
+        )
+        # TODO(NV-104): Ensure that there's never a gap for any credit between
+        # when we stop projecting the credit and when it's actually posted --
+        # otherwise someone's date might ping-pong around.
+        projection_start_date = max(
+            start_date, recorded_through_date + timedelta(days=1)
+        )
+        if days_to_cover <= 0:
+            served_days = max(0, days_to_cover + days_served_to_date)
+        else:
+            served_days = days_served_to_date + _days_served_projecting_from(
+                days_to_cover=days_to_cover,
+                credit_rate=credit_rate,
+                rate_per_unit=rate_per_unit,
+                start_date=projection_start_date,
+                regime=engine.regime,
+            )
+        uncapped_credits_formula = (
+            f"{recorded_credits.credit_days.value} recorded days through "
+            f"{recorded_through_date}, then {rate_description}, earned "
+            f"{_accrual_description(credit_rate.unit, projection_start_date)}"
+        )
+        credit_sources = (
+            original_days,
+            tracked_rate,
+            jail_credit,
+            recorded_credits.credit_days,
+        )
     # Jail credit can be longer than the term, when someone arrives with more
     # jail credit than days to serve and is released right away. The term then
-    # needs no credits, rather than negative ones.
-    uncapped_credit_days = max(0, original_days.value - jail_credit.value - served_days)
-    uncapped_credits_formula = (
-        f"{rate_description}, earned on {jail_credit.value} days of jail credit "
-        f"and {accrual} = {uncapped_credit_days}"
+    # needs no projected credits, rather than negative ones. Projected credits are
+    # never negative, so only recorded credits that add days to the term can take
+    # the total below 0.
+    min_credit_days = (
+        0 if recorded_credits is None else min(0, recorded_credits.credit_days.value)
     )
+    uncapped_credit_days = max(
+        min_credit_days, original_days.value - jail_credit.value - served_days
+    )
+    uncapped_credits_formula = f"{uncapped_credits_formula} = {uncapped_credit_days}"
     credits_label = f"{sentence.sentence_id}.good_time_credits_{term_label}"
 
     credit_cap = engine.get_credit_cap(
@@ -501,14 +686,14 @@ def _apply_credit_rate(
         good_time_credits = TrackedValue(
             value=uncapped_credit_days,
             label=credits_label,
-            sources=(original_days, tracked_rate, jail_credit),
+            sources=credit_sources,
             formula=uncapped_credits_formula,
         )
     else:
         uncapped_credits = TrackedValue(
             value=uncapped_credit_days,
             label=f"{sentence.sentence_id}.uncapped_good_time_credits_{term_label}",
-            sources=(original_days, tracked_rate, jail_credit),
+            sources=credit_sources,
             formula=uncapped_credits_formula,
         )
         max_credit_days = credit_cap.max_credit_days
@@ -536,6 +721,78 @@ def _apply_credit_rate(
         ),
         good_time_credits,
     )
+
+
+def _days_served_projecting_every_credit(
+    *,
+    original_days: int,
+    jail_credit_days: int,
+    credit_rate: ProjectedCreditRate,
+    rate_per_unit: Fraction,
+    start_date: date,
+    regime: LawRegime,
+) -> tuple[int, str]:
+    """Returns how many days from start_date must be served to cover
+    original_days when credit_rate projects every credit, jail credit time
+    included, and how the credits accrue, for the calculation trace."""
+    if credit_rate.unit is CreditRateUnit.DAY:
+        return (
+            _days_served_at_daily_rate(
+                original_days=original_days,
+                jail_credit_days=jail_credit_days,
+                rate_per_day=rate_per_unit,
+            ),
+            _accrual_description(credit_rate.unit, start_date),
+        )
+    if credit_rate.unit is CreditRateUnit.MONTH:
+        return (
+            _days_served_at_monthly_rate(
+                original_days=original_days,
+                jail_credit_days=jail_credit_days,
+                rate_per_month=rate_per_unit,
+                start_date=start_date,
+                regime=regime,
+            ),
+            _accrual_description(credit_rate.unit, start_date),
+        )
+    raise ValueError(f"Unexpected credit rate unit: [{credit_rate.unit}]")
+
+
+def _days_served_projecting_from(
+    *,
+    days_to_cover: int,
+    credit_rate: ProjectedCreditRate,
+    rate_per_unit: Fraction,
+    start_date: date,
+    regime: LawRegime,
+) -> int:
+    """Returns how many days from start_date must be served to cover
+    days_to_cover when credit_rate projects credits only for those days, as when
+    recorded credits cover the jail credit time and the days served so far."""
+    if credit_rate.unit is CreditRateUnit.DAY:
+        return math.ceil(days_to_cover / (1 + rate_per_unit))
+    if credit_rate.unit is CreditRateUnit.MONTH:
+        return _days_served_while_earning_credits(
+            days_to_cover=days_to_cover,
+            start_date=start_date,
+            rate=rate_per_unit,
+            days_per_month=(
+                None
+                if regime.use_calendar_term_conversion
+                else _to_fraction(regime.days_per_month)
+            ),
+        )
+    raise ValueError(f"Unexpected credit rate unit: [{credit_rate.unit}]")
+
+
+def _accrual_description(unit: CreditRateUnit, start_date: date) -> str:
+    """Returns how credits at a rate of unit accrue from start_date, for the
+    calculation trace, e.g. 'month by month from 2026-01-02'."""
+    if unit is CreditRateUnit.DAY:
+        return f"on every day served from {start_date}"
+    if unit is CreditRateUnit.MONTH:
+        return f"month by month from {start_date}"
+    raise ValueError(f"Unexpected credit rate unit: [{unit}]")
 
 
 def _days_served_at_daily_rate(
@@ -567,9 +824,13 @@ def _days_served_at_monthly_rate(
     original_days when each month served earns rate_per_month days of credit.
     The jail credit earns credit at the regime's days_per_month and comes off
     first with its credits."""
-    # TODO(NV-61): Use the credits NDOC recorded for jail credit time. This is the
-    # only use of days_per_month under calendar term conversion, so it goes away
-    # with this projection.
+    # TODO(NV-61): Without an earned credit history, jail credit time still earns
+    # credit at days_per_month. This is the only use of days_per_month under
+    # calendar term conversion, so it goes away once every calculation has the
+    # credits NDOC recorded.
+    # TODO(NV-115): Technically NV should ALWAYS have a credit record and this branch
+    # is never hit, but that will be fixed when we refactor so that a regime configures
+    # whether it takes a credit record or not.
     jail_credit_credit_days = math.ceil(
         Fraction(jail_credit_days)
         / _to_fraction(regime.days_per_month)

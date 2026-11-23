@@ -214,7 +214,10 @@ class SentenceGraph:
             # not positive it needs to, given the 40% requirement, but should check.
             start_date = get_start_date(sentence)
             adjustment = calculate_sentence_adjustment(
-                sentence=sentence, start_date=start_date, engine=engine
+                sentence=sentence,
+                start_date=start_date,
+                engine=engine,
+                earned_credit_history=None,
             )
             min_term_days = adjustment.adjusted_min_days
             return SentenceTermCalculation(

@@ -58,6 +58,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
             credit_rate=None,
             jail_credit=_JAIL_CREDIT,
             retro_date=_RETRO_DATE,
+            earned_credits=None,
         )
 
         self.assertEqual(frozenset({TermType.MAX_TERM}), adjustment.reduced_terms)
@@ -79,6 +80,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
             ),
             jail_credit=_JAIL_CREDIT,
             retro_date=_RETRO_DATE,
+            earned_credits=None,
         )
 
         self.assertEqual(
@@ -104,6 +106,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
                 credit_rate=None,
                 jail_credit=_JAIL_CREDIT,
                 retro_date=_RETRO_DATE,
+                earned_credits=None,
             )
 
     def test_rejects_both_term_multiplier_and_credit_rate(self) -> None:
@@ -132,6 +135,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
                 ),
                 jail_credit=_JAIL_CREDIT,
                 retro_date=_RETRO_DATE,
+                earned_credits=None,
             )
 
 

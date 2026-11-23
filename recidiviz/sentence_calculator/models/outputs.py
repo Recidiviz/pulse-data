@@ -218,6 +218,11 @@ class TrackedSentenceAdjustment:
     retro_date: "TrackedValue[date]" = attr.ib(
         validator=attr.validators.instance_of(TrackedValue)
     )
+    # The recorded credits that reduce this sentence, or None if the calculation had
+    # no earned credit history and projected every credit.
+    earned_credits: "AppliedEarnedCredits | None" = attr.ib(
+        validator=attr_validators.is_opt(AppliedEarnedCredits)
+    )
 
     def __attrs_post_init__(self) -> None:
         if (self.term_multiplier is None) == (self.credit_rate is None):

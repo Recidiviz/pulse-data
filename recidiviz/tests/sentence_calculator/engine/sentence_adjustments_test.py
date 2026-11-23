@@ -17,7 +17,7 @@
 """Tests for recidiviz/sentence_calculator/engine/sentence_adjustments.py."""
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_adjustments import (
@@ -29,21 +29,34 @@ from recidiviz.sentence_calculator.models.conditions import (
     ConditionOperator,
     FieldCondition,
 )
-from recidiviz.sentence_calculator.models.inputs import Term, TermType
+from recidiviz.sentence_calculator.models.inputs import (
+    EarnedCredit,
+    EarnedCreditHistory,
+    Term,
+    TermType,
+)
+from recidiviz.sentence_calculator.models.outputs import (
+    AppliedEarnedCredits,
+    TrackedSentenceAdjustment,
+)
 from recidiviz.sentence_calculator.models.rules import (
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    EarnedCreditRule,
+    EarnedCreditTermSelectionStrategy,
     LawRegime,
     ReductionTarget,
     TermMultiplierRule,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.utils.types import assert_type
 
 _START_DATE = date(2025, 1, 1)
 _S1_START_DATE = TrackedValue.input(_START_DATE, "S1.start_date")
@@ -137,6 +150,7 @@ def _regime(
     credit_caps: list[CreditCapRule],
     use_calendar_term_conversion: bool,
     months_to_days: list[int] | None = None,
+    earned_credits: list[EarnedCreditRule] | None = None,
 ) -> LawRegime:
     return LawRegime(
         name="TEST_REGIME",
@@ -149,7 +163,7 @@ def _regime(
         term_multipliers=term_multipliers,
         credit_rates=credit_rates,
         credit_caps=credit_caps,
-        earned_credits=[],
+        earned_credits=earned_credits or [],
         projected_dates={},
     )
 
@@ -390,6 +404,7 @@ class TestCalendarTermConversion(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2024, 3, 15), "S1.start_date"),
             engine=engine,
+            earned_credit_history=None,
         )
 
         # The terms count from the RETRO date, 2024-02-14, so both span February
@@ -452,7 +467,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
 
     def test_reduction_applies_to_both_terms(self) -> None:
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=self.engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=self.engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(730, adjustment.original_min_days.value)
@@ -473,7 +491,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
 
     def test_unmet_min_term_condition_reduces_max_term_only(self) -> None:
         adjustment = calculate_sentence_adjustment(
-            sentence=_VIOLENT_SENTENCE, start_date=_S1_START_DATE, engine=self.engine
+            sentence=_VIOLENT_SENTENCE,
+            start_date=_S1_START_DATE,
+            engine=self.engine,
+            earned_credit_history=None,
         )
 
         # 730 - 30, with no reduction
@@ -483,7 +504,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
 
     def test_adjusted_min_derivation_tree(self) -> None:
         adjustment = calculate_sentence_adjustment(
-            sentence=_VIOLENT_SENTENCE, start_date=_S1_START_DATE, engine=self.engine
+            sentence=_VIOLENT_SENTENCE,
+            start_date=_S1_START_DATE,
+            engine=self.engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(
@@ -531,7 +555,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
 
     def test_reduced_min_derivation_tree(self) -> None:
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=self.engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=self.engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(
@@ -609,7 +636,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=sentence, start_date=_S3_START_DATE, engine=engine
+            sentence=sentence,
+            start_date=_S3_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # 90 × 0.7 and 170 × 0.7 are exactly 63 and 119. Multiplying the floats
@@ -630,7 +660,10 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=sentence, start_date=_S3_START_DATE, engine=self.engine
+            sentence=sentence,
+            start_date=_S3_START_DATE,
+            engine=self.engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(0, adjustment.adjusted_min_days.value)
@@ -653,7 +686,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # The jail credit earns int(30 / 30 * 20) = 20 days, leaving 730 - 30 - 20
@@ -684,7 +720,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_VIOLENT_SENTENCE, start_date=_S1_START_DATE, engine=engine
+            sentence=_VIOLENT_SENTENCE,
+            start_date=_S1_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(700, adjustment.adjusted_min_days.value)
@@ -702,7 +741,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_VIOLENT_SENTENCE, start_date=_S1_START_DATE, engine=engine
+            sentence=_VIOLENT_SENTENCE,
+            start_date=_S1_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(
@@ -759,7 +801,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # Credits capped at int(730 * 0.1) = 73, so 730 - 30 - 73.
@@ -787,7 +832,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # The 730 - 30 - 408 = 292 days of credits fall below the int(730 * 0.9) =
@@ -806,7 +854,10 @@ class TestCreditRateAdjustment(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         original_min_days = {
@@ -922,11 +973,13 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=calendar_engine,
+            earned_credit_history=None,
         )
         flat_adjustment = calculate_sentence_adjustment(
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=flat_engine,
+            earned_credit_history=None,
         )
 
         # February 2023 (28 days) covers 48 of the 99 days, and March (31 days)
@@ -962,6 +1015,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S4.start_date"),
             engine=engine,
+            earned_credit_history=None,
         )
 
         self.assertEqual(
@@ -1061,6 +1115,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2019, 7, 13), "S1.start_date"),
             engine=self._daily_engine(),
+            earned_credit_history=None,
         )
 
         # The term counts from the RETRO date, 2019-06-08, and spans the 2020
@@ -1096,6 +1151,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
+            earned_credit_history=None,
         )
 
         # 100 / (7/6) = 85.71, so the term is complete on the 86th day served.
@@ -1117,6 +1173,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
+            earned_credit_history=None,
         )
 
         self.assertEqual(0, adjustment.adjusted_max_days.value)
@@ -1150,6 +1207,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=engine,
+            earned_credit_history=None,
         )
 
         # 1825 - 30 days of jail credit, and no credits.
@@ -1181,7 +1239,10 @@ class TestReductionOffMinTermOnly(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # int(730 * 0.65) - 30
@@ -1227,7 +1288,10 @@ class TestReductionReachingNoTerms(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_VIOLENT_SENTENCE, start_date=_S1_START_DATE, engine=engine
+            sentence=_VIOLENT_SENTENCE,
+            start_date=_S1_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # The rule matched, so its multiplier is reported, but it reduced no terms.
@@ -1260,7 +1324,10 @@ class TestReductionReachingNoTerms(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         # 1825 - 30, with no credits
@@ -1283,7 +1350,10 @@ class TestNoReduction(unittest.TestCase):
         )
 
         adjustment = calculate_sentence_adjustment(
-            sentence=_NONVIOLENT_SENTENCE, start_date=_S2_START_DATE, engine=engine
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         assert adjustment.term_multiplier is not None
@@ -1318,6 +1388,7 @@ def _calendar_adjusted_max_days(*, start_date: date, term_days: int) -> int:
         sentence=sentence,
         start_date=TrackedValue.input(start_date, "S1.start_date"),
         engine=engine,
+        earned_credit_history=None,
     ).adjusted_max_days.value
 
 
@@ -1374,6 +1445,368 @@ class TestCalendarMonthCreditAccrual(unittest.TestCase):
         self.assertEqual(
             24, _calendar_adjusted_max_days(start_date=date(2024, 2, 29), term_days=40)
         )
+
+
+_STAT_CREDITS = EarnedCreditRule(
+    name="stat_credits",
+    description="Stat and work credits reduce active sentences, the min term too",
+    when=None,
+    credit_types=frozenset({NevadaCreditType.STAT, NevadaCreditType.WORK}),
+    term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+    applies_to_terms=[
+        ReductionTarget(term=TermType.MAX_TERM, when=None),
+        ReductionTarget(term=TermType.MIN_TERM, when=None),
+    ],
+    statute=None,
+)
+_RECORDED_CREDIT_START_DATE = date(2025, 1, 1)
+
+
+def _recorded_credit_sentence(
+    *, min_term: Term, max_term: Term, jail_credit: Term = Term()
+) -> NevadaSentence:
+    return NevadaSentence(  # pylint: disable=abstract-class-instantiated
+        sentence_id="S1",
+        offense_id=9999,
+        min_term=min_term,
+        max_term=max_term,
+        initial_time_served=jail_credit,
+        offense_category=NevadaOffenseCategory.CATEGORY_C,
+        offense_group=NevadaOffenseGroup.OTHER,
+    )
+
+
+def _stat_credit(
+    credit_id: str, days: int, period_start_date: date, period_end_date: date
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=NevadaCreditType.STAT,
+        days=days,
+        granted_date=period_end_date,
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+    )
+
+
+def _history(current_date: date, *earned: EarnedCredit) -> EarnedCreditHistory:
+    return EarnedCreditHistory(current_date=current_date, credits=list(earned))
+
+
+def _recorded_credit_adjustment(
+    sentence: NevadaSentence,
+    history: EarnedCreditHistory | None,
+    *,
+    credit_rates: list[CreditRateRule] | None = None,
+    credit_caps: list[CreditCapRule] | None = None,
+    term_multipliers: list[TermMultiplierRule] | None = None,
+) -> TrackedSentenceAdjustment:
+    """Returns sentence's adjustment under a regime with the stat credit rate
+    unless credit_rates or term_multipliers say otherwise."""
+    if term_multipliers:
+        rates: list[CreditRateRule] = []
+    elif credit_rates is None:
+        rates = [_STAT_TIME]
+    else:
+        rates = credit_rates
+    engine = RuleEngine(
+        _regime(
+            term_multipliers=term_multipliers or [],
+            credit_rates=rates,
+            credit_caps=credit_caps or [],
+            use_calendar_term_conversion=False,
+            earned_credits=[_STAT_CREDITS],
+        )
+    )
+    return calculate_sentence_adjustment(
+        sentence=sentence,
+        start_date=TrackedValue.input(_RECORDED_CREDIT_START_DATE, "S1.start_date"),
+        engine=engine,
+        earned_credit_history=history,
+    )
+
+
+class TestRecordedCreditsUnderCreditRates(unittest.TestCase):
+    """Tests for calculate_sentence_adjustment with an earned credit history under a
+    regime with credit_rates, which uses days_per_month = 30."""
+
+    def test_recorded_credits_replace_projection_until_the_current_date(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        # 366 days are served through 2026-01-01, and a 240 day credit was granted.
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 240, date(2025, 6, 1), date(2025, 6, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(sentence, history)
+
+        # Max: 1825 - 240 - 366 = 1219 days to cover from 2026-01-02. 24 months of
+        # 30 days cover 1200, and the last 19 take ceil(19 / (1 + 20 / 30)) = 12
+        # days: 720 + 12 = 732 days, so 366 + 732 = 1098 days are served in all.
+        self.assertEqual(1098, adjustment.adjusted_max_days.value)
+        # Min: 730 - 240 - 366 = 124. 2 months cover 100, and the last 24 take
+        # ceil(24 / (1 + 20 / 30)) = 15 days: 60 + 15 = 75, so 366 + 75 = 441.
+        self.assertEqual(441, adjustment.adjusted_min_days.value)
+        applied = assert_type(adjustment.earned_credits, AppliedEarnedCredits)
+        self.assertEqual(frozenset({"C1"}), applied.credit_ids)
+
+    def test_derivation_names_the_recorded_credits(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 240, date(2025, 6, 1), date(2025, 6, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(sentence, history)
+
+        self.assertEqual(
+            "240 recorded days through 2026-01-01, then 20.0 days per month served, "
+            "earned month by month from 2026-01-02 = 727",
+            adjustment.max_term_reduction_days.formula,
+        )
+        recorded_days = [
+            source
+            for source in adjustment.max_term_reduction_days.sources
+            if source.label == "S1.earned_credit_days_max_term"
+        ]
+        self.assertEqual(1, len(recorded_days))
+        self.assertEqual(
+            ["C1.days"], [source.label for source in recorded_days[0].sources]
+        )
+
+    def test_credits_that_match_the_projection_give_the_projected_dates(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        # 12 months of 30 days are served through 2025-12-26, each earning 20 days.
+        months = [
+            _stat_credit(
+                f"C{month:02}",
+                20,
+                _RECORDED_CREDIT_START_DATE + timedelta(days=30 * (month - 1)),
+                _RECORDED_CREDIT_START_DATE + timedelta(days=30 * month - 1),
+            )
+            for month in range(1, 13)
+        ]
+        history = _history(date(2025, 12, 26), *months)
+
+        recorded = _recorded_credit_adjustment(sentence, history)
+        projected = _recorded_credit_adjustment(sentence, None)
+
+        self.assertEqual(1095, projected.adjusted_max_days.value)
+        self.assertEqual(
+            projected.adjusted_max_days.value, recorded.adjusted_max_days.value
+        )
+        self.assertEqual(
+            projected.adjusted_min_days.value, recorded.adjusted_min_days.value
+        )
+
+    def test_history_before_the_start_date_projects_from_the_start(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+
+        recorded = _recorded_credit_adjustment(sentence, _history(date(2024, 12, 31)))
+        projected = _recorded_credit_adjustment(sentence, None)
+
+        self.assertEqual(
+            projected.adjusted_max_days.value, recorded.adjusted_max_days.value
+        )
+
+    def test_sentence_finished_before_the_current_date(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(days=50), max_term=Term(days=100)
+        )
+        history = _history(
+            date(2025, 12, 31),
+            _stat_credit("C1", 40, date(2025, 1, 1), date(2025, 1, 31)),
+            _stat_credit("C2", 20, date(2025, 2, 1), date(2025, 2, 28)),
+        )
+
+        adjustment = _recorded_credit_adjustment(sentence, history)
+
+        # 100 - 60 days of credit. The 50 day min term is covered by the credits.
+        self.assertEqual(40, adjustment.adjusted_max_days.value)
+        self.assertEqual(0, adjustment.adjusted_min_days.value)
+        self.assertEqual(60, adjustment.max_term_reduction_days.value)
+
+    def test_recorded_credits_that_total_less_than_zero_lengthen_the_terms(
+        self,
+    ) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(days=50), max_term=Term(days=100)
+        )
+        history = _history(
+            date(2025, 12, 31),
+            _stat_credit("C1", 10, date(2025, 1, 1), date(2025, 1, 31)),
+            _stat_credit("C2", -40, date(2025, 2, 1), date(2025, 2, 28)),
+        )
+
+        adjustment = _recorded_credit_adjustment(sentence, history)
+
+        # The credits total -30 days, so each term gets 30 days longer.
+        self.assertEqual(130, adjustment.adjusted_max_days.value)
+        self.assertEqual(80, adjustment.adjusted_min_days.value)
+        self.assertEqual(-30, adjustment.max_term_reduction_days.value)
+
+    def test_jail_credit_time_earns_only_the_recorded_credits(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2),
+            max_term=Term(years=5),
+            jail_credit=Term(days=30),
+        )
+        current_date = date(2024, 12, 31)
+
+        projected = _recorded_credit_adjustment(sentence, None)
+        recorded_like_the_projection = _recorded_credit_adjustment(
+            sentence,
+            _history(
+                current_date,
+                _stat_credit("C1", 20, date(2024, 12, 2), date(2024, 12, 31)),
+            ),
+        )
+        nothing_recorded = _recorded_credit_adjustment(sentence, _history(current_date))
+
+        # The projection credits int(30 / 30 * 20) = 20 days on the jail credit.
+        self.assertEqual(1065, projected.adjusted_max_days.value)
+        self.assertEqual(1065, recorded_like_the_projection.adjusted_max_days.value)
+        # With none recorded there are 1825 - 30 = 1795 days to cover. 35 months
+        # cover 1750, and the last 45 take ceil(45 / (1 + 20 / 30)) = 27 days.
+        self.assertEqual(1077, nothing_recorded.adjusted_max_days.value)
+
+    def test_cap_limits_recorded_and_projected_credits_together(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 240, date(2025, 6, 1), date(2025, 6, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence, history, credit_caps=[_MIN_TERM_CREDIT_CAP]
+        )
+
+        # The cap is int(730 * 0.1) = 73 days against 289 recorded and projected.
+        self.assertEqual(657, adjustment.adjusted_min_days.value)
+        self.assertEqual(1098, adjustment.adjusted_max_days.value)
+
+    def test_recorded_credits_reduce_a_term_the_credit_rate_does_not(self) -> None:
+        max_term_only = CreditRateRule(
+            name="max_term_only",
+            description="Stat time off the max term only",
+            when=None,
+            rate=20.0,
+            per_unit=1,
+            unit=CreditRateUnit.MONTH,
+            applies_to=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
+            statute=None,
+        )
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 20, date(2025, 6, 1), date(2025, 6, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence, history, credit_rates=[max_term_only]
+        )
+
+        self.assertEqual(710, adjustment.adjusted_min_days.value)
+
+    def test_daily_rate_projects_from_the_day_after_the_current_date(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(days=50), max_term=Term(days=100)
+        )
+        # 30 days are served through 2025-01-30, and 10 days of credit recorded.
+        history = _history(
+            date(2025, 1, 30),
+            _stat_credit("C1", 10, date(2025, 1, 1), date(2025, 1, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence, history, credit_rates=[_ONE_FOR_SIX]
+        )
+
+        # Max: 100 - 10 - 30 = 60 days to cover from 2025-01-31 at 7/6 days per
+        # day served, so ceil(60 / (7/6)) = 52 more: 30 + 52 = 82 days served.
+        self.assertEqual(82, adjustment.adjusted_max_days.value)
+        # Min: 50 - 10 - 30 = 10, so ceil(10 / (7/6)) = 9 more: 30 + 9 = 39.
+        self.assertEqual(39, adjustment.adjusted_min_days.value)
+        self.assertEqual(
+            "10 recorded days through 2025-01-30, then 1.0 days per 6 days served, "
+            "earned on every day served from 2025-01-31 = 18",
+            adjustment.max_term_reduction_days.formula,
+        )
+
+
+class TestRecordedCreditsUnderTermMultiplier(unittest.TestCase):
+    """Tests for calculate_sentence_adjustment with an earned credit history under a
+    regime with term_multipliers."""
+
+    def test_recorded_credits_come_off_after_the_multiplier(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 60, date(2025, 6, 1), date(2025, 6, 30)),
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence, history, term_multipliers=[_STANDARD_TERM_REDUCTION]
+        )
+
+        # Max: int(1825 * 0.65) = 1186, less 60. Min: int(730 * 0.65) = 474, less 60.
+        self.assertEqual(1126, adjustment.adjusted_max_days.value)
+        self.assertEqual(414, adjustment.adjusted_min_days.value)
+        # 1825 - 1186 from the multiplier, and 60 recorded.
+        self.assertEqual(699, adjustment.max_term_reduction_days.value)
+
+    def test_recorded_credits_that_total_less_than_zero_lengthen_the_terms(
+        self,
+    ) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 20, date(2025, 6, 1), date(2025, 6, 30)),
+            _stat_credit("C2", -80, date(2025, 7, 1), date(2025, 7, 31)),
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence, history, term_multipliers=[_STANDARD_TERM_REDUCTION]
+        )
+
+        # Max: int(1825 * 0.65) = 1186, plus 60. Min: int(730 * 0.65) = 474, plus 60.
+        self.assertEqual(1246, adjustment.adjusted_max_days.value)
+        self.assertEqual(534, adjustment.adjusted_min_days.value)
+        # 1825 - 1186 from the multiplier, less the 60 the credits add.
+        self.assertEqual(579, adjustment.max_term_reduction_days.value)
+
+    def test_history_without_credits_leaves_the_multiplied_terms(self) -> None:
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+
+        adjustment = _recorded_credit_adjustment(
+            sentence,
+            _history(date(2026, 1, 1)),
+            term_multipliers=[_STANDARD_TERM_REDUCTION],
+        )
+
+        self.assertEqual(1186, adjustment.adjusted_max_days.value)
+        self.assertEqual(639, adjustment.max_term_reduction_days.value)
 
 
 if __name__ == "__main__":
