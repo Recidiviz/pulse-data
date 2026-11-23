@@ -757,6 +757,16 @@ class TestScrubKnownPii(unittest.TestCase):
             ),
         )
 
+    def test_emails_are_scrubbed_ignoring_case(self) -> None:
+        # state_staff can store an email in different case than the PII doc
+        # wrote it, and the agent copies it from the query result.
+        self.ctx.register_pii_doc_text("Reporter: Jane.Testerson@Example.gov")
+
+        self.assertEqual(
+            f"email = '{self.MARKER}'",
+            self.ctx.scrub_known_pii("email = 'jane.testerson@example.gov'"),
+        )
+
     def test_public_words_are_kept(self) -> None:
         self.ctx.register_pii_doc_text("Supervisor missing: Jane Testerson")
         self.ctx.register_public_text("The supervisor count is off")
@@ -853,7 +863,7 @@ class TestPreResolvePiiIdentifiers(unittest.TestCase):
     def setUp(self) -> None:
         self.ctx = run_pg.DiagnosisContext()
 
-    def _pre_resolve(self) -> str:
+    def _pre_resolve(self) -> run_pg.ResolvedPiiIdentifiers:
         return run_pg.pre_resolve_pii_identifiers(
             pii_text=self.PII_TEXT,
             ticket_identifiers={"88494", "OBT-12345"},
@@ -937,9 +947,11 @@ class TestPreResolvePiiIdentifiers(unittest.TestCase):
         with mock.patch.object(
             run_pg, "_find_person_rows", return_value=[person_row]
         ), mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
-            section = self._pre_resolve()
+            resolved = self._pre_resolve()
 
-        self.assertIn("487200000000000001", section)
+        self.assertEqual({487200000000000001}, resolved.person_ids)
+        self.assertEqual(set(), resolved.staff_ids)
+        self.assertIn("487200000000000001", resolved.to_prompt_section())
         self.assertTrue(self.ctx.person_ids_resolved)
         self.assertFalse(self.ctx.staff_ids_resolved)
         self.assertEqual(
@@ -951,9 +963,9 @@ class TestPreResolvePiiIdentifiers(unittest.TestCase):
         with mock.patch.object(
             run_pg, "_find_person_rows", return_value=[]
         ), mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
-            section = self._pre_resolve()
+            resolved = self._pre_resolve()
 
-        self.assertIn("None of them matched.", section)
+        self.assertIn("None of them matched.", resolved.to_prompt_section())
         self.assertFalse(self.ctx.person_ids_resolved)
         self.assertFalse(self.ctx.staff_ids_resolved)
 
@@ -1046,7 +1058,7 @@ class TestRunAgentReadsPiiFirst(unittest.TestCase):
 
     @mock.patch(f"{_MODULE}.run_agent_loop")
     @mock.patch(f"{_MODULE}.fetch_location_names_text", return_value="")
-    @mock.patch(f"{_MODULE}._build_system_prompt", return_value="system prompt")
+    @mock.patch(f"{_MODULE}.build_system_prompt", return_value="system prompt")
     def test_a_missing_pii_doc_fails_before_the_loop(
         self,
         _mock_prompt: mock.MagicMock,
@@ -1066,7 +1078,7 @@ class TestRunAgentReadsPiiFirst(unittest.TestCase):
 
     @mock.patch(f"{_MODULE}.run_agent_loop")
     @mock.patch(f"{_MODULE}.fetch_location_names_text", return_value="")
-    @mock.patch(f"{_MODULE}._build_system_prompt", return_value="system prompt")
+    @mock.patch(f"{_MODULE}.build_system_prompt", return_value="system prompt")
     def test_the_pii_and_resolved_identifiers_open_the_first_message(
         self,
         _mock_prompt: mock.MagicMock,
@@ -1077,13 +1089,17 @@ class TestRunAgentReadsPiiFirst(unittest.TestCase):
         with mock.patch.object(
             run_pg, "fetch_pii_for_issue", return_value="Supervisor: Jane Testerson"
         ), mock.patch.object(
-            run_pg, "pre_resolve_pii_identifiers", return_value="## Resolved section"
+            run_pg,
+            "pre_resolve_pii_identifiers",
+            return_value=run_pg.ResolvedPiiIdentifiers(
+                email_count=0, id_like_value_count=1, person_rows=[], staff_rows=[]
+            ),
         ):
             self._run_agent(ctx)
 
         user_message = mock_loop.call_args.kwargs["user_message"]
         self.assertIn("Supervisor: Jane Testerson", user_message)
-        self.assertIn("## Resolved section", user_message)
+        self.assertIn("## Identifiers resolved from the PII doc", user_message)
         self.assertIn("**Filed:** 2026-10-19", user_message)
         # The PII is in the message, but it must not count as public text.
         self.assertNotIn("testerson", ctx.public_words)

@@ -1,0 +1,800 @@
+# Synthetic PG tickets for pre_resolve_cases_test.py, one per type of ticket the
+# bot's PII steps have to handle. Each case copies the structure of a past ticket
+# (the GitHub issue number it came from): how the PII doc and the ticket body are
+# laid out, how the reporter wrote each ID and email, and how normalized_state
+# stores them. Each case's type names what it covers, and its note explains it.
+# Every name, email handle, ID, and internal ID here is made up, dates are
+# shifted, and the reporters' and Recidiviz staff's own words are paraphrased.
+# Never add real PII or anyone's original wording to this file.
+#
+# Add a case only for a type no case here covers; the test fails if two cases
+# share a type. Copy the ticket's structure the same way: replace each name and
+# email handle with made-up letters of the same length and case, each number
+# with made-up digits of the same length (keeping leading zeros), and keep the
+# same replacement everywhere it appears in the case, including in people and
+# staff. Paraphrase the title, the ticket body, and the free text in the PII docs,
+# but keep the doc template's section headings and each ID, email, and name where
+# the ticket put it.
+cases:
+  - issue_number: 111553
+    state_code: US_PA
+    type: client_ids_with_letters
+    note: Client IDs mixing letters and digits (US_PA). The staff email handle has no dot.
+    linear_id: OBT-56715
+    ticket_title: "[US_PA] Client's Parole Number Is Wrong"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      According to the officer, Recidiviz shows a different parole number for this client than CAPTOR does. The Client Eligibility Lookup ([link](<https://recidiviz.cloud.looker.com/looks/808?toggle=fil&qid=VYkuByXEpu0woqOLI2hy9l>)) returns both numbers for the client. The numbers are in the PII doc.
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      Linear issue: OBT-56715
+      Reported by: @Wavimule Hahisa
+      Submitted:
+
+      Staff / Officer (PII)
+      gumekehe@pa.gov
+
+      Client / Resident (PII)
+      Vesepucukyd Vixynix
+
+      CAPTOR ID: 386GA
+      Recidiviz ID: 309PE
+
+      Screenshots / OMS
+      [IMAGE]
+
+      Intercom link
+      https://app.intercom.com/a/inbox/b0geso23/inbox/admin/6365929/conversation/672801590357932
+
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      According to the officer, Recidiviz shows a different parole number for this client than CAPTOR does. The Client Eligibility Lookup ([link](<https://recidiviz.cloud.looker.com/looks/808?toggle=fil&qid=VYkuByXEpu0woqOLI2hy9l>)) returns both numbers for the client. The numbers are in the PII doc.
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - INTERNAL
+      - PAROLE
+      - Parole
+      - STAFF
+      - Staff
+    people:
+      - person_id: 9206391088279753872
+        full_name: VESEPUCUKYD VIXYNIX
+        external_ids:
+          - external_id: "780385"
+            id_type: US_PA_CONT
+          - external_id: "122119"
+            id_type: US_PA_CONT
+          - external_id: HQ8144
+            id_type: US_PA_INMATE
+          - external_id: KI0321
+            id_type: US_PA_INMATE
+          - external_id: QU8802
+            id_type: US_PA_INMATE
+          - external_id: 386GA
+            id_type: US_PA_PBPP
+          - external_id: 309PE
+            id_type: US_PA_PBPP
+    staff:
+      - staff_id: 8487152266972378200
+        full_name: LAWEHAT BYQYQ
+        email: gumekehe@pa.gov
+        external_ids:
+          - 104691-LYDADI
+          - 739191-LYDADI
+          - 739191-NYREWOC
+          - 255471-LYDADI
+          - 50533-LYDADI
+          - 963130-LYDADI
+          - "175696"
+    expected_person_ids:
+      - 9206391088279753872
+    expected_staff_ids:
+      - 8487152266972378200
+  - issue_number: 110862
+    state_code: US_MO
+    type: one_client_and_reporter_email
+    note: One client ID and the reporter's staff email (US_MO).
+    ticket_title: "[US_MO] User thinks a CSST at Low should satisfy the annual CST assessment"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      Hello, I spoke with your team earlier today about a client who appears on my Overdue ORAS list even though he is supervised at a low level and has a CSST. Let me know if you need anything else from me, or how I can get him off my overdue list.
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      Linear issue: OBT-56211
+      Reported by: @Cilisy Boja
+      Submitted:
+
+      Staff / Officer (PII)
+      Officer/staff names, emails.
+      Sebipipi.Kumumune@doc.mo.gov
+      Client / Resident (PII)
+      Client/resident IDs. (Qaho's helper bot reads IDs from here.)
+      Wujit Baledu 6937648
+      Screenshots / OMS
+      Paste images directly here — no upload step.
+
+      Intercom link
+      Paste the Intercom conversation link, if any.
+      https://app.intercom.com/a/inbox/b0xuno23/inbox/admin/1381421/conversation/925586425425353
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      Hello, I spoke with your team earlier today about a client who appears on my Overdue ORAS list even though he is supervised at a low level and has a CSST. Let me know if you need anything else from me, or how I can get him off my overdue list.
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - This
+    people:
+      - person_id: 7376558482335723014
+        full_name: WUJIT NAKOPE BALEDU
+        external_ids:
+          - external_id: "6937648"
+            id_type: US_MO_DOC
+    staff:
+      - staff_id: 2331150678061415412
+        full_name: SEBIPIPI KUMUMUNE
+        email: sebipipi.kumumune@doc.mo.gov
+        external_ids:
+          - E0798790
+    expected_person_ids:
+      - 7376558482335723014
+    expected_staff_ids:
+      - 2331150678061415412
+  - issue_number: 110361
+    state_code: US_TN
+    type: client_ids_hyphenated_without_leading_zeros
+    note: Client IDs joined to the client's name by a hyphen, written without their leading zeros, next to internal person_ids.
+    ticket_title: "[US_TN] Two Clients' Eligibility for CR"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      The user asks why two clients she thinks qualify for CR aren't showing up as eligible in the tool.
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      Linear issue: OBT-55813
+      Reported by: @cov@recidiviz.org
+      Submitted:
+
+      Staff / Officer (PII)
+      Officer/staff names, emails.
+
+      goni.myquby@tn.gov
+      Client / Resident (PII)
+      Client/resident IDs. (Hadu's helper bot reads IDs from here.)
+
+      Jigob Tekusum-595884 (person_id = 1888285427042644181)
+      Xoh Syciz-816113 (person_id = 3414250463451406611)
+      Intercom link
+      Paste the Intercom conversation link, if any.
+
+      LINK
+
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      The user asks why two clients she thinks qualify for CR aren't showing up as eligible in the tool.
+
+      Jigob Tekusum-595884 (person_id = 1888285427042644181)
+      The underlying problem is a change in supervision level.
+      Levels over time: Medium (2025-04-13) → Low (2026-04-13) → Intake (2026-06-13). A move from Low to Intake is rare.
+      Under the Low path, they spent only two months on Low and are no longer on it.
+      Under the Intake path, no STRONG-R 2.0 assessment has been done since intake began. Intake began only a month ago, so this could simply be timing.
+      The latest FEEP was on 2026-03-20, so the fee window ended 2026-06-18. Drug screens are not a problem (DRUN on 2026-05-31).
+      The main thing to confirm is whether Intake is the right level. If it was entered in TOMIS by mistake, correcting it there would move them back onto the Low path, though they still wouldn't hit six months on Low until 2026-10-14.
+
+      → Suggested message to the user: this person's supervision level changed from 'LOW' to 'LOW COMPLIANT' on 6/13/26. To be considered for CR now, they need a STRONG-R 2.0 assessment completed during the 'LOW COMPLIANT' period, meaning after 6/13/26.
+
+
+      Xoh Syciz-816113 (person_id = 3414250463451406611)
+      Until recently they were eligible.
+      They reached six months on Low on 2026-02-11 and stayed eligible through 2026-05-22.
+      The most recent drug screen is a DRUP on 2026-06-13. A positive test blocks eligibility entirely and doesn't count toward "almost eligible."
+      The fee criterion has lapsed too. The latest FEEP was 2026-03-26, which closed the 90-day window on 2026-06-24, and the latest fee code is a FEER on 2026-07-03. That alone wouldn't keep them out of the tool, since they would still appear under AE.
+      Perhaps the officer saw this client marked eligible during the summer, which would explain the expectation that they appear now.
+
+      → Suggested message to the user: Our data shows their latest drug screen as positive on 6/13/26, and the 2025 Compliant Reporting policy requires the most recent screen to be negative. Has there been a negative drug screen since?
+
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      The user asks why two clients she thinks qualify for CR aren't showing up as eligible in the tool.
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - DRUG
+      - Drug
+      - INTERNAL
+      - PRIVATE
+      - Private
+      - REPORTING
+      - Reporting
+      - supervision
+    people:
+      - person_id: 1888285427042644181
+        full_name: JIGOB LYCUHO TEKUSUM
+        external_ids:
+          - external_id: 00595884
+            id_type: US_TN_DOC
+      - person_id: 3414250463451406611
+        full_name: XOH SYCIZ
+        external_ids:
+          - external_id: 00816113
+            id_type: US_TN_DOC
+    staff:
+      - staff_id: 8764081092608835691
+        full_name: GONI MYQUBY
+        email: Goni.Myquby@tn.gov
+        external_ids:
+          - GONI.MYQUBY@TN.GOV
+          - HUQATA01
+    expected_person_ids:
+      - 1888285427042644181
+      - 3414250463451406611
+    expected_staff_ids:
+      - 8764081092608835691
+  - issue_number: 109945
+    state_code: US_MI
+    type: staff_only
+    note: "Staff only, no client: two staff emails, one with digits in the handle and one in the same case as state_staff."
+    ticket_title: "[US_MI] PSI Agent Appears in Logins"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      The user asks that a PSI agent no longer appear on the LLM
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      Linear issue: OBT-55514
+      Reported by: @gut@recidiviz.org
+      Submitted:
+
+      Staff / Officer (PII)
+      Officer/staff names, emails.
+
+      Reporting user: Fatob -  Kycahivut@michigan.gov
+      PSI agent: Fipiw Caxe - caxew8@michigan.gov
+      Intercom link
+      Paste the Intercom conversation link, if any.
+
+      LINK
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      Fipiw Caxe writes PSIs. In the admin panel she had a line staff role, which I've now switched to non primary staff. The user wants her taken off the Last Login Module.
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      The user asks that a PSI agent no longer appear on the LLM
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - ADMIN
+      - LINE
+      - MICHIGAN
+    extra_public_words:
+      - fipiw
+    staff:
+      - staff_id: 2837661524913204588
+        full_name: FIPIW D CAXE
+        email: caxew8@michigan.gov
+        external_ids:
+          - "504015"
+          - "934187"
+          - "6562"
+      - staff_id: 8746244795434217934
+        full_name: FATOB R KYCAHIVU
+        email: kycahivut@michigan.gov
+        external_ids:
+          - "6535"
+          - "57620"
+          - "62153"
+    expected_person_ids: []
+    expected_staff_ids:
+      - 2837661524913204588
+      - 8746244795434217934
+  - issue_number: 109153
+    state_code: US_MI
+    type: names_only
+    note: Names only; pre-resolve finds nobody and the agent looks the names up.
+    ticket_title: "[US_MI] Baraleva Supervisors on the RD View"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      The user reports that the supervisor count is wrong
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      Linear issue: OBT-54908
+      Reported by: @sij@recidiviz.org
+      Submitted:
+
+      Staff / Officer (PII)
+      Officer/staff names, emails.
+
+      RD Hewabyd Lexejire
+
+      Intercom link
+      Paste the Intercom conversation link, if any.
+
+      LINK -
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      Region 10 central
+      Vozevep should show 4 supervisors, not 5
+
+      [IMAGE]
+
+      The complete list:
+
+      The supervisors for my region/area are:
+
+
+      Lahser Probation Office
+
+      Migylu Hakyg
+      Huqo Vybelywi
+      Fageduh Pivodo
+      Bare Felebe
+
+      Greenfield Probation Office
+
+      Zeraty Puxyky
+      Gavydevihyk Qogilupaku
+      Herasi Bisepi
+      Xagoty Wenadi
+
+      Southwest Probation Office
+
+      Qefy ZiHofu
+      Vonot Muzozupy – not in the list below
+      Wexuvex Geki
+      Tani Gugak
+      Ridelew Kolazim
+
+      Lincoln Park Parole Office
+
+      Wabygun Didycax
+      Legido Gynypezyg
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      The user reports that the supervisor count is wrong
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - AREA
+      - CENTRAL
+      - GREENFIELD
+      - LAHSER
+      - LINCOLN
+      - OFFICE
+      - PARK
+      - PAROLE
+      - PROBATION
+      - REGION
+      - SOUTHWEST
+      - office
+    extra_public_words:
+      - hakyg
+      - tani
+    expected_person_ids: []
+    expected_staff_ids: []
+  - issue_number: 106718
+    state_code: US_IX
+    type: client_id_is_also_staff_id
+    note: Older doc template, with the ticket's own issue number and a Submitted timestamp. Eight client IDs in a comma list, one of which is also a staff member's external ID, so pre-resolve finds that staff member too. An unrelated client's ID equals the issue number, which pre-resolve must skip.
+    ticket_title: "[US_ID] User reports completed F2F contacts still appear in Tasks"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      Is something wrong with Face to Face contacts this month? Several of mine aren't clearing even though the face to face was done on 9/10
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      GitHub issue: pulse-data#106718
+      Linear issue: OBT-52946
+      Reported by: Wycufu Fycu (via Linear linear-code[bot])
+      Submitted: 2026-10-01T15:47:59L
+
+      Staff / Officer (PII)
+      Officer/staff names, emails.
+      dywodiz@idoc.idaho.gov
+      Client / Resident (PII)
+      Client/resident IDs. (Fare's helper bot reads IDs from here.)
+      592549, 123460, 80287, 96128, 17715, 69079, 32602, 49648 each had a face to face contact this month
+      Screenshots / OMS
+      Paste images directly here — no upload step.
+      [IMAGE]
+      Intercom link
+      Paste the Intercom conversation link, if any.
+      https://app.intercom.com/a/inbox/b0zori23/inbox/admin/5535763/conversation/325953312464603?force=true
+
+      Internal notes
+      Working notes from the Recidiviz folks on this issue.
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      Is something wrong with Face to Face contacts this month? Several of mine aren't clearing even though the face to face was done on 9/10
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - ADMIN
+      - IDAHO
+      - Idaho
+    extra_public_words:
+      - bur
+    people:
+      - person_id: 5535824713569958057
+        full_name: BUWEN G BUR ZASE
+        external_ids:
+          - external_id: "32602"
+            id_type: US_IX_DOC
+      - person_id: 8383191130048693766
+        full_name: WYRYMU DAJA FYWOPER
+        external_ids:
+          - external_id: "17715"
+            id_type: US_IX_DOC
+      - person_id: 5064818947539080593
+        full_name: MEZYWEQ BYGIM PAVESEG
+        external_ids:
+          - external_id: "80287"
+            id_type: US_IX_DOC
+      - person_id: 6683848104456285238
+        full_name: MEZYWEQ XINYGURO HAHEBO
+        external_ids:
+          - external_id: "96128"
+            id_type: US_IX_DOC
+      - person_id: 2118318901716682648
+        full_name: XUVIL FEFISU PEZEFYJ
+        external_ids:
+          - external_id: "49648"
+            id_type: US_IX_DOC
+      - person_id: 9141443344814934376
+        full_name: NYLY KIPUDEZ GAPAV
+        external_ids:
+          - external_id: "123460"
+            id_type: US_IX_DOC
+      - person_id: 7210191188410331746
+        full_name: BURO PELUS NYCO
+        external_ids:
+          - external_id: "69079"
+            id_type: US_IX_DOC
+      - person_id: 8270251539817013501
+        full_name: FUTUDY JAGAJ KUJEZ
+        external_ids:
+          - external_id: "592549"
+            id_type: US_IX_DOC
+      - person_id: 9000000000000106718
+        full_name: ZOVUKA PELIRYN
+        external_ids:
+          - external_id: "106718"
+            id_type: US_IX_DOC
+    staff:
+      - staff_id: 1314016959015516122
+        full_name: HUPOV SIDIQU
+        email: WYVAHUFEL@IDOC.IDAHO.GOV
+        external_ids:
+          - "80287"
+          - WYVAHUFEL
+          - WYVAHUFEL@IDOC.IDAHO.GOV
+      - staff_id: 4624360649787595886
+        full_name: KUPO NUNIN
+        email: DYWODIZ@IDOC.IDAHO.GOV
+        external_ids:
+          - "6191"
+          - DYWODIZ
+          - DYWODIZ@IDOC.IDAHO.GOV
+          - F800
+    expected_person_ids:
+      - 2118318901716682648
+      - 5064818947539080593
+      - 5535824713569958057
+      - 6683848104456285238
+      - 7210191188410331746
+      - 8270251539817013501
+      - 8383191130048693766
+      - 9141443344814934376
+    expected_staff_ids:
+      - 1314016959015516122
+      - 4624360649787595886
+  - issue_number: 99322
+    state_code: US_TX
+    type: id_belongs_to_two_clients
+    note: One SID is also an unrelated client's TDCJ number, so pre-resolve finds both clients. The staff email is in different case than state_staff stores it, and its handle pieces are words the scrub keeps.
+    linear_id: OBT-46377
+    ticket_title: "[US_TX] Cyjimef Client Should Be at LM"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](<https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit>)** · Put officer/client details and screenshots here, not in this issue.
+
+      #### What is the issue?
+
+      A client on the cyjimef caseload is at LM in OIMS but High in Recidiviz, and Recidiviz says an office visit is due this month even though one was done on 1/3/27. The special conditions don't show a maximum supervision level, and the latest TRAS in OIMS shows LM. Recidiviz should list the client at LM, and the office visit for Huvaki should have cleared by now.
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      GitHub issue: pulse-data#99322
+      Linear issue: OBT-46377
+      Reported by: Lajyxagi Hezofy (via Linear linear-code[bot])
+      Submitted: 2026-08-24T16:02:08Z
+
+      Staff / Officer (PII)
+      vefaz.ceqaz@tdcj.texas.gov
+
+      Client / Resident (PII)
+      Welebivi, Wabon 02871832
+
+      Screenshots / OMS
+      [IMAGE]
+      [IMAGE]
+      [IMAGE]
+      [IMAGE]
+      Intercom link
+      https://app.intercom.com/a/inbox/b0tiro23/inbox/admin/4476866/conversation/762719926292327?view=Jimi
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      A client on the cyjimef caseload is at LM in OIMS but High in Recidiviz, and Recidiviz says an office visit is due this month even though one was done on 1/3/27. The special conditions don't show a maximum supervision level, and the latest TRAS in OIMS shows LM. Recidiviz should list the client at LM, and the office visit for Huvaki should have cleared by now.
+
+      ──────── END ORIGINAL ISSUE BODY ────────
+    location_words:
+      - ABOVE
+      - ADMIN
+      - CLIENT
+      - DATA
+      - EVEN
+      - HERE
+      - HIGH
+      - HTTPS
+      - IMAGE
+      - INTO
+      - LEVEL
+      - LINK
+      - MAXIMUM
+      - OFFICE
+      - OPEN
+      - Office
+      - PRIVATE
+      - SHOW
+      - SPECIAL
+      - STAFF
+      - SUPERVISION
+      - TDCJ
+      - TEXAS
+      - TIME
+      - Texas
+      - VIEW
+      - office
+      - supervision
+    extra_public_words:
+      - ceqaz
+      - vefaz
+    people:
+      - person_id: 4127435966915658374
+        full_name: WABON WELEBIVI
+        external_ids:
+          - external_id: 02871832
+            id_type: US_TX_SID
+          - external_id: 00239936
+            id_type: US_TX_TDCJ
+      - person_id: 4025162454655905193
+        full_name: MOWYSY ZULEN
+        external_ids:
+          - external_id: 01676933
+            id_type: US_TX_SID
+          - external_id: "06330010"
+            id_type: US_TX_TDCJ
+          - external_id: 02871832
+            id_type: US_TX_TDCJ
+    staff:
+      - staff_id: 6162687178970346660
+        full_name: VEFAZ CEQAZ
+        email: VEFAZ.CEQAZ@TDCJ.TEXAS.GOV
+        external_ids:
+          - WU00068
+    expected_person_ids:
+      - 4025162454655905193
+      - 4127435966915658374
+    expected_staff_ids:
+      - 6162687178970346660
+  - issue_number: 97231
+    state_code: US_TX
+    type: ticket_and_shared_doc
+    note: Both a per-ticket doc and a legacy shared-doc entry, naming the same client and staff.
+    ticket_title: "[US_TX] TC Phase 2 Client Shows a Residence Xilenynoty as Due"
+    ticket_body: |
+      > 🔒 **Private PII doc for this issue → [Open PII doc](https://docs.google.com/document/d/1FakeDocIdForTestsOnly000000000000000000000/edit)** · Put officer/client details and screenshots here, not in this issue.
+
+      <!-- pii-doc-linked -->
+
+      #### What is the issue?
+
+      Issue: A residence xilenynoty is showing for a TC phase 2 client because of an address change on 8/17/26, but the PO says the client hasn't left his home. He came in as a new arrival last month. She also did a residence xilenynoty on 8/16/26.<br><br>Intercom: [Link](<https://app.intercom.com/a/inbox/b0rahe23/inbox/admin/4371160/conversation/430119837185648?view=Fawa>)
+    ticket_pii_doc_text: |
+      🔒 SENSITIVE — Contains PII
+      Do not paste this doc's contents into GitHub or Linear.
+      GitHub issue: pulse-data#97231
+      Linear issue: OBT-44441
+      Reported by: Xydisevo Paluso (via Linear linear-code[bot])
+      Submitted: 2026-08-13T15:51:28Z
+
+      Staff / Officer (PII)
+      User: wyrapuge.lyfyr@tdcj.texas.gov
+
+      Client / Resident (PII)
+      Resident/Client:  Gyhasuh Welamubo 03985622
+
+      Screenshots / OMS
+      [IMAGE]
+      [IMAGE]
+      [IMAGE]
+
+      Intercom link
+      https://app.intercom.com/a/inbox/b0rahe23/inbox/admin/4371160/conversation/430119837185648?view=Fawa
+
+      Original GitHub issue body
+      Verbatim copy of the issue text at submission time (before the doc-link banner was added), for context. Fill PII into the sections above.
+      ──────── BEGIN ORIGINAL ISSUE BODY ────────
+      #### What is the issue?
+
+      Issue: A residence xilenynoty is showing for a TC phase 2 client because of an address change on 8/17/26, but the PO says the client hasn't left his home. He came in as a new arrival last month. She also did a residence xilenynoty on 8/16/26.<br><br>Intercom: [Link](<https://app.intercom.com/a/inbox/b0rahe23/inbox/admin/4371160/conversation/430119837185648?view=Fawa>)
+      ──────── END ORIGINAL ISSUE BODY ────────
+    shared_pii_doc_text: |
+      #97231
+      Linear: OBT-44441
+      Intercom: Link
+      User: wyrapuge.lyfyr@tdcj.texas.gov
+      Resident/Client:  Gyhasuh Welamubo 03985622
+      Issue: A residence xilenynoty is showing for a TC phase 2 client because of an address change on 8/17/26, but the PO says the client hasn't left his home. He came in as a new arrival last month. She also did a residence xilenynoty on 8/16/26.
+      Screenshots (if any):
+      [IMAGE]
+      [IMAGE]
+      [IMAGE]
+    location_words:
+      - ABOVE
+      - ADMIN
+      - ARRIVAL
+      - CHANGE
+      - CLIENT
+      - DATA
+      - HERE
+      - HOME
+      - HTTPS
+      - IMAGE
+      - INTO
+      - LAST
+      - LINK
+      - LINKED
+      - OPEN
+      - PHASE
+      - PRIVATE
+      - RESIDENCE
+      - STAFF
+      - TDCJ
+      - TEXAS
+      - TIME
+      - Texas
+      - VIEW
+      - address
+    people:
+      - person_id: 5720654249562356037
+        full_name: GYHASUH WELAMUBO-RUPI
+        external_ids:
+          - external_id: 03985622
+            id_type: US_TX_SID
+          - external_id: "02443512"
+            id_type: US_TX_TDCJ
+          - external_id: "06360226"
+            id_type: US_TX_TDCJ
+    staff:
+      - staff_id: 5644728397095141380
+        full_name: WYRAPUGE LYFYR
+        email: WYRAPUGE.LYFYR@TDCJ.TEXAS.GOV
+        external_ids:
+          - AS00144
+    expected_person_ids:
+      - 5720654249562356037
+    expected_staff_ids:
+      - 5644728397095141380
+  - issue_number: 88478
+    state_code: US_IX
+    type: shared_doc_only
+    note: Only a legacy shared-doc entry, headed by the issue number and Linear ID. An unrelated client's ID equals the issue number, which pre-resolve must skip.
+    ticket_title: "[US_ID] PO thinks contact due dates for moderates are wrong"
+    ticket_body: |
+      #### What is the issue?
+
+      According to the PO, due dates are wrong for clients on moderate supervision, and that is hurting his percentage. The contacts meet standards, yet Recidiviz shows the wrong due date. <br><br>The PII doc has 2 client examples from the PO.
+    shared_pii_doc_text: |
+      #88478 & OBT-36200
+      Intercom
+      Officer: Cycaj, Zopupab
+      Clients:
+      Fakuvir Teda #815612
+      Fykol, Cibubid #956421
+      Issue: The PO thinks the due dates for these clients on moderate supervision level were wrong.
+      I visited Fakuvir Teda at home on 5/22/2026 and again on 7/30/2026. She moved on 8/20/2026 and reported her new address, and I verified her residence on 9/18/2026. Every one of these contacts is well inside policy, but recidiviz says they weren't timely.
+      Recidiviz showed Fakuvir Teda as due for a F2F and Home Visit on  May 11, 2026
+      [IMAGE]
+      A second example: Fykol, Cibubid was on moderate and had an office face to face on 6/14/2026 and another on 8/23/2026, also well inside policy, and recidiviz flagged it as not timely.
+      Recidiviz showed Cibubid Fykol as due for a F2F and Home Visit on  May 14, 2026
+      [IMAGE]
+    location_words:
+      - HOME
+      - Home
+      - OFFICE
+      - SUPERVISION
+      - address
+      - office
+      - supervision
+    extra_public_words:
+      - teda
+    people:
+      - person_id: 8318865931131420532
+        full_name: FAKUVIR TYPESO TEDA
+        external_ids:
+          - external_id: "815612"
+            id_type: US_IX_DOC
+      - person_id: 5351056292429204449
+        full_name: CIBUBID BAPEK FYKOL
+        external_ids:
+          - external_id: "956421"
+            id_type: US_IX_DOC
+      - person_id: 9000000000000088478
+        full_name: MIBETO QAROSU
+        external_ids:
+          - external_id: "88478"
+            id_type: US_IX_DOC
+    expected_person_ids:
+      - 5351056292429204449
+      - 8318865931131420532
+    expected_staff_ids: []

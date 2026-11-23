@@ -216,6 +216,12 @@ class RuntimeConfig:
     labeled_state_code: StateCode | None
 
 
+def default_prompts_dir(repo_path: str) -> str:
+    """Returns the directory holding the skill markdown the system prompt is
+    built from, in the checkout at repo_path."""
+    return os.path.join(repo_path, ".claude/skills/investigate-pg-ticket")
+
+
 def _load_runtime_config() -> RuntimeConfig:
     """Read every env var the script depends on, in one place."""
     gcp_project = get_env("GCP_PROJECT_ID")
@@ -226,10 +232,7 @@ def _load_runtime_config() -> RuntimeConfig:
         "SA_EMAIL",
         f"diagnosis-for-pg-ticket@{gcp_project}.iam.gserviceaccount.com",
     )
-    prompts_dir = os.environ.get(
-        "PROMPTS_DIR",
-        os.path.join(repo_path, ".claude/skills/investigate-pg-ticket"),
-    )
+    prompts_dir = os.environ.get("PROMPTS_DIR", default_prompts_dir(repo_path))
     raw_state_code = os.environ.get("STATE_CODE", "").strip()
     labeled_state_code = StateCode.get(raw_state_code) if raw_state_code else None
     if raw_state_code and labeled_state_code is None:
@@ -315,10 +318,14 @@ class DiagnosisContext:
         self.public_words.update(w.lower() for w in _WORD_REGEX.findall(text))
 
     def scrub_known_pii(self, text: str) -> str:
-        """Hard-replaces every external ID seen during this run, and every name
-        read from a PII doc (ignoring case), with the redaction marker."""
+        """Hard-replaces every external ID and email seen during this run, and
+        every name read from a PII doc, ignoring case, with the redaction marker."""
         for eid in sorted(self.known_external_ids, key=len, reverse=True):
-            text = re.sub(rf"\b{re.escape(eid)}\b", PII_REDACTION_MARKER, text)
+            # Ignoring case, since a table can store an email in different case
+            # than the PII doc wrote it.
+            text = re.sub(
+                rf"\b{re.escape(eid)}\b", PII_REDACTION_MARKER, text, flags=re.I
+            )
         names = {n for n in self.pii_doc_names if n.lower() not in self.public_words}
         for name in sorted(names, key=len, reverse=True):
             # Underscores don't end a name, so a SQL alias like found_jane is
@@ -1204,6 +1211,63 @@ def extract_id_like_values(*, pii_text: str, ticket_identifiers: set[str]) -> se
     return values
 
 
+@dataclass(frozen=True)
+class ResolvedPiiIdentifiers:
+    """The clients and staff matched by the emails and ID-like values in a
+    ticket's PII docs."""
+
+    # Number of distinct emails read from the PII docs.
+    email_count: int
+    # Number of distinct ID-like values read from the PII docs, hyphen pieces
+    # included.
+    id_like_value_count: int
+    # One row per matched client external ID, from _find_person_rows.
+    person_rows: list[bigquery.table.Row]
+    # One row per matched staff member, from _query_staff_rows.
+    staff_rows: list[bigquery.table.Row]
+
+    @property
+    def person_ids(self) -> set[int]:
+        return {int(r["person_id"]) for r in self.person_rows}
+
+    @property
+    def staff_ids(self) -> set[int]:
+        return {int(r["staff_id"]) for r in self.staff_rows}
+
+    def to_prompt_section(self) -> str:
+        """Returns the matches as a section for the agent's first message.
+
+        For example, a doc reading "Supervisor: jdoe@example.gov, staff ID
+        EMP00042" gives a section like:
+
+            ## Identifiers resolved from the PII doc
+            ...
+            Staff:
+            staff_id | state_code
+            261400000000000123 | US_MI
+        """
+        no_match = "None of them matched."
+        return "\n".join(
+            [
+                "## Identifiers resolved from the PII doc",
+                "",
+                f"Before you started, the script looked up the [{self.email_count}] "
+                f"email(s) and [{self.id_like_value_count}] ID-like value(s) in the "
+                "PII doc as clients and as staff.",
+                "",
+                "Clients:",
+                (
+                    _format_rows_as_table(self.person_rows)
+                    if self.person_rows
+                    else no_match
+                ),
+                "",
+                "Staff:",
+                _format_rows_as_table(self.staff_rows) if self.staff_rows else no_match,
+            ]
+        )
+
+
 def pre_resolve_pii_identifiers(
     *,
     pii_text: str,
@@ -1211,22 +1275,12 @@ def pre_resolve_pii_identifiers(
     state_code: StateCode,
     bq_project: str,
     ctx: DiagnosisContext,
-) -> str:
-    """Looks up every email and ID-like value in the PII docs as a client or a
-    staff member before the agent starts, and returns the results as a section
-    for the agent's first message.
+) -> ResolvedPiiIdentifiers:
+    """Returns the clients and staff that the emails and ID-like values in the
+    PII docs match, looked up before the agent starts.
 
     Doing this in code means every run starts from the same resolved people, and
-    a match satisfies the guard in main() however the agent reads the doc. For
-    example, a doc reading "Supervisor: jdoe@example.gov, staff ID EMP00042"
-    returns a section like:
-
-        ## Identifiers resolved from the PII doc
-        ...
-        Staff:
-        staff_id | state_code
-        261400000000000123 | US_MI
-
+    a match satisfies the guard in main() however the agent reads the doc.
     Values that match nobody are left for the agent, which can still call the
     lookup tools on anything this missed.
 
@@ -1282,21 +1336,11 @@ def pre_resolve_pii_identifiers(
         len(id_tokens),
     )
 
-    no_match = "None of them matched."
-    return "\n".join(
-        [
-            "## Identifiers resolved from the PII doc",
-            "",
-            f"Before you started, the script looked up the [{len(emails)}] email(s) "
-            f"and [{len(id_tokens)}] ID-like value(s) in the PII doc as clients and "
-            "as staff.",
-            "",
-            "Clients:",
-            _format_rows_as_table(person_rows) if person_rows else no_match,
-            "",
-            "Staff:",
-            _format_rows_as_table(staff_rows) if staff_rows else no_match,
-        ]
+    return ResolvedPiiIdentifiers(
+        email_count=len(emails),
+        id_like_value_count=len(id_tokens),
+        person_rows=person_rows,
+        staff_rows=staff_rows,
     )
 
 
@@ -1694,10 +1738,11 @@ def determine_state_code(
 # ── agentic loop ─────────────────────────────────────────────────────────────
 
 
-def _build_system_prompt(
+def build_system_prompt(
     config: RuntimeConfig, state_code: StateCode, product_areas: list[str]
 ) -> str:
-    """Assemble the agent's system prompt from skill markdown + product-area sections."""
+    """Returns the agent's system prompt, assembled from the skill markdown and
+    the sections for product_areas (every area when product_areas is empty)."""
 
     def _load_prompt(name: str) -> str:
         path = os.path.join(config.prompts_dir, name)
@@ -1863,6 +1908,76 @@ recommends that a human investigate manually.
 - Never access data from Maine (US_ME) or California (US_CA)."""
 
 
+def build_ticket_text(
+    *,
+    issue: GithubIssue,
+    state_code: StateCode,
+    issue_title: str,
+    issue_body: str,
+    issue_filed_date: date,
+) -> str:
+    """Returns the ticket as the agent's first message opens with it."""
+    return (
+        f"**Issue #{issue.number}**\n\n"
+        f"**State:** {state_code.value}\n\n"
+        f"**Filed:** {issue_filed_date.isoformat()} (US/Eastern)\n\n"
+        f"**Issue title:** {issue_title}\n\n"
+        f"**Issue body:**\n{issue_body}"
+    )
+
+
+def read_and_resolve_pii(
+    *,
+    issue: GithubIssue,
+    public_texts: list[str],
+    linear_id: str | None,
+    pii_doc_id: str | None,
+    state_code: StateCode,
+    bq_project: str,
+    sa_email: str,
+    ctx: DiagnosisContext,
+) -> tuple[str, ResolvedPiiIdentifiers]:
+    """Returns the ticket's PII text and the people it resolves to, after
+    registering what the names scrub must keep.
+
+    Raises DiagnosisFailure when the ticket's PII can't be read.
+
+    Args:
+        issue: The ticket being diagnosed.
+        public_texts: Text that is already public or ours, such as the system
+            prompt and the ticket text, whose words the names scrub keeps.
+        linear_id: The ticket's Linear ID, or None when it can't be resolved.
+        pii_doc_id: The ticket's own PII doc, or None for a ticket that only has
+            an entry in the shared go/github-pii doc.
+        state_code: State to search, as returned by determine_state_code.
+        bq_project: GCP project holding normalized_state.
+        sa_email: Service account that can read the PII docs.
+        ctx: Per-run context that records the PII for the scrub.
+    """
+    for text in public_texts:
+        ctx.register_public_text(text)
+    # The PII docs head each entry with the ticket's identifiers.
+    ctx.register_public_text(f"GitHub Linear {linear_id or ''}")
+    ctx.register_public_text(
+        fetch_location_names_text(state_code=state_code, bq_project=bq_project, ctx=ctx)
+    )
+    pii_text = fetch_pii_for_issue(
+        issue_number=str(issue.number),
+        linear_id=linear_id,
+        pii_doc_id=pii_doc_id,
+        sa_email=sa_email,
+        ctx=ctx,
+    )
+    resolved_identifiers = pre_resolve_pii_identifiers(
+        pii_text=pii_text,
+        ticket_identifiers={str(issue.number), *([linear_id] if linear_id else [])},
+        state_code=state_code,
+        bq_project=bq_project,
+        ctx=ctx,
+    )
+    return pii_text, resolved_identifiers
+
+
 def run_agent(
     *,
     issue: GithubIssue,
@@ -1884,45 +1999,32 @@ def run_agent(
     already-reported failure, such as a missing PII doc, apart from a run that
     finished normally.
     """
-    system_prompt = _build_system_prompt(config, state_code, product_areas)
-    ticket_text = (
-        f"**Issue #{issue.number}**\n\n"
-        f"**State:** {state_code.value}\n\n"
-        f"**Filed:** {issue_filed_date.isoformat()} (US/Eastern)\n\n"
-        f"**Issue title:** {issue_title}\n\n"
-        f"**Issue body:**\n{issue_body}"
-    )
-    ctx.register_public_text(system_prompt)
-    ctx.register_public_text(ticket_text)
-    # The PII docs head each entry with the ticket's identifiers.
-    ctx.register_public_text(f"GitHub Linear {linear_id or ''}")
-    ctx.register_public_text(
-        fetch_location_names_text(
-            state_code=state_code, bq_project=config.bq_project, ctx=ctx
-        )
+    system_prompt = build_system_prompt(config, state_code, product_areas)
+    ticket_text = build_ticket_text(
+        issue=issue,
+        state_code=state_code,
+        issue_title=issue_title,
+        issue_body=issue_body,
+        issue_filed_date=issue_filed_date,
     )
     try:
-        pii_text = fetch_pii_for_issue(
-            issue_number=str(issue.number),
+        pii_text, resolved_identifiers = read_and_resolve_pii(
+            issue=issue,
+            public_texts=[system_prompt, ticket_text],
             linear_id=linear_id,
             pii_doc_id=pii_doc_id,
+            state_code=state_code,
+            bq_project=config.bq_project,
             sa_email=config.sa_email,
             ctx=ctx,
         )
     except DiagnosisFailure as e:
         logger.warning("Not diagnosing %s: %s", issue, e)
         return AgentResult(text=e.user_message(), failed=True)
-    resolved_identifiers = pre_resolve_pii_identifiers(
-        pii_text=pii_text,
-        ticket_identifiers={str(issue.number), *([linear_id] if linear_id else [])},
-        state_code=state_code,
-        bq_project=config.bq_project,
-        ctx=ctx,
-    )
     user_message = (
         f"{ticket_text}\n\n"
         f"## PII (private; never repeat it in your response)\n\n{pii_text}\n\n"
-        f"{resolved_identifiers}"
+        f"{resolved_identifiers.to_prompt_section()}"
     )
     return run_agent_loop(
         client=client,
