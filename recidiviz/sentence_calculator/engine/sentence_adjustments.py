@@ -83,6 +83,28 @@ def _term_parts(
     )
 
 
+def _shift_date_by_term(start_date: date, term: Term, *, direction: int) -> date:
+    """Returns start_date moved forward (direction 1) or back (direction -1) by term,
+    applying the days, then the months, then the years as three separate steps.
+
+    This is the order Nevada's OSM uses (it adds days, then months, then years) and
+    it differs from relativedelta(years=..., months=..., days=...), which adds
+    years and months together before the days. The order matters because a month
+    step clamps to the last day of a short month. For example, 2020-01-30 plus 1
+    month 2 days is 2020-03-01 here (Jan 30 + 2 days = Feb 1, + 1 month = Mar 1),
+    but 2020-03-02 with a single relativedelta (Jan 30 + 1 month = Feb 29, + 2 days
+    = Mar 2).
+
+    This is slightly more complicated than directly subtracting a relativedelta with
+    years, months, and days set, but when it differs in length it's likely to be a day
+    shorter.
+    """
+    shifted = start_date + timedelta(days=direction * term.days)
+    shifted += relativedelta(months=direction * term.months)
+    shifted += relativedelta(years=direction * term.years)
+    return shifted
+
+
 def _term_to_days(
     *, term: Term, label: str, start_date: TrackedValue[date], regime: LawRegime
 ) -> TrackedValue[int]:
@@ -90,7 +112,8 @@ def _term_to_days(
 
     With calendar conversion, the term spans the real days from start_date, so a
     one year term starting 2024-01-01 is 366 days (because 2024 is a leap year with
-    366 days). Otherwise it is
+    366 days). The term's days, months and years are added to start_date in that
+    order, as OSM does (see _shift_date_by_term). Otherwise it is
     years * regime.days_per_year + months * regime.days_per_month + days,
     with each product truncated to an int, or with the months read from the
     regime's months_to_days table when it has one.
@@ -105,9 +128,7 @@ def _term_to_days(
     years, months, days = _term_parts(term, label)
 
     if regime.use_calendar_term_conversion:
-        end_date = start_date.value + relativedelta(
-            years=term.years, months=term.months, days=term.days
-        )
+        end_date = _shift_date_by_term(start_date.value, term, direction=1)
         total = (end_date - start_date.value).days
         return TrackedValue(
             value=total,
@@ -156,15 +177,14 @@ def _jail_credit_to_days(
     """Returns the number of days of jail credit term spans. Jail credit is time
     served before the sentence starts, so with calendar conversion it counts back
     from start_date: one month of jail credit on a sentence starting 2024-03-01 is
-    the 29 days of February 2024. Otherwise it converts as _term_to_days does."""
+    the 29 days of February 2024, subtracting days, then months, then years. Otherwise
+    it converts as _term_to_days does."""
     if not regime.use_calendar_term_conversion:
         return _term_to_days(
             term=term, label=label, start_date=start_date, regime=regime
         )
     years, months, days = _term_parts(term, label)
-    credit_start_date = start_date.value - relativedelta(
-        years=term.years, months=term.months, days=term.days
-    )
+    credit_start_date = _shift_date_by_term(start_date.value, term, direction=-1)
     total = (start_date.value - credit_start_date).days
     return TrackedValue(
         value=total,

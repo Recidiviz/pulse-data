@@ -259,6 +259,77 @@ class TestTermToDays(unittest.TestCase):
             ).value,
         )
 
+    def test_calendar_conversion_adds_days_then_months_then_years(self) -> None:
+        regime = _regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            use_calendar_term_conversion=True,
+        )
+
+        # (start date, term, expected days). The expected days are OSM's, which a
+        # single relativedelta(years=, months=, days=) would miss by a day.
+        cases = [
+            # Jan 30 + 2 days = Feb 1, + 1 month = Mar 1.
+            (date(2020, 1, 30), Term(months=1, days=2), 31),
+            # Jan 29 + 1 month = Feb 28 (clamped), + 1 year = Feb 28, 2024.
+            (date(2023, 1, 29), Term(years=1, months=1), 395),
+            # Result is 2026-03-02.
+            (date(2021, 8, 30), Term(years=4, months=6, days=3), 1645),
+        ]
+        for start, term, expected_days in cases:
+            with self.subTest(start=start, term=term):
+                days = _term_to_days(
+                    term=term,
+                    label="S1.original_max_days",
+                    start_date=TrackedValue.input(start, "S1.retro_date"),
+                    regime=regime,
+                )
+                self.assertEqual(expected_days, days.value)
+
+    def test_calendar_conversion_clamps_leap_day_plus_whole_years(self) -> None:
+        regime = _regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            use_calendar_term_conversion=True,
+        )
+
+        days = _term_to_days(
+            term=Term(years=1),
+            label="S1.original_max_days",
+            start_date=TrackedValue.input(date(2024, 2, 29), "S1.retro_date"),
+            regime=regime,
+        )
+
+        # 2024-02-29 + 1 year clamps to 2025-02-28.
+        self.assertEqual(365, days.value)
+
+    def test_calendar_jail_credit_subtracts_days_then_months_then_years(
+        self,
+    ) -> None:
+        regime = _regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            use_calendar_term_conversion=True,
+        )
+
+        jail_credit = _jail_credit_to_days(
+            term=Term(months=1, days=2),
+            label="S1.jail_credit",
+            start_date=TrackedValue.input(date(2024, 3, 31), "S1.start_date"),
+            regime=regime,
+        )
+
+        # Mar 31 - 2 days = Mar 29, - 1 month = Feb 29. A single relativedelta
+        # would clamp Mar 31 - 1 month to Feb 29 first, then subtract 2 days to
+        # reach Feb 27 (33 days).
+        self.assertEqual(31, jail_credit.value)
+        self.assertEqual(
+            "2024-03-31 - 0y 1m 2d = 2024-02-29 (31 days)", jail_credit.formula
+        )
+
     def test_calendar_jail_credit_counts_back_from_start_date(self) -> None:
         regime = _regime(
             term_multipliers=[],
