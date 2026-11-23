@@ -197,6 +197,46 @@ def generate_found_pii_table(
     return tabulate(table_data, headers=headers, tablefmt="github")
 
 
+# Matches files under a tests, test, testdata, fixture, or fixtures directory, and Python
+# test modules by name. The prompt already tells the model to ignore test data, but
+# gpt-oss still rates fixture values HIGH, so the check applies the rule itself.
+_TEST_PATH_REGEX = re.compile(
+    r"(^|/)(tests?|testdata|fixtures?)/|(^|/)test_[^/]*\.py$|_test\.py$"
+)
+
+
+def is_test_path(file_path: str) -> bool:
+    """Returns whether file_path is test code or test data."""
+    return bool(_TEST_PATH_REGEX.search(file_path))
+
+
+def downgrade_test_path_findings(findings: List[dict]) -> List[dict]:
+    """
+    Returns findings with every finding in a test path set to LOW risk, keeping the
+    model's own rating in the context column. For example, these two findings (other
+    keys left out):
+
+        {"risk": "HIGH", "context": "in a csv file", "file": "recidiviz/tests/ingest/fixtures/us_xx/people.csv"}
+        {"risk": "MEDIUM", "context": "in a comment", "file": "recidiviz/tools/export_people.py"}
+
+    come back as:
+
+        {"risk": "LOW", "context": "in a csv file (test path; model rated HIGH)", "file": "recidiviz/tests/ingest/fixtures/us_xx/people.csv"}
+        {"risk": "MEDIUM", "context": "in a comment", "file": "recidiviz/tools/export_people.py"}
+    """
+    downgraded = []
+    for finding in findings:
+        model_risk = str(finding["risk"]).upper()
+        if is_test_path(finding["file"]) and model_risk != "LOW":
+            finding = {
+                **finding,
+                "risk": "LOW",
+                "context": f"{finding['context']} (test path; model rated {model_risk})",
+            }
+        downgraded.append(finding)
+    return downgraded
+
+
 def print_table(findings: List[dict]) -> None:
     """
     Prints a table of PII findings to the console, without the found values, because
@@ -471,12 +511,19 @@ Please manually review these files for potential PII."""
         )
         return 0
 
+    findings = downgrade_test_path_findings(findings)
     print("\033[33m⚠ Potential PII DETECTED (non-blocking).\033[0m")
     print_table(findings)
     write_output("pii_found", "true")
 
     markdown_body = build_markdown_comment(findings, repo, head)
     update_pr_comment(True, pr_number, markdown_body, repo, token)
+
+    if all(is_test_path(finding["file"]) for finding in findings):
+        print(
+            "::notice::Potential PII found only in test paths; it is listed in the PR comment at LOW risk and does not fail the check."
+        )
+        return 0
 
     print("::warning::Potential PII found — please review the PR comment for details.")
     return 1

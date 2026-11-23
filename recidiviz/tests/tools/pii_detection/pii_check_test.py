@@ -342,5 +342,74 @@ class TestPIICheck(unittest.TestCase):
         self.assertIn("Variable names", FIND_PII_PROMPT)
 
 
+class TestTestPathFindings(unittest.TestCase):
+    """Tests for is_test_path and downgrade_test_path_findings."""
+
+    def test_is_test_path_matches_test_code_and_fixtures(self) -> None:
+        self.assertTrue(
+            pii_check.is_test_path("recidiviz/tests/ingest/direct/us_xx/people.csv")
+        )
+        self.assertTrue(pii_check.is_test_path("frontends/app/src/fixtures/staff.json"))
+        self.assertTrue(pii_check.is_test_path("recidiviz/tools/export_people_test.py"))
+        self.assertTrue(pii_check.is_test_path("scripts/test_export_people.py"))
+        self.assertTrue(pii_check.is_test_path("data/testdata/offenders.txt"))
+
+    def test_is_test_path_leaves_production_paths_alone(self) -> None:
+        self.assertFalse(pii_check.is_test_path("recidiviz/tools/export_people.py"))
+        self.assertFalse(pii_check.is_test_path("recidiviz/testing_utils/helpers.py"))
+        self.assertFalse(pii_check.is_test_path("docs/latest_contest.md"))
+        self.assertFalse(
+            pii_check.is_test_path("recidiviz/ingest/direct/regions/us_xx/sample.csv")
+        )
+
+    def test_downgrade_test_path_findings(self) -> None:
+        findings = [
+            {
+                "content": "fake@fake.com",
+                "risk": "HIGH",
+                "context": "in a csv file",
+                "file": "recidiviz/tests/ingest/fixtures/us_xx/people.csv",
+            },
+            {
+                "content": "555-555-5555",
+                "risk": "MEDIUM",
+                "context": "in a comment",
+                "file": "recidiviz/tools/export_people.py",
+            },
+            {
+                "content": "USER_001",
+                "risk": "LOW",
+                "context": "in a string literal",
+                "file": "recidiviz/tests/tools/export_people_test.py",
+            },
+        ]
+
+        self.assertEqual(
+            [
+                {
+                    "content": "fake@fake.com",
+                    "risk": "LOW",
+                    "context": "in a csv file (test path; model rated HIGH)",
+                    "file": "recidiviz/tests/ingest/fixtures/us_xx/people.csv",
+                },
+                # Not a test path, so the model's rating stands.
+                {
+                    "content": "555-555-5555",
+                    "risk": "MEDIUM",
+                    "context": "in a comment",
+                    "file": "recidiviz/tools/export_people.py",
+                },
+                # Already LOW, so the context gets no note.
+                {
+                    "content": "USER_001",
+                    "risk": "LOW",
+                    "context": "in a string literal",
+                    "file": "recidiviz/tests/tools/export_people_test.py",
+                },
+            ],
+            pii_check.downgrade_test_path_findings(findings),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
