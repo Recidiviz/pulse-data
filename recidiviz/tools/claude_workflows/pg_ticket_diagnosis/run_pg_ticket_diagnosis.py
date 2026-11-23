@@ -25,7 +25,7 @@ Features:
 - Reads the ticket's PII from the private Google Doc linked in its body, falling
   back to the shared go/github-pii doc for tickets filed before per-ticket docs
   existed (TODO(OBT-44025): drop that fallback). Refuses to post a diagnosis if
-  it never resolved that PII to a person.
+  it never resolved that PII to a client or staff member.
 - Conditionally loads diagnosis prompts based on product area labels
   (workflows, tasks, insights). Falls back to all three if none specified.
 - Deduplication: skips issues that already have a successful diagnosis comment
@@ -83,6 +83,7 @@ import requests
 from google.auth import impersonated_credentials
 from google.cloud import bigquery
 
+from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.case_triage.edovo.external_id_matching import (
     PERSON_EXTERNAL_ID_ADDRESS,
     strip_leading_zeros,
@@ -98,6 +99,7 @@ from recidiviz.github.github_client import (
 )
 from recidiviz.github.github_issue import GithubIssue
 from recidiviz.issue_tracking.linear.linear_client import linear_client_from_secret
+from recidiviz.issue_tracking.linear.linear_issue import LinearIssue
 from recidiviz.tools.claude_workflows.claude_agent import (
     AgentConfig,
     AgentFailure,
@@ -106,6 +108,7 @@ from recidiviz.tools.claude_workflows.claude_agent import (
     run_agent_loop,
 )
 from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.pii_doc_parser_utils import (
+    IMAGE_PLACEHOLDER,
     extract_pii_doc_id,
     find_issue_section,
     parse_doc,
@@ -138,6 +141,47 @@ TLDR_REVIEW_FOOTER = (
     "- `TLDR-REVIEW: correct`\n"
     "- `TLDR-REVIEW: partly correct | Real cause: <one line>`\n"
     "- `TLDR-REVIEW: wrong | Real cause: <one line>`"
+)
+
+# A capitalized word in a PII doc, taken as a possible name. Apostrophes and
+# hyphens split words, so "O'Brien-Lee" yields "Brien" and "Lee".
+_CAPITALIZED_WORD_REGEX = re.compile(r"\b[A-Z][A-Za-z]+\b")
+_EMAIL_REGEX = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_EMAIL_LOCAL_PART_PIECE_REGEX = re.compile(r"[A-Za-z]{2,}")
+_WORD_REGEX = re.compile(r"[A-Za-z]+")
+# A token in a PII doc that may be a client or staff external ID: 5 to 20
+# letters, digits, and hyphens, at least one of them a digit, and not part of an
+# email or a longer token. A period may follow the token only when it ends a
+# sentence, not when it joins another word. Shorter tokens are mostly years and
+# counts, which could match an unrelated person's ID.
+_ID_LIKE_TOKEN_REGEX = re.compile(
+    r"(?<![\w@.-])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{5,20}(?![\w@-])(?!\.\w)"
+)
+_ISO_DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# A piece of a hyphenated ID-like token that is looked up on its own too, since
+# reporters attach IDs to words ("Smith-123456"): 5 to 20 letters and digits,
+# at least one of them a digit.
+_ID_LIKE_PIECE_REGEX = re.compile(r"^(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{5,20}$")
+# A Linear issue ID ("OBT-12345"). PII docs mention them, and the ticket's own
+# can't always be resolved, so one is never split: "12345" can be some
+# unrelated client's ID.
+_LINEAR_ISSUE_ID_REGEX = re.compile(rf"^{LinearIssue.issue_regex()}$")
+# Names at least this long are also scrubbed with one letter attached on either
+# side, the shape of an email-style handle such as "jdoe" or "doej". Shorter
+# names would catch too many ordinary words that way ("lee" in "flee").
+_MIN_NAME_LENGTH_FOR_HANDLE_MATCH = 4
+
+STATE_PERSON_ADDRESS = BigQueryAddress(
+    dataset_id="normalized_state", table_id="state_person"
+)
+STATE_STAFF_ADDRESS = BigQueryAddress(
+    dataset_id="normalized_state", table_id="state_staff"
+)
+STATE_STAFF_EXTERNAL_ID_ADDRESS = BigQueryAddress(
+    dataset_id="normalized_state", table_id="state_staff_external_id"
+)
+LOCATION_METADATA_ADDRESS = BigQueryAddress(
+    dataset_id="reference_views", table_id="location_metadata_materialized"
 )
 
 # States whose data we are never permitted to query.
@@ -207,7 +251,7 @@ def _load_runtime_config() -> RuntimeConfig:
 
 
 class DiagnosisContext:
-    """Per-run mutable state: BQ client, external ID tracker, and PII progress.
+    """Per-run mutable state: BQ client, the PII to scrub, and PII progress.
 
     Created once in main() and threaded through tool handlers so that
     separate runs (e.g. in tests) don't share state.
@@ -216,11 +260,19 @@ class DiagnosisContext:
     def __init__(self) -> None:
         self._bq_client: bigquery.Client | None = None
         self.known_external_ids: set[str] = set()
-        # Whether fetch_pii ever returned usable PII text.
+        # Possible names read from the PII docs, scrubbed ignoring case unless
+        # they also appear in public_words.
+        self.pii_doc_names: set[str] = set()
+        # Lowercased words from text that is already public or ours (the ticket
+        # title and body, the agent's prompt), which are never scrubbed as names.
+        self.public_words: set[str] = set()
+        # Whether fetch_pii_for_issue ever returned usable PII text.
         self.pii_fetched: bool = False
-        # Whether look_up_person_ids ever resolved a person. main() refuses to
-        # post a diagnosis without this — see the guard in main().
+        # Whether look_up_person_ids ever resolved a person, or look_up_staff_ids
+        # a staff member. main() refuses to post a diagnosis without one of
+        # these; see the guard in main().
         self.person_ids_resolved: bool = False
+        self.staff_ids_resolved: bool = False
 
     def get_bq_client(self) -> bigquery.Client:
         if self._bq_client is None:
@@ -230,12 +282,57 @@ class DiagnosisContext:
     def register_external_ids(self, ids: list[str]) -> None:
         self.known_external_ids.update(s for s in ids if s and s.strip())
 
-    def scrub_known_external_ids(self, text: str) -> str:
-        """Hard-replace any external ID seen during this run with the redaction marker."""
-        if not self.known_external_ids:
-            return text
+    def register_emails(self, emails: list[str]) -> None:
+        """Registers each email and its whole local part for exact-string
+        redaction, and the alphabetic pieces of the local part as names, since
+        the agent may search on any of them. For example, jtesterson2@example.gov
+        registers the email and jtesterson2 as external IDs and jtesterson as a
+        name.
+        """
+        for email in emails:
+            local_part = email.split("@", 1)[0]
+            self.register_external_ids([email, local_part])
+            self.pii_doc_names.update(_EMAIL_LOCAL_PART_PIECE_REGEX.findall(local_part))
+
+    def register_pii_doc_text(self, text: str) -> None:
+        """Registers the names and emails in a PII doc's text for redaction.
+
+        Every capitalized word counts as a possible name, as do the alphabetic
+        pieces of each email's local part, since the agent may search on them
+        (LIKE '%jdoe%'). For example, "Officer: Jane Testerson
+        (jtesterson@example.gov)" registers Officer, Jane, Testerson, and
+        jtesterson as names, and the email and jtesterson as external IDs.
+        Office and other location names the reporter wrote are registered too,
+        and are kept only once register_public_text has seen the state's
+        location names.
+        """
+        text = text.replace(IMAGE_PLACEHOLDER, " ")
+        self.register_emails(_EMAIL_REGEX.findall(text))
+        self.pii_doc_names.update(_CAPITALIZED_WORD_REGEX.findall(text))
+
+    def register_public_text(self, text: str) -> None:
+        """Registers every word in text as public, so it is never scrubbed as a name."""
+        self.public_words.update(w.lower() for w in _WORD_REGEX.findall(text))
+
+    def scrub_known_pii(self, text: str) -> str:
+        """Hard-replaces every external ID seen during this run, and every name
+        read from a PII doc (ignoring case), with the redaction marker."""
         for eid in sorted(self.known_external_ids, key=len, reverse=True):
             text = re.sub(rf"\b{re.escape(eid)}\b", PII_REDACTION_MARKER, text)
+        names = {n for n in self.pii_doc_names if n.lower() not in self.public_words}
+        for name in sorted(names, key=len, reverse=True):
+            # Underscores don't end a name, so a SQL alias like found_jane is
+            # caught too.
+            handle_letter = (
+                "[A-Za-z]?" if len(name) >= _MIN_NAME_LENGTH_FOR_HANDLE_MATCH else ""
+            )
+            text = re.sub(
+                rf"(?<![A-Za-z0-9]){handle_letter}{re.escape(name)}{handle_letter}"
+                rf"(?![A-Za-z0-9])",
+                PII_REDACTION_MARKER,
+                text,
+                flags=re.I,
+            )
         return text
 
 
@@ -396,7 +493,8 @@ class PIINotFoundError(DiagnosisFailure):
 
 
 class PIIUnusableError(DiagnosisFailure):
-    """Raised after the loop when the agent never resolved PII to a person.
+    """Raised after the loop when the agent never resolved PII to a client or
+    staff member.
 
     This is the single enforcement point for "did we actually get PII?". The
     per-tool failures above only fire when a tool is actually called, so they
@@ -407,12 +505,15 @@ class PIIUnusableError(DiagnosisFailure):
 
     HEADLINE = (
         "the agent **never resolved this ticket's PII to a person**, so any "
-        "diagnosis it produced would not be about the reported client."
+        "diagnosis it produced would not be about the reported client or staff "
+        "member."
     )
     GUIDANCE = (
         "Please open the PII doc linked at the top of this ticket and make sure "
         "the affected client's state-issued ID(s) are written there as text — "
-        "screenshots can't be read — then re-run the diagnosis."
+        "screenshots can't be read. For a ticket about a staff member rather "
+        "than a client, write their email or state-issued staff ID instead. "
+        "Then re-run the diagnosis."
     )
 
 
@@ -439,6 +540,23 @@ class PersonIDLookupError(DiagnosisFailure):
         "`recidiviz/tools/deploy/terraform/pg-diagnosis.tf` and deploy. Other "
         "states' rows come through the default state-data group, which the "
         "service account is already in."
+    )
+
+
+class StaffIDLookupError(DiagnosisFailure):
+    """Raised when staff emails or external IDs from PII don't match any staff in BQ."""
+
+    HEADLINE = (
+        "the PII was **fetched successfully**, but the staff emails or IDs it "
+        "contained **could not be resolved to staff IDs in BigQuery**."
+    )
+    GUIDANCE = (
+        "Possible causes:\n"
+        "- The staff email or ID in the PII doc linked at the top of this ticket "
+        "was mistyped, or belongs to a different state than the ticket is "
+        "labelled for.\n"
+        "- The state does not send us this staff member's email, so only their "
+        "state-issued staff ID will match. Add it to the PII doc and re-run."
     )
 
 
@@ -576,6 +694,7 @@ def fetch_pii_for_issue(
     if pii_doc_id:
         try:
             if text := _fetch_ticket_pii_doc(doc_id=pii_doc_id, sa_email=sa_email):
+                ctx.register_pii_doc_text(text)
                 parts.append(f"{TICKET_PII_DOC_LABEL}\n{text}")
         except PIIFetchError as e:
             logger.warning("Could not read the per-ticket PII doc: %s", e)
@@ -585,6 +704,7 @@ def fetch_pii_for_issue(
         if section := _fetch_shared_pii_doc_section(
             issue_number=issue_number, linear_id=linear_id, sa_email=sa_email
         ):
+            ctx.register_pii_doc_text(section)
             parts.append(f"{SHARED_PII_DOC_LABEL}\n{section}")
     except PIIFetchError as e:
         logger.warning("Could not read the shared PII doc: %s", e)
@@ -657,6 +777,36 @@ def _query_rows(
     """
     job = ctx.get_bq_client().query(sql, job_config=job_config)
     return list(islice(job.result(), limit))
+
+
+def fetch_location_names_text(
+    *, state_code: StateCode, bq_project: str, ctx: DiagnosisContext
+) -> str:
+    """Returns every location name and location metadata value for state_code,
+    joined into one string, so the names scrub keeps office and district names.
+
+    For example, in US_MI it returns text like:
+
+        WAYNE/DETROIT GREENFIELD/PROBATION {"supervision_district_name":"REGION 10 - CENTRAL", ...} ...
+    """
+    sql = fix_indent(
+        f"""
+        SELECT STRING_AGG(
+            CONCAT(location_name, ' ', IFNULL(TO_JSON_STRING(location_metadata), '')),
+            ' '
+        ) AS location_names_text
+        FROM `{bq_project}.{LOCATION_METADATA_ADDRESS.to_str()}`
+        WHERE state_code = @state_code
+        """,
+        indent_level=0,
+    )
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[
+            bigquery.ScalarQueryParameter("state_code", "STRING", state_code.value)
+        ]
+    )
+    rows = _query_rows(sql, ctx, job_config=job_config)
+    return rows[0]["location_names_text"] or ""
 
 
 def _format_rows_as_table(rows: list[bigquery.table.Row]) -> str:
@@ -815,6 +965,7 @@ def _query_person_external_id_rows(
         FROM `{bq_project}.{PERSON_EXTERNAL_ID_ADDRESS.to_str()}`
         WHERE state_code = @state_code
             AND {match_column} IN UNNEST(@match_values)
+        ORDER BY person_id, id_type, external_id
         """,
         indent_level=0,
     )
@@ -825,6 +976,33 @@ def _query_person_external_id_rows(
         ]
     )
     return _query_rows(sql, ctx, job_config=job_config)
+
+
+def _find_person_rows(
+    *,
+    external_ids: list[str],
+    state_code: StateCode,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> list[bigquery.table.Row]:
+    """Returns state_person_external_id rows matching external_ids exactly, or,
+    only when none match exactly, matching them with leading zeros ignored."""
+    rows = _query_person_external_id_rows(
+        external_ids=external_ids,
+        state_code=state_code.value,
+        bq_project=bq_project,
+        ctx=ctx,
+        ignore_leading_zeros=False,
+    )
+    if rows:
+        return rows
+    return _query_person_external_id_rows(
+        external_ids=external_ids,
+        state_code=state_code.value,
+        bq_project=bq_project,
+        ctx=ctx,
+        ignore_leading_zeros=True,
+    )
 
 
 def look_up_person_ids(
@@ -872,21 +1050,12 @@ def look_up_person_ids(
         )
 
     try:
-        rows = _query_person_external_id_rows(
+        rows = _find_person_rows(
             external_ids=cleaned_external_ids,
-            state_code=state_code.value,
+            state_code=state_code,
             bq_project=bq_project,
             ctx=ctx,
-            ignore_leading_zeros=False,
         )
-        if not rows:
-            rows = _query_person_external_id_rows(
-                external_ids=cleaned_external_ids,
-                state_code=state_code.value,
-                bq_project=bq_project,
-                ctx=ctx,
-                ignore_leading_zeros=True,
-            )
     except Exception as e:
         logger.exception("BigQuery query failed")
         return f"BigQuery error: {e}"
@@ -903,12 +1072,362 @@ def look_up_person_ids(
     return _format_rows_as_table(rows)
 
 
+def _query_staff_rows(
+    *,
+    staff_identifiers: list[str],
+    state_code: str,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> list[bigquery.table.Row]:
+    """Returns one state_staff row per staff member in state_code whose email
+    (ignoring case) or staff external ID matches any of staff_identifiers.
+    """
+    sql = fix_indent(
+        f"""
+        SELECT staff_id, state_code
+        FROM `{bq_project}.{STATE_STAFF_ADDRESS.to_str()}`
+        WHERE state_code = @state_code
+            AND (
+                LOWER(email) IN UNNEST(@lowercased_identifiers)
+                OR staff_id IN (
+                    SELECT staff_id
+                    FROM `{bq_project}.{STATE_STAFF_EXTERNAL_ID_ADDRESS.to_str()}`
+                    WHERE state_code = @state_code
+                        AND external_id IN UNNEST(@identifiers)
+                )
+            )
+        ORDER BY staff_id
+        """,
+        indent_level=0,
+    )
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[
+            bigquery.ScalarQueryParameter("state_code", "STRING", state_code),
+            bigquery.ArrayQueryParameter(
+                "lowercased_identifiers",
+                "STRING",
+                sorted({i.lower() for i in staff_identifiers}),
+            ),
+            bigquery.ArrayQueryParameter(
+                "identifiers", "STRING", sorted(set(staff_identifiers))
+            ),
+        ]
+    )
+    return _query_rows(sql, ctx, job_config=job_config)
+
+
+def look_up_staff_ids(
+    staff_identifiers: list[str],
+    state_code: StateCode,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> str:
+    """Returns a table of staff_ids for the given staff emails or external IDs.
+
+    A ticket about a staff member rather than a client, such as an officer who
+    shouldn't appear in the Last Login module, has no client ID to resolve.
+    Resolving the staff member here satisfies the guard in main() the same way
+    look_up_person_ids does for a client. For example, given
+    ["Officer.Example@michigan.gov", "EMP0042"] in US_MI it returns:
+
+        staff_id | state_code
+        261400000000000123 | US_MI
+        261400000000000456 | US_MI
+
+    Raises StaffIDLookupError when nothing matches, which aborts the agent loop.
+
+    Args:
+        staff_identifiers: Staff emails or state-issued staff IDs read out of the
+            ticket's PII doc, as the reporter wrote them.
+        state_code: State to search, as returned by determine_state_code.
+        bq_project: GCP project holding normalized_state.
+        ctx: Per-run context, used for the BigQuery client and to record every
+            identifier seen so the redaction sweep can find it later.
+    """
+    cleaned_identifiers = sorted({i.strip() for i in staff_identifiers if i.strip()})
+    ctx.register_external_ids(cleaned_identifiers)
+    if not cleaned_identifiers:
+        raise StaffIDLookupError(
+            f"No usable staff identifiers to look up in state [{state_code.value}]: "
+            f"the PII doc yielded [{len(staff_identifiers)}] value(s), all of them "
+            f"blank."
+        )
+
+    try:
+        rows = _query_staff_rows(
+            staff_identifiers=cleaned_identifiers,
+            state_code=state_code.value,
+            bq_project=bq_project,
+            ctx=ctx,
+        )
+    except Exception as e:
+        logger.exception("BigQuery query failed")
+        return f"BigQuery error: {e}"
+    if not rows:
+        # Surfaced verbatim in a public GitHub comment, so it omits the identifiers.
+        raise StaffIDLookupError(
+            f"No staff found in state [{state_code.value}] for the "
+            f"[{len(cleaned_identifiers)}] staff email(s) or ID(s) read from the "
+            f"PII doc."
+        )
+    ctx.staff_ids_resolved = True
+    return _format_rows_as_table(rows)
+
+
+def extract_id_like_values(*, pii_text: str, ticket_identifiers: set[str]) -> set[str]:
+    """Returns every ID-like token in pii_text, plus each ID-like piece of a
+    hyphenated one, skipping ISO dates and the ticket's own identifiers.
+
+    For example, "TDCJ 01234567; Doe-123456; seen 2026-10-19" returns
+    {"01234567", "Doe-123456", "123456"}. A Linear issue ID such as "OBT-12345"
+    is never split, so it never yields "12345".
+    """
+    values: set[str] = set()
+    for token in _ID_LIKE_TOKEN_REGEX.findall(pii_text):
+        if _ISO_DATE_REGEX.match(token) or token in ticket_identifiers:
+            continue
+        values.add(token)
+        if "-" in token and not _LINEAR_ISSUE_ID_REGEX.match(token):
+            values.update(
+                piece for piece in token.split("-") if _ID_LIKE_PIECE_REGEX.match(piece)
+            )
+    return values
+
+
+def pre_resolve_pii_identifiers(
+    *,
+    pii_text: str,
+    ticket_identifiers: set[str],
+    state_code: StateCode,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> str:
+    """Looks up every email and ID-like value in the PII docs as a client or a
+    staff member before the agent starts, and returns the results as a section
+    for the agent's first message.
+
+    Doing this in code means every run starts from the same resolved people, and
+    a match satisfies the guard in main() however the agent reads the doc. For
+    example, a doc reading "Supervisor: jdoe@example.gov, staff ID EMP00042"
+    returns a section like:
+
+        ## Identifiers resolved from the PII doc
+        ...
+        Staff:
+        staff_id | state_code
+        261400000000000123 | US_MI
+
+    Values that match nobody are left for the agent, which can still call the
+    lookup tools on anything this missed.
+
+    Args:
+        pii_text: The PII docs' text, as fetch_pii_for_issue returns it.
+        ticket_identifiers: The ticket's own GitHub issue number and Linear ID,
+            which head its entry in the legacy shared PII doc. They are skipped,
+            so they are neither looked up nor scrubbed from the comment.
+        state_code: State to search, as returned by determine_state_code.
+        bq_project: GCP project holding normalized_state.
+        ctx: Per-run context, used for the BigQuery client and to record every
+            value looked up so the redaction sweep can find it later.
+    """
+    emails = sorted(set(_EMAIL_REGEX.findall(pii_text)))
+    id_tokens = sorted(
+        extract_id_like_values(pii_text=pii_text, ticket_identifiers=ticket_identifiers)
+    )
+    ctx.register_emails(emails)
+    ctx.register_external_ids(id_tokens)
+
+    person_rows = (
+        _find_person_rows(
+            external_ids=id_tokens,
+            state_code=state_code,
+            bq_project=bq_project,
+            ctx=ctx,
+        )
+        if id_tokens
+        else []
+    )
+    staff_identifiers = emails + id_tokens
+    staff_rows = (
+        _query_staff_rows(
+            staff_identifiers=staff_identifiers,
+            state_code=state_code.value,
+            bq_project=bq_project,
+            ctx=ctx,
+        )
+        if staff_identifiers
+        else []
+    )
+    if person_rows:
+        ctx.register_external_ids([str(r["external_id"]) for r in person_rows])
+        ctx.person_ids_resolved = True
+    if staff_rows:
+        ctx.staff_ids_resolved = True
+    logger.info(
+        "Pre-resolved %d client row(s) and %d staff row(s) from %d email(s) and "
+        "%d ID-like value(s) in the PII doc",
+        len(person_rows),
+        len(staff_rows),
+        len(emails),
+        len(id_tokens),
+    )
+
+    no_match = "None of them matched."
+    return "\n".join(
+        [
+            "## Identifiers resolved from the PII doc",
+            "",
+            f"Before you started, the script looked up the [{len(emails)}] email(s) "
+            f"and [{len(id_tokens)}] ID-like value(s) in the PII doc as clients and "
+            "as staff.",
+            "",
+            "Clients:",
+            _format_rows_as_table(person_rows) if person_rows else no_match,
+            "",
+            "Staff:",
+            _format_rows_as_table(staff_rows) if staff_rows else no_match,
+        ]
+    )
+
+
+def _query_name_match_rows(
+    *,
+    names: list[tuple[str, str]],
+    state_code: str,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> list[bigquery.table.Row]:
+    """Returns, for each name in names that matches anyone in state_code, the
+    number of clients and staff it matches and up to 5 of them.
+
+    A name matches when the surname is equal and the first given name is equal,
+    both ignoring case, so ("Jane", "Doe") matches a stored "Jane Marie Doe".
+    """
+    sql = fix_indent(
+        f"""
+        WITH wanted_names AS (
+            SELECT
+                name_index,
+                LOWER(TRIM(given_name)) AS given_name,
+                LOWER(TRIM(surname)) AS surname
+            FROM UNNEST(@given_names) AS given_name WITH OFFSET name_index
+            JOIN UNNEST(@surnames) AS surname WITH OFFSET surname_index
+                ON name_index = surname_index
+        ),
+        people AS (
+            SELECT 'client' AS kind, person_id AS id, full_name
+            FROM `{bq_project}.{STATE_PERSON_ADDRESS.to_str()}`
+            WHERE state_code = @state_code
+            UNION ALL
+            SELECT 'staff' AS kind, staff_id AS id, full_name
+            FROM `{bq_project}.{STATE_STAFF_ADDRESS.to_str()}`
+            WHERE state_code = @state_code
+        )
+        SELECT
+            w.name_index,
+            COUNT(*) AS n_matches,
+            ARRAY_TO_STRING(
+                ARRAY_AGG(
+                    CONCAT(p.kind, ':', CAST(p.id AS STRING)) ORDER BY p.kind, p.id
+                    LIMIT 5
+                ),
+                ', '
+            ) AS candidates
+        FROM wanted_names w
+        JOIN people p
+            ON LOWER(JSON_VALUE(p.full_name, '$.surname')) = w.surname
+            -- SAFE_OFFSET absorbs only a stored name with no given names, which
+            -- then matches nothing.
+            AND SPLIT(LOWER(JSON_VALUE(p.full_name, '$.given_names')), ' ')[
+                SAFE_OFFSET(0)
+            ] = SPLIT(w.given_name, ' ')[OFFSET(0)]
+        GROUP BY w.name_index
+        """,
+        indent_level=0,
+    )
+    job_config = bigquery.QueryJobConfig(
+        query_parameters=[
+            bigquery.ScalarQueryParameter("state_code", "STRING", state_code),
+            bigquery.ArrayQueryParameter(
+                "given_names", "STRING", [given for given, _ in names]
+            ),
+            bigquery.ArrayQueryParameter(
+                "surnames", "STRING", [surname for _, surname in names]
+            ),
+        ]
+    )
+    return _query_rows(sql, ctx, job_config=job_config)
+
+
+def look_up_ids_by_name(
+    names: list[dict[str, str]],
+    state_code: StateCode,
+    bq_project: str,
+    ctx: DiagnosisContext,
+) -> str:
+    """Returns, for each name, how many clients and staff in state_code have it,
+    and their person_id or staff_id.
+
+    For a PII doc that names people without any ID or email. A name that matches
+    exactly one person satisfies the guard in main() like an ID lookup does; a
+    name shared by several people does not, since picking one would be a guess.
+    For example, given [{"given_names": "Jane", "surname": "Doe"},
+    {"given_names": "Sam", "surname": "Lee"}] it returns:
+
+        name_index | n_matches | candidates
+        0 | 1 | staff:261400000000000123
+        1 | 3 | client:487200000000000001, client:487200000000000002, staff:261400000000000456
+
+    Args:
+        names: Names read out of the ticket's PII doc, each a dict with
+            "given_names" and "surname".
+        state_code: State to search, as returned by determine_state_code.
+        bq_project: GCP project holding normalized_state.
+        ctx: Per-run context, used for the BigQuery client and to record every
+            name seen so the redaction sweep can find it later.
+    """
+    name_pairs = [
+        (name["given_names"].strip(), name["surname"].strip())
+        for name in names
+        if name["given_names"].strip() and name["surname"].strip()
+    ]
+    for given, surname in name_pairs:
+        ctx.pii_doc_names.update(_WORD_REGEX.findall(f"{given} {surname}"))
+    if not name_pairs:
+        return "No names to look up: every name needs both given_names and surname."
+
+    try:
+        rows = _query_name_match_rows(
+            names=name_pairs,
+            state_code=state_code.value,
+            bq_project=bq_project,
+            ctx=ctx,
+        )
+    except Exception as e:
+        logger.exception("BigQuery query failed")
+        return f"BigQuery error: {e}"
+
+    rows_by_index = {r["name_index"]: r for r in rows}
+    lines = ["name_index | n_matches | candidates"]
+    for index in range(len(name_pairs)):
+        if index not in rows_by_index:
+            lines.append(f"{index} | 0 |")
+            continue
+        row = rows_by_index[index]
+        lines.append(f"{index} | {row['n_matches']} | {row['candidates']}")
+        if row["n_matches"] != 1:
+            continue
+        if row["candidates"].startswith("staff:"):
+            ctx.staff_ids_resolved = True
+        else:
+            ctx.person_ids_resolved = True
+    return "\n".join(lines)
+
+
 def _build_tool_handlers(
     config: RuntimeConfig,
     state_code: StateCode,
     ctx: DiagnosisContext,
-    linear_id: str | None,
-    pii_doc_id: str | None,
 ) -> dict[str, Callable[[dict[str, Any]], str]]:
     """Build the tool-name → handler dict, closing over runtime config and context."""
     return {
@@ -916,15 +1435,14 @@ def _build_tool_handlers(
         "get_table_schema": lambda args: get_table_schema(
             args["dataset"], args["table"], ctx
         ),
-        "fetch_pii": lambda args: fetch_pii_for_issue(
-            issue_number=args["issue_number"],
-            linear_id=linear_id,
-            pii_doc_id=pii_doc_id,
-            sa_email=config.sa_email,
-            ctx=ctx,
-        ),
         "look_up_person_ids": lambda args: look_up_person_ids(
             args["external_ids"], state_code, config.bq_project, ctx
+        ),
+        "look_up_staff_ids": lambda args: look_up_staff_ids(
+            args["staff_identifiers"], state_code, config.bq_project, ctx
+        ),
+        "look_up_ids_by_name": lambda args: look_up_ids_by_name(
+            args["names"], state_code, config.bq_project, ctx
         ),
         "search_codebase": lambda args: search_codebase(
             args["query"], config.repo_path, args.get("path")
@@ -967,22 +1485,8 @@ TOOLS = [
         },
     },
     {
-        "name": "fetch_pii",
-        "description": "Fetch PII details (names, external IDs) for a GitHub issue. Reads both the ticket's own private PII Google Doc and the legacy shared go/github-pii doc, and returns whatever either holds, labelled by source — so check both sections for client IDs.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "issue_number": {
-                    "type": "string",
-                    "description": "The GitHub issue number (e.g. '12097').",
-                }
-            },
-            "required": ["issue_number"],
-        },
-    },
-    {
         "name": "look_up_person_ids",
-        "description": "Look up internal person_ids from external IDs (e.g. SID numbers, TDCJ numbers) in this ticket's state. Use this after fetch_pii to convert external IDs to person_ids for subsequent queries.",
+        "description": "Look up internal person_ids from external IDs (e.g. SID numbers, TDCJ numbers) in this ticket's state. Use this for client IDs in the PII that the script didn't already resolve.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -993,6 +1497,49 @@ TOOLS = [
                 },
             },
             "required": ["external_ids"],
+        },
+    },
+    {
+        "name": "look_up_staff_ids",
+        "description": "Look up internal staff_ids from staff emails or state-issued staff IDs in this ticket's state. Use this for staff the script didn't already resolve, when the ticket is about a staff member (an officer, supervisor, or other user) rather than a client.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "staff_identifiers": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Staff emails or staff external IDs from the PII doc, exactly as written there (e.g. ['officer@example.gov', 'EMP-0001']). Emails match ignoring case.",
+                },
+            },
+            "required": ["staff_identifiers"],
+        },
+    },
+    {
+        "name": "look_up_ids_by_name",
+        "description": "Look up clients and staff in this ticket's state by name, for a PII doc that names people without any ID or email. Returns, per name, how many people have it and their person_id or staff_id. Use this instead of matching names in run_bq_query, and never put a name into SQL.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "given_names": {
+                                "type": "string",
+                                "description": "First name as the PII doc writes it (e.g. 'Jane').",
+                            },
+                            "surname": {
+                                "type": "string",
+                                "description": "Last name as the PII doc writes it (e.g. 'Doe').",
+                            },
+                        },
+                        "required": ["given_names", "surname"],
+                    },
+                    "description": "Names from the PII doc. Each matches on surname and first given name, ignoring case.",
+                },
+            },
+            "required": ["names"],
         },
     },
     {
@@ -1188,10 +1735,11 @@ this date — the most recent row in a table is not necessarily today.
 
 1. run_bq_query — Run SQL queries against BigQuery.
 2. get_table_schema — Get column names and types for a BQ table.
-3. fetch_pii — Fetch PII (names, external IDs) for a GitHub issue from every doc we hold for it.
-4. look_up_person_ids — Convert external IDs from PII to internal person_ids via BigQuery.
-5. search_codebase — Grep the local pulse-data repo checkout. Returns file paths and matching lines.
-6. read_repo_file — Read a file from the local repo checkout by path.
+3. look_up_person_ids — Convert client external IDs from PII to internal person_ids via BigQuery.
+4. look_up_staff_ids — Convert staff emails or staff IDs from PII to internal staff_ids via BigQuery.
+5. look_up_ids_by_name — Find the person_id or staff_id for a name in the PII.
+6. search_codebase — Grep the local pulse-data repo checkout. Returns file paths and matching lines.
+7. read_repo_file — Read a file from the local repo checkout by path.
 
 ## Codebase conventions
 
@@ -1211,13 +1759,17 @@ codebase search, and skip the "Determine the state code" part of Step 2.
 
 ## Investigation Steps
 
-### Step 1: Fetch PII
+### Step 1: Read the PII
 
-Use fetch_pii to get external IDs for the affected people. You need these to look up person_ids.
-It reads every doc we hold for the ticket — its own private PII doc, and the legacy shared
-go/github-pii doc — and returns them labelled by source, so you never need to open any link
-yourself. **Read every section it returns before concluding there are no IDs**: reporters are
-mid-migration between the two docs, so the client's ID is often in only one of them.
+The first message already holds the ticket's PII, read from every doc we hold
+for it (its own private PII doc and the legacy shared go/github-pii doc),
+labelled by source. **Read every section before concluding there are no
+identifiers**: reporters are mid-migration between the two docs, so an ID is
+often in only one of them.
+
+Below the PII, "Identifiers resolved from the PII doc" lists the clients and
+staff the script already found by looking up every email and ID-like value in
+it. Start from those. You only need the lookup tools for identifiers it missed.
 
 ### Step 2: Extract key details from the ticket
 
@@ -1225,9 +1777,10 @@ mid-migration between the two docs, so the client's ID is often in only one of t
 
 If you're not confident which task/opportunity is the right match, pick the best candidate and proceed.
 
-### Step 3: Look up person IDs
+### Step 3: Look up anyone the script didn't resolve
 
-Use the look_up_person_ids tool with the external IDs from the PII doc. It searches
+If the resolved identifiers already cover the people the ticket is about, skip
+to Step 4. Otherwise, use the look_up_person_ids tool with the external IDs from the PII doc. It searches
 {state_code.value} and returns person_id, external_id, id_type, and state_code for each match.
 
 Pass the IDs exactly as the PII doc writes them. The tool ignores leading zeros on
@@ -1239,6 +1792,19 @@ In some cases, two `person_id` values may be associated with the same
 disambiguate by querying `{bq_project}.normalized_state.state_person` for the
 candidate `person_id`s and matching `full_name` against the name in the PII
 doc entry — then use the matched `person_id` for subsequent queries.
+
+**Tickets about a staff member, not a client.** Some tickets are about an
+officer, supervisor, or other user (e.g. someone who shouldn't appear in a
+module, or a user with the wrong role), and their PII doc names only staff.
+For those, call look_up_staff_ids with the staff emails or staff IDs from the
+PII doc instead, and investigate using the returned `staff_id`s. If the doc
+names both a client and staff, look up both.
+
+**PII docs that only give names.** When the doc names people without any ID or
+email, call look_up_ids_by_name with those names. A name that matches exactly
+one person gives you their person_id or staff_id; a name several people share
+is ambiguous, so say so rather than picking one. Never match names yourself
+with run_bq_query, and never put a name into SQL.
 
 ### Step 4: Investigate and diagnose
 
@@ -1258,17 +1824,19 @@ recommends that a human investigate manually.
 ## Important Notes
 
 - **NEVER include PII in your final response.** No names, no external IDs (SIDs, TDCJ numbers, SSNs),
-  no email addresses. PII from fetch_pii is for your investigation only — strip it before responding.
-  Use ONLY internal person_ids (large numeric IDs from our database). Person IDs are NOT PII.
+  no email addresses. The PII in the first message is for your investigation only — strip it before responding.
+  Use ONLY internal person_ids and staff_ids (large numeric IDs from our database). These are NOT PII.
 - **Do NOT SELECT external_id (or aliased names like SID_Number, TDCJ_Number) in any query whose
   output you will echo back in the diagnosis.** Project only person_id when identifying individuals.
   If you need the external_id to join on, do the join in a subquery / CTE and project person_id out
   of the outer SELECT.
-- **If you cannot get usable client IDs, STOP.** If fetch_pii returns no external IDs (e.g.
-  the doc holds only screenshots), say plainly that the ticket's PII doc has no usable client
-  IDs and that a human needs to fill it in. Do NOT substitute a pipeline-level or
-  state-wide diagnosis — an answer about the state's data in general reads as an answer about
-  this client, which is worse than reporting that you were blocked.
+- **Names, emails, and IDs all count as identifiers.** Resolve whatever the PII holds, with
+  the resolved identifiers from the first message and the lookup tools. STOP only if nothing
+  in the PII resolves to a client or staff member (e.g. the doc holds only screenshots, or
+  every name is ambiguous): then say plainly that a human needs to add an ID or email to the
+  PII doc. Do NOT substitute a pipeline-level or state-wide diagnosis — an answer about the
+  state's data in general reads as an answer about this ticket's people, which is worse than
+  reporting that you were blocked.
 - Follow the output format in "Present diagnosis results" exactly.
 - Only include queries you actually ran and got results for. Never guess SQL syntax.
 - Always use `{bq_project}` as the GCP project in all SQL queries.
@@ -1289,24 +1857,58 @@ def run_agent(
     linear_id: str | None,
     pii_doc_id: str | None,
 ) -> AgentResult:
-    """Run the diagnosis agentic loop and return its result.
+    """Reads and resolves the ticket's PII, runs the diagnosis agentic loop, and
+    returns its result.
 
     Returns the whole AgentResult, not just the text, so main() can tell an
-    already-reported failure apart from a run that finished normally.
+    already-reported failure, such as a missing PII doc, apart from a run that
+    finished normally.
     """
+    system_prompt = _build_system_prompt(config, state_code, product_areas)
+    ticket_text = (
+        f"**Issue #{issue.number}**\n\n"
+        f"**State:** {state_code.value}\n\n"
+        f"**Issue title:** {issue_title}\n\n"
+        f"**Issue body:**\n{issue_body}"
+    )
+    ctx.register_public_text(system_prompt)
+    ctx.register_public_text(ticket_text)
+    # The PII docs head each entry with the ticket's identifiers.
+    ctx.register_public_text(f"GitHub Linear {linear_id or ''}")
+    ctx.register_public_text(
+        fetch_location_names_text(
+            state_code=state_code, bq_project=config.bq_project, ctx=ctx
+        )
+    )
+    try:
+        pii_text = fetch_pii_for_issue(
+            issue_number=str(issue.number),
+            linear_id=linear_id,
+            pii_doc_id=pii_doc_id,
+            sa_email=config.sa_email,
+            ctx=ctx,
+        )
+    except DiagnosisFailure as e:
+        logger.warning("Not diagnosing %s: %s", issue, e)
+        return AgentResult(text=e.user_message(), failed=True)
+    resolved_identifiers = pre_resolve_pii_identifiers(
+        pii_text=pii_text,
+        ticket_identifiers={str(issue.number), *([linear_id] if linear_id else [])},
+        state_code=state_code,
+        bq_project=config.bq_project,
+        ctx=ctx,
+    )
+    user_message = (
+        f"{ticket_text}\n\n"
+        f"## PII (private; never repeat it in your response)\n\n{pii_text}\n\n"
+        f"{resolved_identifiers}"
+    )
     return run_agent_loop(
         client=client,
-        system_prompt=_build_system_prompt(config, state_code, product_areas),
-        user_message=(
-            f"**Issue #{issue.number}**\n\n"
-            f"**State:** {state_code.value}\n\n"
-            f"**Issue title:** {issue_title}\n\n"
-            f"**Issue body:**\n{issue_body}"
-        ),
+        system_prompt=system_prompt,
+        user_message=user_message,
         tools=TOOLS,
-        tool_handlers=_build_tool_handlers(
-            config, state_code, ctx, linear_id, pii_doc_id
-        ),
+        tool_handlers=_build_tool_handlers(config, state_code, ctx),
         config=AgentConfig(model=MODEL, max_iterations=MAX_AGENT_ITERATIONS),
         summary_instruction=(
             "You've reached the maximum number of investigation steps. "
@@ -1455,19 +2057,22 @@ def main() -> None:
             pii_doc_id=issue_content.pii_doc_id,
         )
         # A run that finished normally but never resolved the ticket's PII to a
-        # person didn't diagnose this client's problem, whatever it wrote — post
-        # the blocker instead of the speculation. `failed` runs already carry a
-        # more specific message (e.g. which doc was empty), so leave those be.
-        if not result.failed and not ctx.person_ids_resolved:
+        # client or staff member didn't diagnose the reported problem, whatever
+        # it wrote — post the blocker instead of the speculation. `failed` runs
+        # already carry a more specific message (e.g. which doc was empty), so
+        # leave those be.
+        if not result.failed and not (
+            ctx.person_ids_resolved or ctx.staff_ids_resolved
+        ):
             logger.warning(
-                "Discarding diagnosis for %s: person IDs were never resolved "
-                "(pii_fetched=%s)",
+                "Discarding diagnosis for %s: neither person nor staff IDs were "
+                "resolved (pii_fetched=%s)",
                 issue,
                 ctx.pii_fetched,
             )
             detail = (
                 "The agent read PII for this ticket but never resolved it to a "
-                "person in BigQuery."
+                "client or staff member in BigQuery."
                 if ctx.pii_fetched
                 else "The agent never successfully read any PII for this ticket."
             )
@@ -1479,7 +2084,7 @@ def main() -> None:
         comment = f"{result.text}{result.footer()}"
         logger.info("Scrubbing PII from comment before posting...")
         scrubbed = scrub_pii_from_comment(comment, client)
-        scrubbed = ctx.scrub_known_external_ids(scrubbed)
+        scrubbed = ctx.scrub_known_pii(scrubbed)
         # Truncate the diagnosis (not the footers) so the review prompt and the
         # Cloud Build logs link always survive the 65k-char comment cap.
         diagnosis_budget = (
@@ -1496,9 +2101,9 @@ def main() -> None:
     except Exception as e:
         logger.exception("Failed to process %s", issue)
         # Surface the error type and message so a failure isn't a contentless
-        # "it failed." Scrub any external IDs seen this run; person_ids are not
-        # PII. Most failures here are infra (model/API/auth errors) with no PII.
-        detail = ctx.scrub_known_external_ids(f"{type(e).__name__}: {e}")
+        # "it failed." Scrub any external IDs and PII doc names seen this run;
+        # person_ids are not PII. Most failures here are infra (model/API/auth errors) with no PII.
+        detail = ctx.scrub_known_pii(f"{type(e).__name__}: {e}")
         try:
             _post_marked_comment(
                 issue,

@@ -32,6 +32,9 @@ from recidiviz.issue_tracking.linear.linear_issue import LinearIssue
 from recidiviz.tools.claude_workflows.pg_ticket_diagnosis import (
     run_pg_ticket_diagnosis as run_pg,
 )
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.pii_doc_parser_utils import (
+    IMAGE_PLACEHOLDER,
+)
 
 _MODULE = run_pg.__name__
 _ISSUE = GithubIssue(repo="Recidiviz/pulse-data", number=88494)
@@ -291,6 +294,22 @@ class TestFetchPiiForIssue(unittest.TestCase):
             pii = self._fetch(_DOC_ID)
         self.assertIn("TEST-CLIENT-ID-1", pii)
 
+    def test_registers_the_names_in_both_docs_for_redaction(self) -> None:
+        with mock.patch.object(
+            run_pg,
+            "_fetch_doc",
+            self._docs(
+                ticket=["Supervisor: Jane Testerson"],
+                shared=["#88494", "User: Quentin Examplar"],
+            ),
+        ):
+            self._fetch(_DOC_ID)
+
+        self.assertEqual(
+            f"{run_pg.PII_REDACTION_MARKER} and {run_pg.PII_REDACTION_MARKER}",
+            self.ctx.scrub_known_pii("Testerson and Examplar"),
+        )
+
     def test_raises_fetch_error_when_every_source_errors(self) -> None:
         with mock.patch.object(
             run_pg, "_fetch_doc", side_effect=run_pg.PIIFetchError("boom")
@@ -365,6 +384,29 @@ class TestMainRefusesUnresolvedDiagnosis(unittest.TestCase):
             return run_pg.AgentResult(text=self.DIAGNOSIS)
 
         mock_run_agent.side_effect = _resolve_and_diagnose
+
+        run_pg.main()
+
+        posted = mock_post.call_args.args[1]
+        self.assertIn("ingesting normally", posted)
+
+    @mock.patch(f"{_MODULE}.scrub_pii_from_comment", side_effect=lambda text, _: text)
+    @mock.patch(f"{_MODULE}._post_marked_comment")
+    @mock.patch(f"{_MODULE}.run_agent")
+    def test_posts_diagnosis_when_only_staff_ids_were_resolved(
+        self,
+        mock_run_agent: mock.MagicMock,
+        mock_post: mock.MagicMock,
+        _mock_scrub: mock.MagicMock,
+    ) -> None:
+        # A ticket about a staff member has no client to resolve.
+        def _resolve_staff_and_diagnose(**kwargs: object) -> object:
+            ctx = kwargs["ctx"]
+            assert isinstance(ctx, run_pg.DiagnosisContext)
+            ctx.staff_ids_resolved = True
+            return run_pg.AgentResult(text=self.DIAGNOSIS)
+
+        mock_run_agent.side_effect = _resolve_staff_and_diagnose
 
         run_pg.main()
 
@@ -676,6 +718,425 @@ class TestLookUpPersonIds(unittest.TestCase):
 
         self.assertIn(self.UNPADDED_ID, self.ctx.known_external_ids)
         self.assertIn(self.STORED_ID, self.ctx.known_external_ids)
+
+
+class TestScrubKnownPii(unittest.TestCase):
+    """Tests for DiagnosisContext.scrub_known_pii, the deterministic redaction
+    applied after the model scrub and before anything is posted."""
+
+    MARKER = run_pg.PII_REDACTION_MARKER
+
+    def setUp(self) -> None:
+        self.ctx = run_pg.DiagnosisContext()
+
+    def test_names_are_scrubbed_ignoring_case(self) -> None:
+        self.ctx.register_pii_doc_text("Supervisor missing: Jane Testerson")
+        self.ctx.register_public_text("The supervisor count is off")
+
+        self.assertEqual(
+            f"WHERE LOWER(full_name) LIKE '%{self.MARKER}%' AND "
+            f"LOWER(full_name) LIKE '%{self.MARKER}%' AS {self.MARKER}_matches",
+            self.ctx.scrub_known_pii(
+                "WHERE LOWER(full_name) LIKE '%testerson%' AND "
+                "LOWER(full_name) LIKE '%jane%' AS JANE_matches"
+            ),
+        )
+
+    def test_public_words_are_kept(self) -> None:
+        self.ctx.register_pii_doc_text("Supervisor missing: Jane Testerson")
+        self.ctx.register_public_text("The supervisor count is off")
+
+        self.assertEqual(
+            f"The supervisor {self.MARKER} is missing.",
+            self.ctx.scrub_known_pii("The supervisor Testerson is missing."),
+        )
+
+    def test_emails_and_their_local_parts_are_scrubbed(self) -> None:
+        self.ctx.register_pii_doc_text("Reported by jtesterson2@example.gov")
+
+        self.assertEqual(
+            f"Email {self.MARKER}; matched on '{self.MARKER}%'.",
+            self.ctx.scrub_known_pii(
+                "Email jtesterson2@example.gov; matched on 'jtesterson%'."
+            ),
+        )
+
+    def test_an_email_handle_with_a_digit_is_scrubbed(self) -> None:
+        self.ctx.register_pii_doc_text("Reported by jtesterson2@example.gov")
+
+        self.assertEqual(
+            f"handle {self.MARKER} not in state_staff",
+            self.ctx.scrub_known_pii("handle jtesterson2 not in state_staff"),
+        )
+
+    def test_the_image_placeholder_is_not_a_name(self) -> None:
+        self.ctx.register_pii_doc_text(f"Screenshot: {IMAGE_PLACEHOLDER}")
+
+        self.assertEqual(
+            "The IMAGE could not be read.",
+            self.ctx.scrub_known_pii("The IMAGE could not be read."),
+        )
+
+    def test_a_handle_built_from_a_name_is_scrubbed(self) -> None:
+        self.ctx.register_pii_doc_text("Missing supervisor: Jane Testerson")
+
+        self.assertEqual(
+            f"LIKE '{self.MARKER}%' OR LIKE '{self.MARKER}%'",
+            self.ctx.scrub_known_pii("LIKE 'testersonj%' OR LIKE 'jtesterson%'"),
+        )
+
+    def test_short_names_need_a_whole_word_match(self) -> None:
+        self.ctx.register_pii_doc_text("Officer: Bo Lee")
+
+        self.assertEqual(
+            f"{self.MARKER} {self.MARKER} may flee; Bob is fine.",
+            self.ctx.scrub_known_pii("Bo Lee may flee; Bob is fine."),
+        )
+
+    def test_location_names_are_kept(self) -> None:
+        self.ctx.register_pii_doc_text("Lahser office: Jane Testerson")
+        with mock.patch.object(
+            run_pg,
+            "_query_rows",
+            return_value=[
+                {
+                    "location_names_text": (
+                        'WAYNE/DETROIT LAHSER/PROBATION {"supervision_district_name":'
+                        '"REGION 10 - CENTRAL"}'
+                    )
+                }
+            ],
+        ):
+            self.ctx.register_public_text(
+                run_pg.fetch_location_names_text(
+                    state_code=StateCode.US_MI,
+                    bq_project="recidiviz-staging",
+                    ctx=self.ctx,
+                )
+            )
+
+        self.assertEqual(
+            f"{self.MARKER} is recorded at WAYNE/DETROIT LAHSER/PROBATION.",
+            self.ctx.scrub_known_pii(
+                "Testerson is recorded at WAYNE/DETROIT LAHSER/PROBATION."
+            ),
+        )
+
+
+class TestPreResolvePiiIdentifiers(unittest.TestCase):
+    """Tests for pre_resolve_pii_identifiers, which looks up the PII doc's
+    emails and ID-like values before the agent starts."""
+
+    STATE_CODE = StateCode.US_MI
+    PII_TEXT = (
+        "#88494 OBT-12345\n"
+        "Supervisor: Jane Testerson (jtesterson@example.gov)\n"
+        "Client DOC: 0012345, seen 2026-10-19 at unit 4B\n"
+        "Count was off by 2026"
+    )
+
+    def setUp(self) -> None:
+        self.ctx = run_pg.DiagnosisContext()
+
+    def _pre_resolve(self) -> str:
+        return run_pg.pre_resolve_pii_identifiers(
+            pii_text=self.PII_TEXT,
+            ticket_identifiers={"88494", "OBT-12345"},
+            state_code=self.STATE_CODE,
+            bq_project="recidiviz-staging",
+            ctx=self.ctx,
+        )
+
+    def test_looks_up_only_emails_and_id_like_values(self) -> None:
+        with mock.patch.object(
+            run_pg, "_find_person_rows", return_value=[]
+        ) as mock_person, mock.patch.object(
+            run_pg, "_query_staff_rows", return_value=[]
+        ) as mock_staff:
+            self._pre_resolve()
+
+        self.assertEqual(["0012345"], mock_person.call_args.kwargs["external_ids"])
+        self.assertEqual(
+            "Issue #88494 (Linear OBT-12345)",
+            self.ctx.scrub_known_pii("Issue #88494 (Linear OBT-12345)"),
+        )
+        self.assertEqual(
+            ["jtesterson@example.gov", "0012345"],
+            mock_staff.call_args.kwargs["staff_identifiers"],
+        )
+
+    def test_a_hyphenated_id_is_looked_up_whole_and_by_piece(self) -> None:
+        self.assertEqual(
+            # EMP-00042 has the shape of a Linear issue ID, so it isn't split.
+            {"01234567", "Doe-123456", "123456", "EMP-00042"},
+            run_pg.extract_id_like_values(
+                pii_text=(
+                    "TDCJ 01234567; Doe-123456; staff EMP-00042; "
+                    "seen 2026-10-19; ticket OBT-12345"
+                ),
+                ticket_identifiers={"OBT-12345"},
+            ),
+        )
+
+    def test_an_id_ending_a_sentence_is_extracted(self) -> None:
+        self.assertEqual(
+            {"0012345"},
+            run_pg.extract_id_like_values(
+                pii_text="Client ID: 0012345. Seen at unit.example.4B",
+                ticket_identifiers=set(),
+            ),
+        )
+
+    def test_emails_are_registered_for_redaction(self) -> None:
+        with mock.patch.object(
+            run_pg, "_find_person_rows", return_value=[]
+        ), mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
+            run_pg.pre_resolve_pii_identifiers(
+                pii_text="Supervisor: jtesterson@example.gov",
+                ticket_identifiers=set(),
+                state_code=self.STATE_CODE,
+                bq_project="recidiviz-staging",
+                ctx=self.ctx,
+            )
+
+        self.assertEqual(
+            f"Email {run_pg.PII_REDACTION_MARKER}",
+            self.ctx.scrub_known_pii("Email jtesterson@example.gov"),
+        )
+
+    def test_a_linear_issue_id_is_never_split(self) -> None:
+        # The ticket's own Linear ID can't always be resolved, and its number
+        # alone can be an unrelated client's ID.
+        self.assertEqual(
+            {"OBT-54321", "PG-123456"},
+            run_pg.extract_id_like_values(
+                pii_text="Related: OBT-54321 and PG-123456", ticket_identifiers=set()
+            ),
+        )
+
+    def test_a_match_resolves_and_is_listed(self) -> None:
+        person_row = bigquery.table.Row(
+            (487200000000000001, "0012345", "US_MI_DOC", "US_MI"),
+            {"person_id": 0, "external_id": 1, "id_type": 2, "state_code": 3},
+        )
+        with mock.patch.object(
+            run_pg, "_find_person_rows", return_value=[person_row]
+        ), mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
+            section = self._pre_resolve()
+
+        self.assertIn("487200000000000001", section)
+        self.assertTrue(self.ctx.person_ids_resolved)
+        self.assertFalse(self.ctx.staff_ids_resolved)
+        self.assertEqual(
+            f"ID {run_pg.PII_REDACTION_MARKER}",
+            self.ctx.scrub_known_pii("ID 0012345"),
+        )
+
+    def test_no_match_resolves_nobody(self) -> None:
+        with mock.patch.object(
+            run_pg, "_find_person_rows", return_value=[]
+        ), mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
+            section = self._pre_resolve()
+
+        self.assertIn("None of them matched.", section)
+        self.assertFalse(self.ctx.person_ids_resolved)
+        self.assertFalse(self.ctx.staff_ids_resolved)
+
+
+class TestLookUpIdsByName(unittest.TestCase):
+    """Tests for look_up_ids_by_name, for PII docs that only give names."""
+
+    STATE_CODE = StateCode.US_MI
+    NAMES = [
+        {"given_names": "Jane", "surname": "Testerson"},
+        {"given_names": "Sam", "surname": "Examplar"},
+        {"given_names": "Quinn", "surname": "Nobodyfound"},
+    ]
+
+    def setUp(self) -> None:
+        self.ctx = run_pg.DiagnosisContext()
+
+    @staticmethod
+    def _row(name_index: int, n_matches: int, candidates: str) -> bigquery.table.Row:
+        return bigquery.table.Row(
+            (name_index, n_matches, candidates),
+            {"name_index": 0, "n_matches": 1, "candidates": 2},
+        )
+
+    def _look_up(self, names: list[dict[str, str]]) -> str:
+        return run_pg.look_up_ids_by_name(
+            names, self.STATE_CODE, "recidiviz-staging", self.ctx
+        )
+
+    def test_a_unique_staff_match_resolves_staff(self) -> None:
+        rows = [
+            self._row(0, 1, "staff:261400000000000123"),
+            self._row(1, 2, "client:487200000000000001, staff:261400000000000456"),
+        ]
+        with mock.patch.object(run_pg, "_query_name_match_rows", return_value=rows):
+            result = self._look_up(self.NAMES)
+
+        self.assertEqual(
+            "name_index | n_matches | candidates\n"
+            "0 | 1 | staff:261400000000000123\n"
+            "1 | 2 | client:487200000000000001, staff:261400000000000456\n"
+            "2 | 0 |",
+            result,
+        )
+        self.assertTrue(self.ctx.staff_ids_resolved)
+        self.assertFalse(self.ctx.person_ids_resolved)
+
+    def test_an_ambiguous_name_resolves_nobody(self) -> None:
+        rows = [self._row(0, 2, "client:487200000000000001, client:487200000000000002")]
+        with mock.patch.object(run_pg, "_query_name_match_rows", return_value=rows):
+            self._look_up(self.NAMES[:1])
+
+        self.assertFalse(self.ctx.staff_ids_resolved)
+        self.assertFalse(self.ctx.person_ids_resolved)
+
+    def test_the_names_are_registered_for_redaction(self) -> None:
+        with mock.patch.object(run_pg, "_query_name_match_rows", return_value=[]):
+            self._look_up(self.NAMES[:1])
+
+        self.assertEqual(
+            f"{run_pg.PII_REDACTION_MARKER} {run_pg.PII_REDACTION_MARKER}",
+            self.ctx.scrub_known_pii("jane TESTERSON"),
+        )
+
+    def test_incomplete_names_are_not_queried(self) -> None:
+        with mock.patch.object(run_pg, "_query_name_match_rows") as mock_query:
+            result = self._look_up([{"given_names": " ", "surname": "Testerson"}])
+
+        mock_query.assert_not_called()
+        self.assertIn("No names to look up", result)
+
+
+class TestRunAgentReadsPiiFirst(unittest.TestCase):
+    """Tests for the PII steps run_agent takes before the agent loop."""
+
+    def _run_agent(self, ctx: run_pg.DiagnosisContext) -> run_pg.AgentResult:
+        return run_pg.run_agent(
+            issue=_ISSUE,
+            issue_title=_ISSUE_TITLE,
+            issue_body="User says the supervisor count is off",
+            product_areas=["insights"],
+            config=mock.MagicMock(bq_project="recidiviz-staging"),
+            state_code=StateCode.US_MI,
+            client=mock.MagicMock(),
+            ctx=ctx,
+            linear_id="OBT-12345",
+            pii_doc_id=_DOC_ID,
+        )
+
+    @mock.patch(f"{_MODULE}.run_agent_loop")
+    @mock.patch(f"{_MODULE}.fetch_location_names_text", return_value="")
+    @mock.patch(f"{_MODULE}._build_system_prompt", return_value="system prompt")
+    def test_a_missing_pii_doc_fails_before_the_loop(
+        self,
+        _mock_prompt: mock.MagicMock,
+        _mock_locations: mock.MagicMock,
+        mock_loop: mock.MagicMock,
+    ) -> None:
+        with mock.patch.object(
+            run_pg,
+            "fetch_pii_for_issue",
+            side_effect=run_pg.PIINotFoundError("No PII found for issue 88494"),
+        ):
+            result = self._run_agent(run_pg.DiagnosisContext())
+
+        self.assertTrue(result.failed)
+        self.assertIn("No PII found for issue 88494", result.text)
+        mock_loop.assert_not_called()
+
+    @mock.patch(f"{_MODULE}.run_agent_loop")
+    @mock.patch(f"{_MODULE}.fetch_location_names_text", return_value="")
+    @mock.patch(f"{_MODULE}._build_system_prompt", return_value="system prompt")
+    def test_the_pii_and_resolved_identifiers_open_the_first_message(
+        self,
+        _mock_prompt: mock.MagicMock,
+        _mock_locations: mock.MagicMock,
+        mock_loop: mock.MagicMock,
+    ) -> None:
+        ctx = run_pg.DiagnosisContext()
+        with mock.patch.object(
+            run_pg, "fetch_pii_for_issue", return_value="Supervisor: Jane Testerson"
+        ), mock.patch.object(
+            run_pg, "pre_resolve_pii_identifiers", return_value="## Resolved section"
+        ):
+            self._run_agent(ctx)
+
+        user_message = mock_loop.call_args.kwargs["user_message"]
+        self.assertIn("Supervisor: Jane Testerson", user_message)
+        self.assertIn("## Resolved section", user_message)
+        # The PII is in the message, but it must not count as public text.
+        self.assertNotIn("testerson", ctx.public_words)
+
+
+class TestLookUpStaffIds(unittest.TestCase):
+    """Tests for look_up_staff_ids, which resolves a staff-only ticket's PII so
+    the guard in main() lets its diagnosis through."""
+
+    STATE_CODE = StateCode.US_MI
+    BQ_PROJECT = "recidiviz-staging"
+    STAFF_EMAIL = "Officer.Example@michigan.gov"
+    STAFF_ID = 261400000000000123
+
+    def setUp(self) -> None:
+        self.ctx = run_pg.DiagnosisContext()
+
+    def _look_up(self, staff_identifiers: list[str]) -> str:
+        return run_pg.look_up_staff_ids(
+            staff_identifiers, self.STATE_CODE, self.BQ_PROJECT, self.ctx
+        )
+
+    def test_a_match_resolves_staff_but_not_person(self) -> None:
+        row = bigquery.table.Row(
+            (self.STAFF_ID, self.STATE_CODE.value),
+            {"staff_id": 0, "state_code": 1},
+        )
+        with mock.patch.object(
+            run_pg, "_query_staff_rows", return_value=[row]
+        ) as mock_query:
+            result = self._look_up([f"  {self.STAFF_EMAIL} "])
+
+        self.assertEqual(
+            [self.STAFF_EMAIL], mock_query.call_args.kwargs["staff_identifiers"]
+        )
+        self.assertIn(str(self.STAFF_ID), result)
+        self.assertTrue(self.ctx.staff_ids_resolved)
+        self.assertFalse(self.ctx.person_ids_resolved)
+        # Registered without the padding, so the bare email is scrubbed.
+        self.assertEqual(
+            f"Reported by {run_pg.PII_REDACTION_MARKER}.",
+            self.ctx.scrub_known_pii(f"Reported by {self.STAFF_EMAIL}."),
+        )
+
+    def test_the_identifiers_are_registered_for_redaction(self) -> None:
+        with mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
+            with self.assertRaises(run_pg.StaffIDLookupError):
+                self._look_up([self.STAFF_EMAIL])
+
+        self.assertEqual(
+            f"Reported by {run_pg.PII_REDACTION_MARKER}.",
+            self.ctx.scrub_known_pii(f"Reported by {self.STAFF_EMAIL}."),
+        )
+
+    def test_a_miss_raises_without_naming_the_identifiers(self) -> None:
+        # The message is surfaced verbatim in a public GitHub comment.
+        with mock.patch.object(run_pg, "_query_staff_rows", return_value=[]):
+            with self.assertRaises(run_pg.StaffIDLookupError) as raised:
+                self._look_up([self.STAFF_EMAIL])
+
+        self.assertNotIn(self.STAFF_EMAIL, str(raised.exception))
+        self.assertIn(self.STATE_CODE.value, str(raised.exception))
+        self.assertFalse(self.ctx.staff_ids_resolved)
+
+    def test_blank_identifiers_raise_without_querying(self) -> None:
+        with mock.patch.object(run_pg, "_query_staff_rows") as mock_query:
+            with self.assertRaises(run_pg.StaffIDLookupError):
+                self._look_up(["", "   "])
+
+        mock_query.assert_not_called()
 
 
 class TestLoadRuntimeConfigStateCode(unittest.TestCase):

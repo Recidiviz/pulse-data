@@ -29,7 +29,7 @@ Two doc shapes are supported:
    automation outside this repo, so any code that matched on it would break
    silently and permissively when a heading was reworded. Whether a run actually
    got usable PII is enforced downstream instead, by refusing to post a
-   diagnosis unless the run resolved a person_id (see main() in
+   diagnosis unless the run resolved a person_id or staff_id (see main() in
    run_pg_ticket_diagnosis.py).
 
 2. **The shared go/github-pii doc** (legacy, for tickets filed before the
