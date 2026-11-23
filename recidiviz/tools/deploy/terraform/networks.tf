@@ -276,3 +276,59 @@ resource "google_dns_record_set" "private_google_access_cname" {
   ttl          = 300
   rrdatas      = [each.value.dns_name]
 }
+
+# The private googleapis.com zone above sends every *.googleapis.com name to the
+# Private Google Access IPs, which do not serve multi-regional (*.rep) hostnames.
+# Each hostname below gets a Private Service Connect endpoint and its own private
+# zone, which takes precedence over the googleapis.com zone. Any rep.googleapis.com
+# hostname that a client in the default network calls must be listed here.
+locals {
+  multi_regional_google_api_endpoints = {
+    # Vertex AI models with location "us", see recidiviz/documents/config/model_registry.yaml.
+    "aiplatform-us" = "aiplatform.us.rep.googleapis.com"
+  }
+}
+
+data "google_compute_subnetwork" "default_us_central1" {
+  name   = "default"
+  region = var.us_central_region
+}
+
+resource "google_network_connectivity_regional_endpoint" "multi_regional_google_api" {
+  for_each = local.multi_regional_google_api_endpoints
+
+  name              = "${each.key}-rep"
+  location          = var.us_central_region
+  target_google_api = each.value
+  # Lets clients in every region of the default network reach the endpoint.
+  access_type = "GLOBAL"
+  network     = data.google_compute_network.vpc.id
+  subnetwork  = data.google_compute_subnetwork.default_us_central1.id
+}
+
+resource "google_dns_managed_zone" "multi_regional_google_api" {
+  for_each = local.multi_regional_google_api_endpoints
+
+  project     = var.project_id
+  name        = "private-${each.key}-rep"
+  dns_name    = "${each.value}."
+  description = "Private Service Connect endpoint for ${each.value}"
+  visibility  = "private"
+
+  private_visibility_config {
+    networks {
+      network_url = data.google_compute_network.vpc.id
+    }
+  }
+}
+
+resource "google_dns_record_set" "multi_regional_google_api_a" {
+  for_each = local.multi_regional_google_api_endpoints
+
+  project      = var.project_id
+  managed_zone = google_dns_managed_zone.multi_regional_google_api[each.key].name
+  name         = "${each.value}."
+  type         = "A"
+  ttl          = 300
+  rrdatas      = [google_network_connectivity_regional_endpoint.multi_regional_google_api[each.key].address]
+}
