@@ -71,7 +71,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from itertools import islice
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -619,10 +619,14 @@ class FetchedIssueContent:
     # None for a ticket filed before every ticket got its own PII doc; its PII
     # lives in the shared go/github-pii doc instead.
     pii_doc_id: str | None
+    # Date the ticket was filed, in US/Eastern. The reporter saw the problem on
+    # or before this date.
+    filed_date: date
 
 
 def fetch_issue_content(issue: GithubIssue) -> FetchedIssueContent:
-    """Returns the issue's title, body, and the ID of its private PII doc.
+    """Returns the issue's title, body, filing date, and the ID of its private
+    PII doc.
 
     The body is read from GitHub rather than carried through the Cloud Build
     webhook. A substitution value caps at 4000 characters and base64 inflates by
@@ -640,15 +644,19 @@ def fetch_issue_content(issue: GithubIssue) -> FetchedIssueContent:
     # PyGithub returns None for a title or body GitHub holds as empty.
     title = ""
     body = ""
+    filed_date = date.min
     for attempt in range(1, PII_DOC_LOOKUP_ATTEMPTS + 1):
         live_issue = (
             github_helperbot_client().get_repo(issue.repo).get_issue(issue.number)
         )
         title = live_issue.title or ""
         body = live_issue.body or ""
+        filed_date = live_issue.created_at.astimezone(AGENT_TIMEZONE).date()
         if doc_id := extract_pii_doc_id(body):
             logger.info("Resolved per-ticket PII doc %s for %s", doc_id, issue)
-            return FetchedIssueContent(title=title, body=body, pii_doc_id=doc_id)
+            return FetchedIssueContent(
+                title=title, body=body, pii_doc_id=doc_id, filed_date=filed_date
+            )
         if attempt < PII_DOC_LOOKUP_ATTEMPTS:
             logger.info(
                 "No PII doc link in %s yet (attempt %d/%d); waiting %ds",
@@ -660,7 +668,9 @@ def fetch_issue_content(issue: GithubIssue) -> FetchedIssueContent:
             time.sleep(PII_DOC_LOOKUP_DELAY_SECONDS)
 
     logger.info("No per-ticket PII doc for %s; falling back to go/github-pii", issue)
-    return FetchedIssueContent(title=title, body=body, pii_doc_id=None)
+    return FetchedIssueContent(
+        title=title, body=body, pii_doc_id=None, filed_date=filed_date
+    )
 
 
 def fetch_pii_for_issue(
@@ -1757,6 +1767,15 @@ determined that from the ticket's labels, title, and body, so do NOT infer a
 different state. Use `{state_code.value}` for every BQ query, dataset name, and
 codebase search, and skip the "Determine the state code" part of Step 2.
 
+## When the problem happened
+
+The first message gives the date the ticket was filed. The reporter saw the
+problem on or before that date, so a cause you propose must already have been
+true then. Tables show today's data, so check the data as of the filing date
+(span and session views carry start and end dates). If the data changed after
+the filing date, say so, and don't present a change that came later as the
+cause of what the reporter saw.
+
 ## Investigation Steps
 
 ### Step 1: Read the PII
@@ -1849,6 +1868,7 @@ def run_agent(
     issue: GithubIssue,
     issue_title: str,
     issue_body: str,
+    issue_filed_date: date,
     product_areas: list[str],
     config: RuntimeConfig,
     state_code: StateCode,
@@ -1868,6 +1888,7 @@ def run_agent(
     ticket_text = (
         f"**Issue #{issue.number}**\n\n"
         f"**State:** {state_code.value}\n\n"
+        f"**Filed:** {issue_filed_date.isoformat()} (US/Eastern)\n\n"
         f"**Issue title:** {issue_title}\n\n"
         f"**Issue body:**\n{issue_body}"
     )
@@ -2048,6 +2069,7 @@ def main() -> None:
             issue=issue,
             issue_title=issue_content.title,
             issue_body=issue_content.body,
+            issue_filed_date=issue_content.filed_date,
             product_areas=product_areas,
             config=config,
             state_code=state_code,

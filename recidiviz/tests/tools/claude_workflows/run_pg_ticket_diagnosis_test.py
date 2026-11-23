@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for pg_ticket_diagnosis/run_pg_ticket_diagnosis.py."""
+import datetime
 import json
 import os
 import unittest
@@ -38,6 +39,9 @@ from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.pii_doc_parser_utils i
 
 _MODULE = run_pg.__name__
 _ISSUE = GithubIssue(repo="Recidiviz/pulse-data", number=88494)
+_FILED_DATE = datetime.date(2026, 10, 19)
+# 2026-10-20 01:30 UTC is still 2026-10-19 in US/Eastern.
+_CREATED_AT = datetime.datetime(2026, 10, 20, 1, 30, tzinfo=datetime.timezone.utc)
 
 _DOC_ID = "16Oce011Zebihlmas8xMKmzj6FQEuDg2JtX6vceALeJU"
 _BODY_WITH_BANNER = (
@@ -102,12 +106,13 @@ class TestFetchIssueContent(unittest.TestCase):
     def test_returns_title_body_and_doc_id(self, mock_client: mock.MagicMock) -> None:
         get_issue = self._mock_get_issue(mock_client)
         get_issue.return_value = mock.MagicMock(
-            title=_ISSUE_TITLE, body=_BODY_WITH_BANNER
+            title=_ISSUE_TITLE, body=_BODY_WITH_BANNER, created_at=_CREATED_AT
         )
         content = run_pg.fetch_issue_content(_ISSUE)
         self.assertEqual(content.title, _ISSUE_TITLE)
         self.assertEqual(content.body, _BODY_WITH_BANNER)
         self.assertEqual(content.pii_doc_id, _DOC_ID)
+        self.assertEqual(content.filed_date, _FILED_DATE)
         mock_client.return_value.get_repo.assert_called_once_with(_ISSUE.repo)
         get_issue.assert_called_once_with(_ISSUE.number)
 
@@ -118,7 +123,7 @@ class TestFetchIssueContent(unittest.TestCase):
     ) -> None:
         get_issue = self._mock_get_issue(mock_client)
         get_issue.return_value = mock.MagicMock(
-            title=_ISSUE_TITLE, body=_BODY_WITHOUT_BANNER
+            title=_ISSUE_TITLE, body=_BODY_WITHOUT_BANNER, created_at=_CREATED_AT
         )
         content = run_pg.fetch_issue_content(_ISSUE)
         self.assertIsNone(content.pii_doc_id)
@@ -136,8 +141,12 @@ class TestFetchIssueContent(unittest.TestCase):
     ) -> None:
         get_issue = self._mock_get_issue(mock_client)
         get_issue.side_effect = [
-            mock.MagicMock(title=_ISSUE_TITLE, body=_BODY_WITHOUT_BANNER),
-            mock.MagicMock(title=_ISSUE_TITLE, body=_BODY_WITH_BANNER),
+            mock.MagicMock(
+                title=_ISSUE_TITLE, body=_BODY_WITHOUT_BANNER, created_at=_CREATED_AT
+            ),
+            mock.MagicMock(
+                title=_ISSUE_TITLE, body=_BODY_WITH_BANNER, created_at=_CREATED_AT
+            ),
         ]
         content = run_pg.fetch_issue_content(_ISSUE)
         self.assertEqual(content.pii_doc_id, _DOC_ID)
@@ -339,7 +348,10 @@ class TestFetchPiiForIssue(unittest.TestCase):
     f"{_MODULE}.fetch_issue_content",
     mock.MagicMock(
         return_value=run_pg.FetchedIssueContent(
-            title=_ISSUE_TITLE, body=_BODY_WITH_BANNER, pii_doc_id=_DOC_ID
+            title=_ISSUE_TITLE,
+            body=_BODY_WITH_BANNER,
+            pii_doc_id=_DOC_ID,
+            filed_date=_FILED_DATE,
         )
     ),
 )
@@ -504,7 +516,10 @@ class TestMainDeduplication(unittest.TestCase):
     @mock.patch(
         f"{_MODULE}.fetch_issue_content",
         return_value=run_pg.FetchedIssueContent(
-            title=_ISSUE_TITLE, body=_BODY_WITH_BANNER, pii_doc_id=_DOC_ID
+            title=_ISSUE_TITLE,
+            body=_BODY_WITH_BANNER,
+            pii_doc_id=_DOC_ID,
+            filed_date=_FILED_DATE,
         ),
     )
     @mock.patch(f"{_MODULE}.issue_has_successful_diagnosis", return_value=False)
@@ -1019,6 +1034,7 @@ class TestRunAgentReadsPiiFirst(unittest.TestCase):
             issue=_ISSUE,
             issue_title=_ISSUE_TITLE,
             issue_body="User says the supervisor count is off",
+            issue_filed_date=_FILED_DATE,
             product_areas=["insights"],
             config=mock.MagicMock(bq_project="recidiviz-staging"),
             state_code=StateCode.US_MI,
@@ -1068,6 +1084,7 @@ class TestRunAgentReadsPiiFirst(unittest.TestCase):
         user_message = mock_loop.call_args.kwargs["user_message"]
         self.assertIn("Supervisor: Jane Testerson", user_message)
         self.assertIn("## Resolved section", user_message)
+        self.assertIn("**Filed:** 2026-10-19", user_message)
         # The PII is in the message, but it must not count as public text.
         self.assertNotIn("testerson", ctx.public_words)
 
@@ -1274,6 +1291,7 @@ class TestDetermineStateCode(unittest.TestCase):
             title="[US_ME] Contacts aren't clearing",
             body=_BODY_WITH_BANNER,
             pii_doc_id=_DOC_ID,
+            filed_date=_FILED_DATE,
         )
     ),
 )
