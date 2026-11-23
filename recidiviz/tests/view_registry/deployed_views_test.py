@@ -406,6 +406,10 @@ class ViewDagInvariantTests(unittest.TestCase):
                 dataset_id="llm_eval__label_studio",
                 table_id="meetings_module_quality_submitted_tasks",
             ),
+            BigQueryAddress(
+                dataset_id="llm_eval__label_studio",
+                table_id="meetings_llmaj_triage_submitted_tasks",
+            ),
             # State-agnostic check over every classification policy's recommended
             # spans; reading the unioned view is what lets a new policy flow through
             # without adding a branch here.

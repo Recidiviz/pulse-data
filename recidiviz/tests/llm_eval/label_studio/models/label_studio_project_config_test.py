@@ -239,6 +239,10 @@ class LabelStudioProjectConfigTest(unittest.TestCase):
     def test_load_all_configs(self) -> None:
         # Raises if any real config fails to parse or validate.
         self.assertEqual(
-            {"cni_accuracy_per_field", "meetings_module_quality"},
+            {
+                "cni_accuracy_per_field",
+                "meetings_llmaj_triage",
+                "meetings_module_quality",
+            },
             set(collect_label_studio_project_configs()),
         )

@@ -318,6 +318,22 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
             "meetings_module_quality_submitted_tasks",
         ]
     },
+    **{
+        BigQueryAddress(dataset_id="llm_eval__label_studio", table_id=table_id): (
+            "Meetings LLMAJ triage views, waiting on their Looker views and "
+            "dashboard tiles. Tracked in TODO(MM-693). "
+            "(Ben Packer, 2026-10-28)"
+        )
+        for table_id in [
+            "meetings_llmaj_triage_annotation_overrides",
+            "meetings_llmaj_triage_annotation_pairs",
+            "meetings_llmaj_triage_annotation_summary",
+            "meetings_llmaj_triage_annotations_parsed",
+            "meetings_llmaj_triage_irr_summary",
+            "meetings_llmaj_triage_irr_trend",
+            "meetings_llmaj_triage_submitted_tasks",
+        ]
+    },
     SUPERVISION_OFFICER_METRICS_ARCHIVE_VIEW_BUILDER.address: (
         "Will be referenced for zero grants impact tracking (see TODO(#34607)) (Gina Valderrama 10/29/24)"
     ),

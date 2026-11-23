@@ -1,0 +1,181 @@
+task_name: "meetings_llmaj_triage"
+description: >
+  Meetings LLMAJ triage: QA raters check the sections the LLM judge flagged for review,
+  which are the sections it graded BAD and, where the agency config routes PARTIAL grades
+  to triage, the ones it graded PARTIAL. For each section (case note, action items,
+  overall) a rater says whether the judge's BAD-level findings are accurate and grades the
+  section. Raters must grade the flagged sections and may grade the others.
+# Only production has a triage project. The task contract lives in recidiviz-dashboards at
+# libs/@meetings/tasks/src/label-studio-llmaj-triage.ts, and the labeling config at
+# libs/@meetings/tasks/label-studio/llmaj-triage.xml.
+labelstudio_project_ids:
+  recidiviz-123: 8
+# A sibling of the full-review project's "meetings" prefix rather than a folder under it,
+# because the full-review raw table reads meetings/* and would pick these exports up too.
+gcs_export_prefix: "meetings-llmaj-triage"
+task_import_source_uri: "gs://{project_id}-meetings-audio-data/*llmaj-triage-task.json"
+task_import_path_contains: "llmaj-triage-task.json"
+
+# US_DEMO is demo data staged into the same bucket. It matches the path shape of a real
+# meeting but is nobody's labeling work, so it must not land in the coverage denominator.
+task_import_path_excludes:
+  - "/US_DEMO/"
+
+task_import_source_project_mapping:
+  recidiviz-staging: recidiviz-dashboard-staging
+  recidiviz-123: recidiviz-dashboard-production
+
+# Matches meetings_module_quality, so the two projects bucket tasks by the same date. The
+# export writes a meeting's triage task right after the judge runs, shortly after the
+# meeting ends, and the task's own recording_date is the same date.
+task_created_at:
+  source: "joined_table"
+  table: "meetings_dashboards_db_export.Meeting_materialized"
+  table_join_column: "id"
+  task_join_column: "meeting_id"
+  column: "startTime"
+  description: >
+    Start time of the meeting this task is for, from the Meetings DB. Stands in for when
+    the task was created, which is usually the same day. NULL when the meeting is not in
+    the Meetings DB export, which is usually a task staged since the export last refreshed.
+
+primary_key_fields:
+  - "meeting_id"
+
+# The task also carries the meeting's transcript, staff notes, generated outputs and the
+# judge's findings. They are left out here because no metric reads them, and the raw table
+# ignores any field it does not declare.
+task_data_fields:
+  - column_name: "state_code"
+    description: "State this annotation belongs to."
+    bq_type: "STRING"
+  - column_name: "meeting_id"
+    description: "Unique identifier for the meeting."
+    bq_type: "STRING"
+  - column_name: "recording_date"
+    description: "The meeting's start date, YYYY-MM-DD."
+    bq_type: "STRING"
+  - column_name: "review_reason"
+    description: "Why the meeting got a triage task: LLMAJ_BAD when the judge graded a flagged section BAD, LLMAJ_PARTIAL when every flagged section is PARTIAL."
+    bq_type: "STRING"
+  - column_name: "pipeline_run_id"
+    description: "The notetaking pipeline run whose outputs the judge graded."
+    bq_type: "STRING"
+  - column_name: "evaluation_run_id"
+    description: "The judge's evaluation run (NotetakingEvaluationRun) that produced the grades shown in the task."
+    bq_type: "STRING"
+  - column_name: "evaluator_version"
+    description: "Version of the judge that produced the grades shown in the task."
+    bq_type: "STRING"
+  - column_name: "case_note_flagged"
+    description: "Whether the export flagged the case note for review: always when the judge graded it BAD, and when it graded it PARTIAL if the agency config routed PARTIAL grades to triage. A rater's grade on a flagged section is a verdict."
+    bq_type: "BOOL"
+  - column_name: "action_items_flagged"
+    description: "Whether the export flagged the action items for review: always when the judge graded them BAD, and when it graded them PARTIAL if the agency config routed PARTIAL grades to triage. A rater's grade on a flagged section is a verdict."
+    bq_type: "BOOL"
+  - column_name: "overall_flagged"
+    description: "Whether the export flagged the overall grade for review: always when the judge graded it BAD, and when it graded it PARTIAL if the agency config routed PARTIAL grades to triage. A rater's grade on a flagged section is a verdict."
+    bq_type: "BOOL"
+  - column_name: "judge_case_note_grade"
+    description: "The judge's case note grade: GOOD, PARTIAL, BAD, or 'Not available' when the judge failed to grade it."
+    bq_type: "STRING"
+  - column_name: "judge_action_items_grade"
+    description: "The judge's action items grade: GOOD, PARTIAL, BAD, or 'Not available' when the judge failed to grade them."
+    bq_type: "STRING"
+  - column_name: "judge_overall_grade"
+    description: "The judge's overall grade: GOOD, PARTIAL, BAD, or 'Not available' when the judge failed to grade it."
+    bq_type: "STRING"
+
+annotation_fields:
+  - column_name: "case_note_findings_accuracy"
+    description: "Whether the judge's case note findings, its reasons for flagging the section, are true to the transcript: ALL_ACCURATE, SOME_INACCURATE or ALL_INACCURATE. The judge flags a section it graded BAD, and one it graded PARTIAL where the state routes PARTIAL grades to triage."
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    ordinal_values:
+      - "ALL_INACCURATE"
+      - "SOME_INACCURATE"
+      - "ALL_ACCURATE"
+
+  - column_name: "case_note_rater_grade"
+    description: 'The rater''s case note grade: BAD, PARTIAL, GOOD, or OTHER (shown as "Can''t grade").'
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    # OTHER ("Can't grade") has no place on the scale, so IRR leaves out pairs with it.
+    ordinal_values:
+      - "BAD"
+      - "PARTIAL"
+      - "GOOD"
+
+  - column_name: "case_note_notes"
+    description: "Why the rater agrees or disagrees with the judge on the case note. Required for Can't grade."
+    ls_type: "textarea"
+    bq_type: "STRING"
+    transform: "textarea_text"
+
+  - column_name: "action_items_findings_accuracy"
+    description: "Whether the judge's action items findings, its reasons for flagging the section, are true to the transcript: ALL_ACCURATE, SOME_INACCURATE or ALL_INACCURATE. The judge flags a section it graded BAD, and one it graded PARTIAL where the state routes PARTIAL grades to triage."
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    ordinal_values:
+      - "ALL_INACCURATE"
+      - "SOME_INACCURATE"
+      - "ALL_ACCURATE"
+
+  - column_name: "action_items_rater_grade"
+    description: 'The rater''s action items grade: BAD, PARTIAL, GOOD, or OTHER (shown as "Can''t grade").'
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    # OTHER ("Can't grade") has no place on the scale, so IRR leaves out pairs with it.
+    ordinal_values:
+      - "BAD"
+      - "PARTIAL"
+      - "GOOD"
+
+  - column_name: "action_items_notes"
+    description: "Why the rater agrees or disagrees with the judge on the action items. Required for Can't grade."
+    ls_type: "textarea"
+    bq_type: "STRING"
+    transform: "textarea_text"
+
+  - column_name: "overall_findings_accuracy"
+    description: "Whether the judge's overall findings, its reasons for flagging the section, are true to the transcript: ALL_ACCURATE, SOME_INACCURATE or ALL_INACCURATE. The judge flags a section it graded BAD, and one it graded PARTIAL where the state routes PARTIAL grades to triage."
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    ordinal_values:
+      - "ALL_INACCURATE"
+      - "SOME_INACCURATE"
+      - "ALL_ACCURATE"
+
+  - column_name: "overall_rater_grade"
+    description: 'The rater''s overall grade: BAD, PARTIAL, GOOD, or OTHER (shown as "Can''t grade").'
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_single_select"
+    irr_included: true
+    # OTHER ("Can't grade") has no place on the scale, so IRR leaves out pairs with it.
+    ordinal_values:
+      - "BAD"
+      - "PARTIAL"
+      - "GOOD"
+
+  - column_name: "overall_applies_to"
+    description: "Which sections an overall BAD or PARTIAL grade applies to, as a JSON array of CASE_NOTE, ACTION_ITEMS and NEITHER. NULL when the rater was not asked, which is after any other overall grade."
+    ls_type: "choices"
+    bq_type: "STRING"
+    transform: "choices_multi_select"
+
+  - column_name: "overall_notes"
+    description: "Why the rater agrees or disagrees with the judge overall. Required for Can't grade."
+    ls_type: "textarea"
+    bq_type: "STRING"
+    transform: "textarea_text"
