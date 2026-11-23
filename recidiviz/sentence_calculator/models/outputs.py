@@ -146,6 +146,31 @@ class EarnedCreditReduction:
 
 
 @attr.define(frozen=True, kw_only=True)
+class AppliedEarnedCredits:
+    """The recorded credits that reduce one sentence's terms."""
+
+    days_by_term: dict[TermType, "TrackedValue[int]"] = attr.ib(
+        validator=attr_validators.is_dict_of(TermType, TrackedValue)
+    )
+    """Days of recorded credit that come off each term, keyed by term. Negative for
+    a term when the credits add days to it, e.g. for a forfeiture or adjusting for
+    an assumed credit that ended up not being earned."""
+
+    credit_ids: frozenset[str] = attr.ib(validator=attr_validators.is_frozenset_of(str))
+    """IDs of the credits that reduce at least one of the sentence's terms."""
+
+    def days_for_term(self, term: TermType) -> "TrackedValue[int]":
+        """Returns the days of recorded credit that come off term. Raises if term
+        isn't in days_by_term."""
+        if term not in self.days_by_term:
+            raise ValueError(
+                f"No recorded credit days for term [{term.value}]. Expected one of "
+                f"{sorted(listed.value for listed in self.days_by_term)}."
+            )
+        return self.days_by_term[term]
+
+
+@attr.define(frozen=True, kw_only=True)
 class TrackedSentenceAdjustment:
     """Sentence adjustment with full derivation trees."""
 

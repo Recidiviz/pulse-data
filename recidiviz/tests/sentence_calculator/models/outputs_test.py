@@ -21,6 +21,7 @@ from datetime import date
 
 from recidiviz.sentence_calculator.models.inputs import TermType
 from recidiviz.sentence_calculator.models.outputs import (
+    AppliedEarnedCredits,
     ProjectedCreditRate,
     TermMultiplier,
     TrackedSentenceAdjustment,
@@ -132,6 +133,41 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
                 jail_credit=_JAIL_CREDIT,
                 retro_date=_RETRO_DATE,
             )
+
+
+class TestAppliedEarnedCredits(unittest.TestCase):
+    """Tests for AppliedEarnedCredits."""
+
+    def test_days_for_term_returns_the_days_that_come_off_that_term(self) -> None:
+        min_term_days = TrackedValue.input(30, "S1.earned_credit_days_min_term")
+        max_term_days = TrackedValue.input(60, "S1.earned_credit_days_max_term")
+        applied = AppliedEarnedCredits(
+            days_by_term={
+                TermType.MIN_TERM: min_term_days,
+                TermType.MAX_TERM: max_term_days,
+            },
+            credit_ids=frozenset({"C1", "C2"}),
+        )
+
+        self.assertIs(min_term_days, applied.days_for_term(TermType.MIN_TERM))
+        self.assertIs(max_term_days, applied.days_for_term(TermType.MAX_TERM))
+
+    def test_days_for_term_not_listed_fails(self) -> None:
+        applied = AppliedEarnedCredits(
+            days_by_term={
+                TermType.MAX_TERM: TrackedValue.input(
+                    60, "S1.earned_credit_days_max_term"
+                )
+            },
+            credit_ids=frozenset({"C1"}),
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^No recorded credit days for term \[min_term\]\. Expected one of "
+            r"\['max_term'\]\.$",
+        ):
+            applied.days_for_term(TermType.MIN_TERM)
 
 
 if __name__ == "__main__":
