@@ -58,6 +58,37 @@ DESCRIPTION_TO_STATUTE_DICT = {
 }
 STATUTE_TO_DESCRIPTION_DICT = invert_str_to_str_mappings(DESCRIPTION_TO_STATUTE_DICT)
 
+# Disciplinary violation codes for batteries and rapes/sexual assaults. Threats,
+# attempts, bodily fluids, and hostage-taking are left out, even though the incident
+# type mapping puts several of them under VIOLENCE.
+# TODO(AR-718): This is a provisional list; replace it with the definition AR chooses
+# for classification.
+VIOLENT_INCIDENT_CODES = [
+    "04-1",  # Battery
+    "04-2",  # Aggravated Battery
+    "04-3",  # Rape Or Forced Sexual Act
+    "04-4",  # Battery - Use of Force on Staff
+    "04-5",  # Aggravated Battery Upon Another
+    "04-6",  # Battery upon Staff - Resulting in Injury
+    "04-7",  # Rape or forced Sex. Act with Staff or Inmate
+    "04-8",  # Battery - Use of Force on an Inmate
+    "04-9",  # Aggravated Battery - on an Inmate
+    "04-10",  # Rape or Forced Sexual Act with/on Inmate
+    "04-11",  # Battery Upon Staff That Results in Serious Injury
+    "04-12",  # Battery Upon Staff Without Serious Injury
+    "04-13",  # Battery Upon Inmate That Results in Serious Injury
+    "04-14",  # Battery Upon Inmate Without Serious Injury
+    "04-15",  # Battery Upon Other Persons That Results in Serious Injury
+    "04-16",  # Battery Upon Other Persons Without Serious Injury
+    "04-18",  # Aggravated Battery Upon Inmate - Use of Weapon/Phys Force
+    "04-19",  # Rape/Forced Sexual Act on Staff, Volunteer, Contractor, Oth
+    "CR03A",  # Battery or Assault
+    "CR04",  # Battery
+    "CR05A",  # Rape/Sex.Assault/Sex.Miscondct
+    "CR06",  # Rape/Sex.Assault/Sex.Miscondct
+    "05A",  # Rape,Sexual Assault Or Force
+]
+
 
 def is_attempted(offense_types: str) -> Optional[bool]:
     if offense_types is not None:
@@ -95,6 +126,12 @@ def parse_offense_types(
     if len(statutes) == 0:
         return None
     return "@@".join(statutes)
+
+
+def is_violent_incident(violation_code: str, incident_class: str) -> bool:
+    """Returns whether an incident is violent, which requires a Major incident
+    (incident_class "1") whose violation_code is in VIOLENT_INCIDENT_CODES."""
+    return incident_class == "1" and violation_code in VIOLENT_INCIDENT_CODES
 
 
 def is_known_staff_id(staff_id: str) -> bool:

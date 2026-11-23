@@ -301,6 +301,12 @@ output:
                   - "517" # Restitution/Special Condition
                   - "518" # Release
                   - "519" # Cooperation
+          is_violent:
+            $custom:
+              $function: us_ar_custom_parsers.is_violent_incident
+              $args:
+                violation_code: DISCCODEVIOL
+                incident_class: TYPEOFDISCCODE
           incident_date: VIOLATIONDATETIME
           facility: DISCVIOLFAC
           incarceration_incident_outcomes:
