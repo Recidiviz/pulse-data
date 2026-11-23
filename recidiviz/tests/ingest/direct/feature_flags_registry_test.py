@@ -20,6 +20,8 @@ from unittest.mock import patch
 
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.feature_flags_registry import (
+    COMS_2026_FLAG_NAME,
+    TOMIS_2_0_FLAG_NAME,
     all_feature_flag_names,
     is_identity_service_identity_enabled,
     resolve_ingest_feature_flags,
@@ -69,8 +71,8 @@ class TestFeatureFlagsRegistry(unittest.TestCase):
         for project_id in [GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION]:
             with self.subTest(project_id=project_id):
                 feature_flags = resolve_ingest_feature_flags(project_id, Tenant.US_XX)
-                self.assertFalse(feature_flags["tomis_2_0_enabled"])
-                self.assertTrue(feature_flags["coms_2026_enabled"])
+                self.assertFalse(feature_flags[TOMIS_2_0_FLAG_NAME])
+                self.assertTrue(feature_flags[COMS_2026_FLAG_NAME])
 
     def test_identity_service_identity_disabled_for_all_tenants_today(self) -> None:
         """Guards the pre-flip state: no tenant's activity pipeline sources

@@ -78,14 +78,20 @@ def is_identity_service_identity_enabled(project_id: str, tenant: Tenant) -> boo
     )
 
 
+# Registered name of each flag, for code that references a flag by name (e.g.
+# test feature_flag_overrides). By convention a flag named foo_enabled is
+# backed by a function named is_foo_enabled.
+TOMIS_2_0_FLAG_NAME = "tomis_2_0_enabled"
+COMS_2026_FLAG_NAME = "coms_2026_enabled"
+IDENTITY_SERVICE_IDENTITY_FLAG_NAME = "identity_service_identity_enabled"
+
 # All feature flags available to gate ingest logic. Keys are bare, snake_case
 # names and values are pure functions of the project and tenant the logic is
-# being evaluated for. By convention a flag keyed `foo_enabled` is backed by a
-# function named `is_foo_enabled`.
+# being evaluated for.
 _INGEST_FEATURE_FLAGS: dict[str, Callable[[str, Tenant], bool]] = {
-    "tomis_2_0_enabled": is_tomis_2_0_enabled,
-    "coms_2026_enabled": is_coms_2026_enabled,
-    "identity_service_identity_enabled": is_identity_service_identity_enabled,
+    TOMIS_2_0_FLAG_NAME: is_tomis_2_0_enabled,
+    COMS_2026_FLAG_NAME: is_coms_2026_enabled,
+    IDENTITY_SERVICE_IDENTITY_FLAG_NAME: is_identity_service_identity_enabled,
 }
 
 

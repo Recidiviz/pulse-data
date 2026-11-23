@@ -114,13 +114,16 @@ view the flag's real staging value turns off cannot be parsed. Its mapping test
 fails with a "turns off" error.
 
 The fix is for each view's test class to pin the flag to the value under which
-that view launches, by overriding `feature_flag_overrides`:
+that view launches, by overriding `feature_flag_overrides`. Key the override
+with the flag's name constant from the registry, not a bare string:
 
 ```python
+from recidiviz.ingest.direct.feature_flags_registry import TOMIS_2_0_FLAG_NAME
+
 @classmethod
 def feature_flag_overrides(cls) -> Mapping[str, bool]:
     # This legacy view only launches where TOMIS 2.0 is off.
-    return {"tomis_2_0_enabled": False}
+    return {TOMIS_2_0_FLAG_NAME: False}
 ```
 
 The replacement view's test class pins the same flag to `True`. Both

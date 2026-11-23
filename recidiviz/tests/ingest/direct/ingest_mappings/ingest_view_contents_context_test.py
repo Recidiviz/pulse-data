@@ -20,6 +20,9 @@ from unittest.mock import patch
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
+from recidiviz.ingest.direct.feature_flags_registry import (
+    IDENTITY_SERVICE_IDENTITY_FLAG_NAME,
+)
 from recidiviz.ingest.direct.ingest_mappings.ingest_view_contents_context import (
     IngestViewContentsContext,
 )
@@ -92,7 +95,7 @@ class TestIngestViewContentsContextFeatureFlags(unittest.TestCase):
         # override is what makes it True.
         context = IngestViewContentsContext.build_for_tests(
             state_code=StateCode.US_XX,
-            feature_flag_overrides={"identity_service_identity_enabled": True},
+            feature_flag_overrides={IDENTITY_SERVICE_IDENTITY_FLAG_NAME: True},
         )
         self.assertTrue(
             context.get_env_property(_IDENTITY_SERVICE_IDENTITY_ENV_PROPERTY)
@@ -110,7 +113,7 @@ class TestIngestViewContentsContextFeatureFlags(unittest.TestCase):
             # patched tenant map, so the override is what makes it False.
             context = IngestViewContentsContext.build_for_tests(
                 state_code=StateCode.US_XX,
-                feature_flag_overrides={"identity_service_identity_enabled": False},
+                feature_flag_overrides={IDENTITY_SERVICE_IDENTITY_FLAG_NAME: False},
             )
             self.assertFalse(
                 context.get_env_property(_IDENTITY_SERVICE_IDENTITY_ENV_PROPERTY)
@@ -119,7 +122,7 @@ class TestIngestViewContentsContextFeatureFlags(unittest.TestCase):
     def test_feature_flag_overrides_leave_other_flags_resolved(self) -> None:
         context = IngestViewContentsContext.build_for_tests(
             state_code=StateCode.US_XX,
-            feature_flag_overrides={"identity_service_identity_enabled": True},
+            feature_flag_overrides={IDENTITY_SERVICE_IDENTITY_FLAG_NAME: True},
         )
         self.assertFalse(context.get_env_property("feature__tomis_2_0_enabled"))
 
