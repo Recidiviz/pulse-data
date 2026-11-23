@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""One row per pull request with when it became ready for review.
+"""One row per pull request with when it became ready for review and how long its
+draft stage took, in raw hours and in business hours.
 
 For example, if two PRs in the latest crawl have these rows (columns abridged):
 
@@ -31,19 +32,22 @@ For example, if two PRs in the latest crawl have these rows (columns abridged):
 
 ...this view returns:
 
-    pr_number  author_kind  ready_at          ready_at_source
-    1          human        2026-10-06 13:00  ready_for_review_event
-    2          automation   2026-10-06 10:00  opened_ready
+    pr_number  author_kind  ready_at          ready_at_source         draft_hours
+    1          human        2026-10-06 13:00  ready_for_review_event  4.0
+    2          automation   2026-10-06 10:00  opened_ready            0.0
 
 PR 1 opened as a draft, so it became ready at the start of its first ready
-interval. PR 2 opened ready. Unlike in pr_first_feedback, a PR readied while closed
+interval, and its draft time is the draft interval's length. PR 2 opened ready, so
+its draft time is 0.0. Unlike in pr_first_feedback, a PR readied while closed
 becomes ready when it reopens. Every PR is a row whatever its author_kind, and a
-stage that has not happened has null columns.
+stage that has not finished has null columns. Each hours column has a
+"_business_hours" twin that leaves out the weekend window (see business_hours.py).
 """
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.big_query.big_query_view_column import (
     BigQueryViewColumn,
     Bool,
+    Float,
     Integer,
     String,
     Timestamp,
@@ -52,8 +56,12 @@ from recidiviz.github.metrics.tables import (
     PULL_REQUESTS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
+from recidiviz.monitoring.eng_metrics.business_hours import (
+    business_hours_between_sql,
+    raw_hours_between_sql,
+)
 from recidiviz.monitoring.eng_metrics.dataset_config import ENG_METRICS_DATASET
-from recidiviz.monitoring.eng_metrics.exclusions import author_kind_sql
+from recidiviz.monitoring.eng_metrics.exclusions import author_kind_sql, sql_string_list
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
@@ -63,6 +71,7 @@ from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
     INTERVAL_INDEX_COLUMN,
     INTERVAL_START_COLUMN,
     PR_STATE_COLUMN,
+    PR_STATE_DRAFT,
     PR_STATE_INTERVALS_VIEW_BUILDER,
     PR_STATE_READY,
     READY_FOR_REVIEW_EVENT_TYPE,
@@ -77,20 +86,70 @@ READY_AT_SOURCE_OPENED_READY = "opened_ready"
 READY_AT_SOURCE_READY_FOR_REVIEW_EVENT = "ready_for_review_event"
 
 _VIEW_DESCRIPTION = """One row per pull request in the measured repos, from its
-latest crawl, with the time it became ready for review. Every PR is a row, labeled
-by author_kind; filter to human for headline numbers. Stage columns are null until
+latest crawl, with the time it became ready for review and how long its draft
+stage took in raw hours and business hours. Every PR is a row, labeled by
+author_kind; filter to human for headline numbers. Stage columns are null until
 the stage completes. Ready time is the start of the PR's first ready interval.
+Draft time is summed over the PR's ready, draft and closed intervals (see
+pr_state_intervals) clipped to the stage, and the weekend window is applied to
+each interval, so closed time pauses the clock.
 """
 
-# Names shared by the query's parts: the CTE that holds each PR with its stage
-# timestamps, the CTE of its state intervals, and the PR's alias in the final select.
+# Names shared by the query's parts: the CTEs that _interval_hours_sql reads, one
+# with the PR row and its stage timestamps and one with the PR's state intervals,
+# and the PR's alias in the final select.
 _PR_STAGES_CTE = "pr_stages"
 _INTERVALS_CTE = "state_intervals"
 _PR_ALIAS = "pr"
 
 
+def _interval_hours_sql(
+    *, states: list[str], start_column: str, end_column: str, business: bool
+) -> str:
+    """Returns a FLOAT64 SQL aggregate expression for the hours of one stage of a
+    PR, counting only the PR's intervals whose state is in states. Each interval
+    is clipped to [start_column, end_column) and the clock is applied to each
+    clipped interval, so a paused interval that spans a weekend is never
+    subtracted twice. A NULL interval end is open-ended, so it is clipped to
+    end_column. The result is NULL when start_column or end_column is NULL, and 0.0
+    when no counted interval overlaps the stage.
+
+    The expression must run in a query that joins each _PR_STAGES_CTE row to its
+    _INTERVALS_CTE rows and groups by the PR, start_column and end_column. It
+    cannot be a correlated subquery, because BigQuery rejects the weekend clock
+    inside a correlated subquery that reads another table.
+
+    Args:
+        states: The pr_state values to count.
+        start_column: The _PR_STAGES_CTE column that holds the stage start.
+        end_column: The _PR_STAGES_CTE column that holds the stage end.
+        business: Whether to leave out the weekend window.
+    """
+    start = f"{_PR_STAGES_CTE}.{start_column}"
+    end = f"{_PR_STAGES_CTE}.{end_column}"
+    clipped_start = f"GREATEST({_INTERVALS_CTE}.{INTERVAL_START_COLUMN}, {start})"
+    clipped_end = (
+        f"LEAST(IFNULL({_INTERVALS_CTE}.{INTERVAL_END_EXCLUSIVE_COLUMN}, {end}), {end})"
+    )
+    hours_sql = (business_hours_between_sql if business else raw_hours_between_sql)(
+        clipped_start, clipped_end
+    )
+    return f"""IF(
+    {start} IS NULL OR {end} IS NULL,
+    NULL,
+    SUM(IF(
+        {_INTERVALS_CTE}.{PR_STATE_COLUMN} IN ({sql_string_list(states)}),
+{fix_indent(hours_sql, indent_level=8)},
+        0.0
+    ))
+)"""
+
+
 def _build_query_template() -> str:
     """Returns the view query template."""
+    # Draft time and ready time both count toward the draft stage, and closed
+    # time never counts.
+    open_states = [PR_STATE_READY, PR_STATE_DRAFT]
     query_template = f"""
 WITH prs AS (
     SELECT
@@ -147,6 +206,24 @@ ready_times AS (
     USING (repository_full_name, pr_number)
     LEFT JOIN event_counts
     USING (repository_full_name, pr_number)
+),
+-- One row per PR with the hours of each stage that is measured over its state
+-- intervals. The stage timestamps have one value per PR, so grouping by them
+-- keeps one row per PR.
+stage_hours AS (
+    SELECT
+        repository_full_name,
+        pr_number,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=False), indent_level=8)} AS draft_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours
+    FROM {_PR_STAGES_CTE}
+    LEFT JOIN {_INTERVALS_CTE}
+    USING (repository_full_name, pr_number)
+    GROUP BY
+        repository_full_name,
+        pr_number,
+        {_PR_STAGES_CTE}.created_at,
+        {_PR_STAGES_CTE}.ready_at
 )
 SELECT
     {_PR_ALIAS}.repository_full_name,
@@ -176,8 +253,12 @@ SELECT
     {_PR_ALIAS}.merged_at,
     {_PR_ALIAS}.closed_at,
     {_PR_ALIAS}.ready_event_count,
-    {_PR_ALIAS}.draft_return_count
+    {_PR_ALIAS}.draft_return_count,
+    stage_hours.draft_hours,
+    stage_hours.draft_business_hours
 FROM {_PR_STAGES_CTE} AS {_PR_ALIAS}
+JOIN stage_hours
+USING (repository_full_name, pr_number)
 """
     return fix_indent(query_template, indent_level=0)
 
@@ -323,6 +404,20 @@ def _schema() -> list[BigQueryViewColumn]:
             name="draft_return_count",
             description="Number of ConvertToDraftEvent rows on the PR's timeline.",
             mode="REQUIRED",
+        ),
+        Float(
+            name="draft_hours",
+            description=(
+                "Hours in draft from created_at to ready_at, with closed time "
+                "removed. 0 for a PR that opened ready. Null for a PR that was never "
+                "ready."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="draft_business_hours",
+            description="draft_hours outside the weekend window.",
+            mode="NULLABLE",
         ),
     ]
 

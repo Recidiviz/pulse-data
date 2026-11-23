@@ -354,11 +354,15 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             columns=[
                 "ready_at",
                 "ready_at_source",
+                "draft_hours",
+                "draft_business_hours",
             ],
             expected_result=[
                 {
                     "ready_at": _utc(5, 9),
                     "ready_at_source": "opened_ready",
+                    "draft_hours": 0.0,
+                    "draft_business_hours": 0.0,
                 }
             ],
         )
@@ -396,16 +400,215 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             columns=[
                 "ready_at",
                 "ready_at_source",
+                "draft_hours",
+                "draft_business_hours",
             ],
             expected_result=[
                 {
                     "ready_at": _utc(5, 12),
                     "ready_at_source": "ready_for_review_event",
+                    "draft_hours": 3.0,
+                    "draft_business_hours": 3.0,
                 }
             ],
         )
 
-    def test_never_ready_has_null_ready_columns(self) -> None:
+    def test_closed_time_is_not_draft_time(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=_utc(5, 10),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="closed",
+                        interval_start=_utc(5, 10),
+                        interval_end_exclusive=_utc(5, 11),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=2,
+                        pr_state="draft",
+                        interval_start=_utc(5, 11),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=3,
+                        pr_state="ready",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=["ready_at", "draft_hours"],
+            expected_result=[{"ready_at": _utc(5, 12), "draft_hours": 2.0}],
+        )
+
+    def test_draft_after_ready_is_not_draft_time(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=_utc(5, 10),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="draft",
+                        interval_start=_utc(5, 10),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=2,
+                        pr_state="ready",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=["ready_at", "draft_hours", "draft_business_hours"],
+            expected_result=[
+                {
+                    "ready_at": _utc(5, 9),
+                    "draft_hours": 0.0,
+                    "draft_business_hours": 0.0,
+                }
+            ],
+        )
+
+    def test_draft_over_the_weekend_window_has_no_business_hours(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(10, 5),
+                    ),
+                ],
+                # Draft from Fri 22:00 to Mon 01:00 Pacific, exactly the weekend
+                # window.
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(10, 5),
+                        interval_end_exclusive=_utc(12, 8),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="ready",
+                        interval_start=_utc(12, 8),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=["ready_at", "draft_hours", "draft_business_hours"],
+            expected_result=[
+                {
+                    "ready_at": _utc(12, 8),
+                    "draft_hours": 51.0,
+                    "draft_business_hours": 0.0,
+                }
+            ],
+        )
+
+    def test_closed_time_over_a_weekend_is_removed_once(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(9, 19),
+                    ),
+                ],
+                # Pacific times: draft Fri 12:00 to Sat 10:00, closed until Sun 10:00,
+                # draft again until Mon 03:00, then ready.
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(9, 19),
+                        interval_end_exclusive=_utc(10, 17),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="closed",
+                        interval_start=_utc(10, 17),
+                        interval_end_exclusive=_utc(11, 17),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=2,
+                        pr_state="draft",
+                        interval_start=_utc(11, 17),
+                        interval_end_exclusive=_utc(12, 10),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=3,
+                        pr_state="ready",
+                        interval_start=_utc(12, 10),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=["ready_at", "draft_hours", "draft_business_hours"],
+            expected_result=[
+                {
+                    "ready_at": _utc(12, 10),
+                    # 22 hours of draft before the close and 17 after it.
+                    "draft_hours": 39.0,
+                    # Fri 12:00 to 22:00 and Mon 01:00 to 03:00 Pacific.
+                    "draft_business_hours": 12.0,
+                }
+            ],
+        )
+
+    def test_never_ready_has_null_ready_and_draft_columns(self) -> None:
         self._run_view_test(
             input_rows={
                 PULL_REQUESTS_ADDRESS: [
@@ -431,11 +634,15 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             columns=[
                 "ready_at",
                 "ready_at_source",
+                "draft_hours",
+                "draft_business_hours",
             ],
             expected_result=[
                 {
                     "ready_at": None,
                     "ready_at_source": None,
+                    "draft_hours": None,
+                    "draft_business_hours": None,
                 }
             ],
         )
@@ -481,11 +688,16 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             columns=[
                 "ready_at",
                 "ready_at_source",
+                "draft_hours",
+                "draft_business_hours",
             ],
             expected_result=[
                 {
                     "ready_at": _utc(5, 12),
                     "ready_at_source": "ready_for_review_event",
+                    # The closed interval is not draft time.
+                    "draft_hours": 1.0,
+                    "draft_business_hours": 1.0,
                 }
             ],
         )

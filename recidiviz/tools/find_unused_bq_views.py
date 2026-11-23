@@ -207,9 +207,8 @@ LOOKER_REFERENCED_ADDRESSES: Set[BigQueryAddress] = {
 # MUST cite that tracking issue, e.g. TODO(#12345).
 TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
     PR_STAGE_TIMES_VIEW_BUILDER.address: (
-        "One row per pull request with its identity, author kind and ready time "
-        "for the engineering metrics dashboards. Its Looker view lands in a later "
-        "PR. "
+        "One row per pull request with stage timestamps and durations for the "
+        "engineering metrics dashboards. Its Looker view lands in a later PR. "
         "Tracked in TODO(OBT-55701). (Matthew Root, 2026-11-11)"
     ),
     **{
