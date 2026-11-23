@@ -332,11 +332,11 @@ class SentenceCalculationResult:
     )
     """The input the result was calculated from."""
 
-    indeterminate_sentence_type: SentenceType | None = attr.ib(
+    most_severe_no_end_date_sentence_type: SentenceType | None = attr.ib(
         validator=attr.validators.optional(attr.validators.in_(SentenceType))
     )
     """The most severe of DEATH, LWO, or LIFE among the sentences, or None if every
-    sentence is determinate. When it is set, the result has a path but no
+    sentence has an end date. When it is set, the result has a path but no
     projected dates."""
 
     graph: DisplayGraph = attr.ib(validator=attr.validators.instance_of(DisplayGraph))
@@ -352,7 +352,7 @@ class SentenceCalculationResult:
         validator=attr_validators.is_opt(TrackedProjectedDates)
     )
     """The regime's projected dates, or None when there is no path or a sentence
-    is indeterminate."""
+    has no end date."""
 
     @property
     def sentence_adjustments(self) -> list[TrackedSentenceAdjustment]:

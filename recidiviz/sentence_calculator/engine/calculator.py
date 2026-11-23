@@ -65,7 +65,7 @@ def calculate_sentences(
     _check_person_class(calculation_input)
     engine.check_person_fields(calculation_input.person)
     graph = SentenceGraph(calculation_input.sentences)
-    indeterminate_sentence_type = _most_severe_indeterminate_type(
+    most_severe_no_end_date_sentence_type = _most_severe_no_end_date_sentence_type(
         calculation_input.sentences
     )
     longest_path = graph.longest_path(engine=engine)
@@ -76,12 +76,12 @@ def calculate_sentences(
             person=calculation_input.person,
             longest_path=longest_path,
         )
-        if longest_path is not None and indeterminate_sentence_type is None
+        if longest_path is not None and most_severe_no_end_date_sentence_type is None
         else None
     )
     return SentenceCalculationResult(
         input=calculation_input,
-        indeterminate_sentence_type=indeterminate_sentence_type,
+        most_severe_no_end_date_sentence_type=most_severe_no_end_date_sentence_type,
         graph=graph.display_graph,
         longest_path=longest_path,
         projected_dates=projected_dates,
@@ -104,7 +104,7 @@ def _check_person_class(calculation_input: SentenceCalculationInput) -> None:
     )
 
 
-def _most_severe_indeterminate_type(
+def _most_severe_no_end_date_sentence_type(
     sentences: Sequence[Sentence],
 ) -> SentenceType | None:
     """Returns the most severe of DEATH, LWO, and LIFE among sentences' types, or

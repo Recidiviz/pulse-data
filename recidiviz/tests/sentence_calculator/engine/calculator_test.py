@@ -44,7 +44,7 @@ _SB_413 = "SB_413"
 
 
 class TestCalculateSentences(unittest.TestCase):
-    """Tests for calculate_sentences with determinate sentences."""
+    """Tests for calculate_sentences with sentences that all have end dates."""
 
     def test_single_sentence_standard_reduction(self) -> None:
         calculation_input = SentenceCalculationInput(
@@ -67,7 +67,7 @@ class TestCalculateSentences(unittest.TestCase):
 
         result = calculate_sentences(calculation_input)
 
-        self.assertIsNone(result.indeterminate_sentence_type)
+        self.assertIsNone(result.most_severe_no_end_date_sentence_type)
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         [adjustment] = result.sentence_adjustments
@@ -529,7 +529,7 @@ class TestCalculateSentences(unittest.TestCase):
             )
         )
 
-        self.assertIsNone(result.indeterminate_sentence_type)
+        self.assertIsNone(result.most_severe_no_end_date_sentence_type)
         self.assertIsNone(result.longest_path)
         self.assertIsNone(result.projected_dates)
         self.assertEqual([], result.sentence_adjustments)
@@ -548,7 +548,7 @@ class TestCalculateSentences(unittest.TestCase):
             )
 
 
-class TestCalculateIndeterminateSentences(unittest.TestCase):
+class TestCalculateNoEndDateSentences(unittest.TestCase):
     """Tests for calculate_sentences with DEATH, LWO, and LIFE sentences."""
 
     def test_death_sentence_has_path_but_no_projected_dates(self) -> None:
@@ -572,7 +572,9 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             )
         )
 
-        self.assertEqual(SentenceType.DEATH, result.indeterminate_sentence_type)
+        self.assertEqual(
+            SentenceType.DEATH, result.most_severe_no_end_date_sentence_type
+        )
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         self.assertIsNone(result.longest_path.max_ped)
@@ -609,7 +611,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             )
         )
 
-        self.assertEqual(SentenceType.LWO, result.indeterminate_sentence_type)
+        self.assertEqual(SentenceType.LWO, result.most_severe_no_end_date_sentence_type)
         assert result.longest_path is not None
         # Neither sentence ends, so the more severe LWO sentence controls.
         self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
@@ -635,7 +637,9 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
             )
         )
 
-        self.assertEqual(SentenceType.LIFE, result.indeterminate_sentence_type)
+        self.assertEqual(
+            SentenceType.LIFE, result.most_severe_no_end_date_sentence_type
+        )
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         self.assertIsNone(result.projected_dates)
