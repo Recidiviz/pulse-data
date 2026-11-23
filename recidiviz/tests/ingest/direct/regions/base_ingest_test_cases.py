@@ -41,6 +41,7 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest import (
     EnumMappingManifest,
 )
 from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest_compiler import (
+    IngestViewManifest,
     IngestViewManifestCompiler,
 )
 from recidiviz.tests.ingest.direct.fixture_util import (
@@ -48,6 +49,24 @@ from recidiviz.tests.ingest.direct.fixture_util import (
     enum_parsing_fixture_path,
 )
 from recidiviz.utils.environment import in_ci
+
+
+def validate_view_launches_in_test_context(
+    manifest: IngestViewManifest, context: IngestViewContentsContext
+) -> None:
+    """Raises a ValueError when the given view is turned off (via launch_env) in
+    the environment the given test context simulates, naming how to fix the test.
+    Mapping tests call this before parsing so the author sees this message instead
+    of the parser's bare should_launch error.
+    """
+    if manifest.should_launch(context):
+        return
+    raise ValueError(
+        f"Ingest view [{manifest.ingest_view_name}] is turned off (launch_env) in the "
+        f"environment this test simulates, so this test cannot parse its mapping. If "
+        f"the launch gate reads a feature flag, override feature_flag_overrides() on "
+        f"this test class to pin each flag to the value under which the view launches."
+    )
 
 
 class BaseStateIngestTestCase(unittest.TestCase):

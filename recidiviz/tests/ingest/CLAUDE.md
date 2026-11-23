@@ -104,6 +104,34 @@ def test_SentencesAndCharges__for__basic(self) -> None:
 
 Run the test once with this flag, then remove it for normal test runs.
 
+## Testing Views Gated on a Feature Flag
+
+During a data system migration, a view's mapping YAML may carry a `launch_env:`
+gate on an ingest feature flag (`recidiviz/ingest/direct/feature_flags_registry.py`),
+with the legacy view gated on `$not:` the flag and its replacement gated on the
+flag. The test harness simulates a single staging-like environment, so whichever
+view the flag's real staging value turns off cannot be parsed. Its mapping test
+fails with a "turns off" error.
+
+The fix is for each view's test class to pin the flag to the value under which
+that view launches, by overriding `feature_flag_overrides`:
+
+```python
+@classmethod
+def feature_flag_overrides(cls) -> Mapping[str, bool]:
+    # This legacy view only launches where TOMIS 2.0 is off.
+    return {"tomis_2_0_enabled": False}
+```
+
+The replacement view's test class pins the same flag to `True`. Both
+generations of views then keep full mapping-test coverage throughout the
+migration, no matter the flag's real value in any environment. Do **not** skip
+the legacy tests with `@pytest.mark.skipif(...)` on the flag. That silently
+drops coverage on views production would fall back to if the flag were rolled
+back. Pinned flags also apply to `$env: feature__...` conditions on individual
+fields, so the whole mapping parses as it would in the environment where the
+view actually runs.
+
 ## Integration Tests
 
 Each state has an integration test (`us_xx_pipeline_integration_test.py`) that

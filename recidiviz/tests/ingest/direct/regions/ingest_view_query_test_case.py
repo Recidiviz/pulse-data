@@ -62,6 +62,7 @@ from recidiviz.tests.ingest.direct.fixture_util import (
 from recidiviz.tests.ingest.direct.raw_data_fixture import RawDataFixture
 from recidiviz.tests.ingest.direct.regions.base_ingest_test_cases import (
     BaseStateIngestTestCase,
+    validate_view_launches_in_test_context,
 )
 from recidiviz.tests.ingest.direct.regions.ingest_view_cte_comment_exemptions import (
     THESE_INGEST_VIEWS_HAVE_UNDOCUMENTED_CTES,
@@ -590,12 +591,14 @@ class StateIngestViewAndMappingTestCase(
                 f"Unexpected external ID types for {manifest.root_entity_cls}: {unexpected_id_types}"
             )
 
+        parsing_context = IngestViewContentsContext.build_for_tests(
+            state_code=self.state_code(),
+            feature_flag_overrides=self.feature_flag_overrides(),
+        )
+        validate_view_launches_in_test_context(manifest, parsing_context)
         parsed_ingest_view_results = manifest.parse_contents(
             contents_iterator=ingest_view_results,
-            context=IngestViewContentsContext.build_for_tests(
-                state_code=self.state_code(),
-                feature_flag_overrides=self.feature_flag_overrides(),
-            ),
+            context=parsing_context,
         )
 
         # Build expected entity trees by loading the representation from a fixture

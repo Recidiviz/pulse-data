@@ -39,6 +39,9 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest_compiler impor
 from recidiviz.persistence.entity.identity.identity_fragment_entities import (
     IdentityFragment,
 )
+from recidiviz.tests.ingest.direct.regions.base_ingest_test_cases import (
+    validate_view_launches_in_test_context,
+)
 from recidiviz.tests.utils.discovery_guard import DiscoveryGuardMeta
 from recidiviz.utils.types import assert_type
 
@@ -86,11 +89,13 @@ class IdentityMappingTestCase(
         )
         compiler = IngestViewManifestCompiler(delegate)
         manifest = compiler.compile_manifest(ingest_view_name=self.ingest_view_name())
+        parsing_context = IngestViewContentsContext.build_for_tests(
+            StateCode(self.tenant().value),
+            feature_flag_overrides=self.feature_flag_overrides(),
+        )
+        validate_view_launches_in_test_context(manifest, parsing_context)
         parsed = manifest.parse_contents(
             contents_iterator=iter(rows),
-            context=IngestViewContentsContext.build_for_tests(
-                StateCode(self.tenant().value),
-                feature_flag_overrides=self.feature_flag_overrides(),
-            ),
+            context=parsing_context,
         )
         return [assert_type(entity, IdentityFragment) for entity in parsed]
