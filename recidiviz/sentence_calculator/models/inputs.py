@@ -84,13 +84,24 @@ class CreditType(Enum, metaclass=_ABCEnumMeta):
 class SentenceType(Enum):
     """Type of sentence.
 
-    Currently this only captures the 'exceptional' types. It might later
-    track determinate vs indeterminate sentences."""
+    Currently this only captures the 'exceptional' types."""
 
     DEATH = "DEATH"
     LWO = "LWO"  # Life without possibility of parole
     LIFE = "LIFE"
-    OTHER = "OTHER"  # A determinate or indeterminate sentence shorter than life
+    OTHER = "OTHER"  # A sentence with an end date
+
+
+# The sentence types that have no end date, ordered most to least severe.
+NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY = [
+    SentenceType.DEATH,
+    SentenceType.LWO,
+    SentenceType.LIFE,
+]
+
+# The sentence types that have neither a min term nor a max term, so they're never
+# parole eligible.
+NO_TERMS_SENTENCE_TYPES = frozenset({SentenceType.LWO, SentenceType.DEATH})
 
 
 class TermType(Enum):
@@ -108,8 +119,10 @@ class Sentence(abc.ABC):
     This represents one sentence with its term lengths, offense characteristics,
     and relationship to other consecutive sentences via parent_sentence_id.
 
-    Terms on indeterminate sentences can be specified using the Term structure
-    (years/months/days) via min_term and max_term fields.
+    Sentence terms can be specified using the Term structure (years/months/days)
+    via min_term and max_term fields. These can be omitted as needed, e.g. a
+    life without parole sentence might not have a min term, and neither would a
+    sentence in a state without the concept of parole.
 
     Fields below are common to every state's sentences and are defined
     directly on this class. Fields whose concrete type varies by state (e.g.
@@ -151,6 +164,24 @@ class Sentence(abc.ABC):
     """Credit for time already served prior to this sentence (jail time).
     Converted to days using the regime's conversion settings (fixed or
     calendar-based). (The factory ensures this instance isn't reused.)"""
+
+    @property
+    def has_end_date(self) -> bool:
+        """Whether the sentence ends on a date the calculator can project. A LIFE,
+        LWO, or DEATH sentence has no end date, so its max term is never read and a
+        sentence consecutive to it never starts."""
+        return self.sentence_type not in NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY
+
+    @property
+    def is_parole_eligible(self) -> bool:
+        """Whether the sentence has a parole eligibility date. LWO and DEATH
+        sentences don't, and neither does a LIFE sentence with no min term (which
+        is what defines an LWO sentence in NV, but might be different elsewhere)."""
+        if self.sentence_type in NO_TERMS_SENTENCE_TYPES:
+            return False
+        if self.sentence_type is SentenceType.LIFE:
+            return self.min_term != Term()
+        return True
 
     @property
     @abc.abstractmethod

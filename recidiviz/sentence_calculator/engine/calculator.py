@@ -30,6 +30,7 @@ from recidiviz.sentence_calculator.engine.date_formulas import (
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
+    NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY,
     Person,
     Sentence,
     SentenceCalculationInput,
@@ -44,14 +45,7 @@ from recidiviz.sentence_calculator.models.rules import LawRegime
 from recidiviz.sentence_calculator.models.state_inputs import person_class
 from recidiviz.sentence_calculator.models.tracked import TrackedValue, tracked_sum
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
-
-# Ordered most to least severe. A calculation reports the most severe
-# indeterminate type among its sentences.
-_SPECIAL_SENTENCE_TYPES_BY_SEVERITY = [
-    SentenceType.DEATH,
-    SentenceType.LWO,
-    SentenceType.LIFE,
-]
+from recidiviz.utils.types import assert_type
 
 
 def calculate_sentences(
@@ -61,9 +55,6 @@ def calculate_sentences(
     sentences under the input's law regime."""
     # TODO(NV-40): Cache loaded regimes. This re-reads and re-parses the regime's
     # YAML on every calculation, which dominates the cost for most people.
-    # TODO(NV-53): We might load the regime after the DEATH/LWO return below, which
-    # doesn't use it. This waits until those sentence types are fully supported,
-    # since we don't yet know what the UI will need returned for them.
     engine = RuleEngine(
         load_law_regime(
             state_code=calculation_input.state_code,
@@ -77,15 +68,6 @@ def calculate_sentences(
     indeterminate_sentence_type = _most_severe_indeterminate_type(
         calculation_input.sentences
     )
-    if indeterminate_sentence_type in (SentenceType.DEATH, SentenceType.LWO):
-        return SentenceCalculationResult(
-            input=calculation_input,
-            indeterminate_sentence_type=indeterminate_sentence_type,
-            graph=graph.display_graph,
-            longest_path=None,
-            projected_dates=None,
-        )
-
     longest_path = graph.longest_path(engine=engine)
     projected_dates = (
         _calculate_projected_dates(
@@ -129,7 +111,8 @@ def _most_severe_indeterminate_type(
     None if no sentence has one of those types."""
     sentence_types = {sentence.sentence_type for sentence in sentences}
     return next(
-        (t for t in _SPECIAL_SENTENCE_TYPES_BY_SEVERITY if t in sentence_types), None
+        (t for t in NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY if t in sentence_types),
+        None,
     )
 
 
@@ -158,7 +141,7 @@ def _calculate_projected_dates(
     unadjusted_max_days = tracked_sum(
         [a.original_max_days for a in path_adjustments], "unadjusted_max_days"
     )
-    adjusted_max_days = longest_path.total_days
+    adjusted_max_days = assert_type(longest_path.total_days, TrackedValue)
     # Only root sentences carry jail credit. That credit should be applied only
     # once, to the first sentence in the path.
     # TODO(NV-99): Right now, we get the earliest sentence BEFORE applying any jail
@@ -196,7 +179,7 @@ def _calculate_projected_dates(
         adjusted_max_days=adjusted_max_days,
         jail_credit_days=jail_credit_days,
         good_time_days=good_time_days,
-        max_ped=longest_path.max_ped,
+        max_ped=assert_type(longest_path.max_ped, TrackedValue),
         person=person,
         sentences=[
             sentences_by_id[sentence_id]

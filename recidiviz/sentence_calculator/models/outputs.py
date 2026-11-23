@@ -228,11 +228,15 @@ class SentenceTermCalculation:
     )
     """The sentence's original and regime-adjusted min and max terms."""
 
-    sentence_ped: TrackedValue[date] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    sentence_ped: TrackedValue[date] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
     """Date the sentence becomes eligible to go before the parole board: its start
-    date plus its adjusted min term."""
+    date plus its adjusted min term. None if the sentence is never parole eligible,
+    as with an LWO or DEATH sentence."""
+
+    has_end_date: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether the sentence ends. False for a LIFE, LWO, or DEATH sentence."""
 
     @property
     def total_days(self) -> TrackedValue[int]:
@@ -240,10 +244,13 @@ class SentenceTermCalculation:
         return self.adjustment.adjusted_max_days
 
     @property
-    def end_date(self) -> TrackedValue[date]:
-        """Last day served on the sentence's term (inclusive). A consecutive
-        sentence starts the day after. The start date is the first day served, so
-        a term of n days ends n - 1 days after the start."""
+    def end_date(self) -> TrackedValue[date] | None:
+        """Last day served on the sentence's term (inclusive), or None if the
+        sentence has no end date. A consecutive sentence starts the day after. The
+        start date is the first day served, so a term of n days ends n - 1 days
+        after the start."""
+        if not self.has_end_date:
+            return None
         # TODO(NV-49): An adjusted term can be 0 days, when jail credit covers the
         # whole term or a term multiplier truncates a 1 day term to 0. The - 1 then
         # puts end_date the day before start_date, so a Nevada sentence can end the day
@@ -265,15 +272,19 @@ class TrackedLongestSentencePath:
     path_sentence_ids: list[str] = attr.ib(validator=attr_validators.is_list_of(str))
     # Total days to be served for this sentence. Tracked value shows how many days each
     # sentence adds to the total.
+    # None if the last controlling sentence is a LIFE, LWO, or DEATH sentence, which
+    # has no end date.
     # TODO(NV-9): Validate that we actually need this value to be tracked.
-    total_days: "TrackedValue[int]" = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    total_days: "TrackedValue[int] | None" = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
     # Latest date any sentence becomes eligible to go before the parole board. Tracked
     # value shows derivation from the sentence's MIN and start date (derived from
-    # earlier sentences in the chain if it's not a root sentence).
-    max_ped: "TrackedValue[date]" = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    # earlier sentences in the chain if it's not a root sentence). None if any
+    # sentence has no parole eligibility date or never starts, since the person's
+    # last parole eligibility date is then unknown.
+    max_ped: "TrackedValue[date] | None" = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
     # Latest date any currently active sentence becomes eligible to go before the
     # parole board, or None until the sentence graph computes it.
@@ -283,9 +294,15 @@ class TrackedLongestSentencePath:
     min_ped: "TrackedValue[date] | None" = attr.ib(
         validator=attr_validators.is_opt(TrackedValue)
     )
-    # The term calculation for every sentence in the graph, keyed by sentence ID.
+    # The term calculation for every sentence that starts, keyed by sentence ID.
     sentence_terms: dict[str, SentenceTermCalculation] = attr.ib(
         validator=attr_validators.is_dict_of(str, SentenceTermCalculation)
+    )
+    # IDs of the sentences that never start because they run consecutive, directly or
+    # through other sentences, to a LIFE, LWO, or DEATH sentence. They have no term
+    # calculation. In input order.
+    unstarted_sentence_ids: list[str] = attr.ib(
+        validator=attr_validators.is_list_of(str)
     )
 
 
@@ -319,8 +336,8 @@ class SentenceCalculationResult:
         validator=attr.validators.optional(attr.validators.in_(SentenceType))
     )
     """The most severe of DEATH, LWO, or LIFE among the sentences, or None if every
-    sentence is determinate. DEATH and LWO sentences have no path or projected
-    dates; LIFE sentences have a path but no projected dates."""
+    sentence is determinate. When it is set, the result has a path but no
+    projected dates."""
 
     graph: DisplayGraph = attr.ib(validator=attr.validators.instance_of(DisplayGraph))
     """The sentence graph, for display."""
@@ -328,8 +345,8 @@ class SentenceCalculationResult:
     longest_path: TrackedLongestSentencePath | None = attr.ib(
         validator=attr_validators.is_opt(TrackedLongestSentencePath)
     )
-    """The controlling sentences and the term calculation for every sentence, or
-    None if there are no sentences or one is a DEATH or LWO sentence."""
+    """The controlling sentences and the term calculation for every sentence that
+    starts, or None if there are no sentences."""
 
     projected_dates: TrackedProjectedDates | None = attr.ib(
         validator=attr_validators.is_opt(TrackedProjectedDates)
@@ -339,10 +356,12 @@ class SentenceCalculationResult:
 
     @property
     def sentence_adjustments(self) -> list[TrackedSentenceAdjustment]:
-        """Returns the adjustment for every sentence, in input order."""
+        """Returns the adjustment for every sentence that starts, in input order."""
         if self.longest_path is None:
             return []
+        sentence_terms = self.longest_path.sentence_terms
         return [
-            self.longest_path.sentence_terms[sentence.sentence_id].adjustment
+            sentence_terms[sentence.sentence_id].adjustment
             for sentence in self.input.sentences
+            if sentence.sentence_id in sentence_terms
         ]

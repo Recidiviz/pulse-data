@@ -24,7 +24,12 @@ from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_adjustments import (
     calculate_sentence_adjustment,
 )
-from recidiviz.sentence_calculator.models.inputs import Sentence, Term
+from recidiviz.sentence_calculator.models.inputs import (
+    NO_TERMS_SENTENCE_TYPES,
+    Sentence,
+    SentenceType,
+    Term,
+)
 from recidiviz.sentence_calculator.models.outputs import (
     DisplayGraph,
     GraphEdge,
@@ -73,14 +78,7 @@ class SentenceGraph:
             # TODO(NV-9): This class is probably not the right place for this kind of
             # general validation. Move it elsewhere when there is an 'elsewhere' to do
             # validation.
-            # TODO(NV-53): This compares a Term to the int 0, so it never fires.
-            # Before fixing it, add handling for DEATH and LWO sentences, which can
-            # have empty terms and would start failing this check.
-            if sentence.max_term == 0 or sentence.min_term == 0:
-                raise ValueError(
-                    f"Sentence [{sentence.sentence_id}] has an invalid term (0 days)."
-                    f"Min term: [{sentence.min_term}], Max term: [{sentence.max_term}]"
-                )
+            _check_terms_match_sentence_type(sentence)
             if sentence.parent_sentence_id and sentence.initial_time_served != Term():
                 # TODO(NV-5): Log errors rather than throwing.
                 raise ValueError(
@@ -118,8 +116,6 @@ class SentenceGraph:
 
         TODO(NV-9): Doesn't handle in-progess sentences yet (e.g. someone is mid-way
         through the chain)
-        TODO(NV-9): Doesn't handle LIFE etc sentences yet.  Need to verify correct
-        behavior for these cases.
 
         Assumptions:
          - No sentence can have multiple parents (i.e. be consecutive to two sentences).
@@ -150,6 +146,18 @@ class SentenceGraph:
         sentence date, with that date moving forward as we choose each controlling
         sentence.
 
+        A LIFE, LWO, or DEATH sentence has no end date. Once one becomes
+        controlling, it stays controlling unless a later sentence with no end date
+        outranks it. Sentences with no end date rank the same way as sentences
+        that end on the same date: by sentence type (DEATH, then LWO, then LIFE),
+        then by the state's severity_rank, then by lower sentence ID. So a later
+        LIFE sentence takes control from an earlier LIFE sentence if its offense
+        is more severe, or if the offenses rank the same and its sentence ID is
+        lower. A sentence consecutive to a sentence with no end date never
+        starts, so neither do that sentence's own consecutive sentences. The
+        traversal still follows every other chain until its sentences end, so
+        their sentences get term calculations.
+
         Each sentence's terms are adjusted by the regime's rules (a term multiplier
         or projected good time credits, plus jail credit) before its end date and
         PED are computed. Calendar-based term conversion counts from the date the
@@ -162,9 +170,11 @@ class SentenceGraph:
         Returns:
             The IDs of the controlling sentences in the order they became controlling,
                 the tracked days from the first one's start date through the last
-                one's end date, the tracked latest PED
-                across all sentences, and the term calculation for every sentence.
-                None if the graph is empty.
+                one's end date (None if the last one has no end date), the tracked
+                latest PED across all sentences (None if any sentence has no PED or
+                never starts), the term calculation for every sentence that starts,
+                and the IDs of the sentences that never start. None if the graph is
+                empty.
 
         Raises:
             ValueError: If the graph contains cycles.
@@ -187,7 +197,12 @@ class SentenceGraph:
                     f"{sentence.sentence_id}.start_date",
                 )
             parent = self._sentences_by_id[sentence.parent_sentence_id]
-            parent_end_date = get_sentence_term_calculation(parent).end_date
+            # The traversal only starts a consecutive sentence once its parent ends.
+            # The end date here is guaranteed not to be None, or we wouldn't have
+            # hit this code branch.
+            parent_end_date = assert_type(
+                get_sentence_term_calculation(parent).end_date, TrackedValue
+            )
             return parent_end_date.derive(
                 new_value=parent_end_date.value + timedelta(days=1),
                 label=f"{sentence.sentence_id}.start_date",
@@ -205,12 +220,17 @@ class SentenceGraph:
             return SentenceTermCalculation(
                 start_date=start_date,
                 adjustment=adjustment,
-                sentence_ped=start_date.derive(
-                    new_value=start_date.value + timedelta(min_term_days.value - 1),
-                    label=f"{sentence.sentence_id}.ped",
-                    formula=f"{start_date.label} + {min_term_days.label} - 1 day",
-                    other_sources=[min_term_days],
+                sentence_ped=(
+                    start_date.derive(
+                        new_value=start_date.value + timedelta(min_term_days.value - 1),
+                        label=f"{sentence.sentence_id}.ped",
+                        formula=f"{start_date.label} + {min_term_days.label} - 1 day",
+                        other_sources=[min_term_days],
+                    )
+                    if sentence.is_parole_eligible
+                    else None
                 ),
+                has_end_date=sentence.has_end_date,
             )
 
         def get_sentence_term_calculation(
@@ -230,10 +250,10 @@ class SentenceGraph:
             return term_calculation
 
         def mark_sentence_active(sentence: Sentence) -> None:
-            sentence_term = get_sentence_term_calculation(sentence)
+            end_date = get_sentence_term_calculation(sentence).end_date
             active_sentences.append(
                 NvSentenceWithSortableEndDate.from_sentence(
-                    sentence, sentence_term.end_date.value
+                    sentence, end_date.value if end_date else None
                 )
             )
 
@@ -294,7 +314,11 @@ class SentenceGraph:
 
         controlling_sentences: list[NvSentenceWithSortableEndDate] = []
         active_sentences.sort(reverse=True)
-        while active_sentences:
+        # Set if every active sentence has no end date and no chain starts later, so no
+        # other sentence will ever start or end -- it's an early return for the case
+        # when a LIFE/LWO/DEATH sentence prevents consecutive sentences from starting.
+        is_traversal_done = False
+        while active_sentences and not is_traversal_done:
             # The next controlling sentence is the active sentence that ends latest.
             # It stays active until the "current" date passes its end date.
             controlling_sentence = active_sentences[0]
@@ -312,24 +336,37 @@ class SentenceGraph:
                 # It's possible for a chain to have a start date between the current
                 # date and the next sentence end date; this check ensures that such a
                 # sentence can become controlling if it should.
-                # A consecutive sentence starts the day after its parent ends.
-                next_expiration_date = active_sentences[-1].end_date + timedelta(days=1)
+                # A consecutive sentence starts the day after its parent ends. None
+                # sorts last, so if the soonest-ending active sentence has no end
+                # date, none of them do.
+                soonest_end_date = active_sentences[-1].end_date
                 # The next event is whichever comes first: a later chain starting, or
                 # the soonest-expiring active sentence's successor(s) starting. When a
                 # later chain starts on the same date a sentence's successor does,
                 # the two are simultaneous and must be checked together -- otherwise
                 # the later chain gets compared only to the expiring sentence's own
                 # end date, before its successor (which may reach further) exists.
-                event_date = next_expiration_date
-                if (
-                    later_sentence_chains
+                event_date = (
+                    soonest_end_date + timedelta(days=1)
+                    if soonest_end_date is not None
+                    else None
+                )
+                if later_sentence_chains and (
+                    event_date is None
                     # These dates aren't consecutive to anything, so we don't add a day
-                    and later_sentence_chains[-1][1] < event_date
+                    or later_sentence_chains[-1][1] < event_date
                 ):
                     event_date = later_sentence_chains[-1][1]
+                if event_date is None:
+                    is_traversal_done = True
+                    break
 
                 newly_active_sentences: list[Sentence] = []
-                while active_sentences and active_sentences[-1].end_date < event_date:
+                while (
+                    active_sentences
+                    and (expiring_end_date := active_sentences[-1].end_date) is not None
+                    and expiring_end_date < event_date
+                ):
                     expiring_sentence = active_sentences.pop()
                     for successor in self._graph.successors(
                         expiring_sentence.sentence.sentence_id
@@ -354,28 +391,95 @@ class SentenceGraph:
                 f"sentences or an implementation error. Unreached chains: [{remaining_sentences}]"
             )
 
-        total_days = _path_total_days(
-            start_date=get_sentence_term_calculation(
-                controlling_sentences[0].sentence
-            ).start_date,
-            end_date=get_sentence_term_calculation(
-                controlling_sentences[-1].sentence
-            ).end_date,
+        path_end_date = get_sentence_term_calculation(
+            controlling_sentences[-1].sentence
+        ).end_date
+        total_days = (
+            _path_total_days(
+                start_date=get_sentence_term_calculation(
+                    controlling_sentences[0].sentence
+                ).start_date,
+                end_date=path_end_date,
+            )
+            if path_end_date is not None
+            else None
         )
 
+        # Every sentence the traversal never activated runs consecutive to a
+        # sentence with no end date.
+        # TODO(NV-46): A parole grant on a LIFE sentence starts its consecutive
+        # sentence. Start these sentences once the calculator reads parole grants.
+        # This shouldn't actually need any extra work, but important to verify.
+        unstarted_sentence_ids = [
+            sentence_id
+            for sentence_id in self._sentences_by_id
+            if sentence_id not in sentence_term_calculations
+        ]
+
+        sentence_peds = [
+            term.sentence_ped for term in sentence_term_calculations.values()
+        ]
+        # The "all ped is not None" check covers the case when there's any LWO or DEATH
+        # sentence in the graph. The unstarted_sentence_ids check covers the case where
+        # there's a sentence subsequent to a LIFE sentence. We can't assume that LIFE
+        # sentence will get parole, so the sentences after it can't have a start date -
+        # but every one of those sentences DOES (or at least may) have a PED.
+        # TODO(NV-121): Determine what the ideal behavior is for calculating a max PED
+        # for someone who has a LIFE sentence with at least one sentence consecutive
+        # to it, and no LWO or DEATH sentences.
         # TODO(NV-9): This returns the correct dates but the incorrect justification.
         # In the event of a tie, we should return the more severe sentence.
-        max_ped = max(
-            (term.sentence_ped for term in sentence_term_calculations.values()),
-            key=lambda ped: ped.value,
+        max_ped = (
+            max(
+                (assert_type(ped, TrackedValue) for ped in sentence_peds),
+                key=lambda ped: ped.value,
+            )
+            if not unstarted_sentence_ids
+            and all(ped is not None for ped in sentence_peds)
+            else None
         )
 
         return TrackedLongestSentencePath(
             path_sentence_ids=[s.sentence.sentence_id for s in controlling_sentences],
             total_days=total_days,
-            max_ped=assert_type(max_ped, TrackedValue),
+            max_ped=max_ped,
             min_ped=None,
             sentence_terms=sentence_term_calculations,
+            unstarted_sentence_ids=unstarted_sentence_ids,
+        )
+
+
+def _check_terms_match_sentence_type(sentence: Sentence) -> None:
+    """Raises a ValueError if sentence's terms don't fit its type. An LWO or DEATH
+    sentence may have no terms, a LIFE sentence may have no max term, and a
+    sentence with an end date needs a max term. An empty min term on a LIFE
+    sentence means life without parole. A term of zero years, months, and days
+    counts as empty."""
+    if sentence.sentence_type in NO_TERMS_SENTENCE_TYPES:
+        if sentence.min_term != Term() or sentence.max_term != Term():
+            # TODO(NV-5): Log errors rather than throwing.
+            raise ValueError(
+                f"Sentence [{sentence.sentence_id}] is a "
+                f"[{assert_type(sentence.sentence_type, SentenceType).value}] "
+                f"sentence, which has no terms, but has min term "
+                f"[{sentence.min_term}] and max term [{sentence.max_term}]. Remove "
+                f"the terms or correct the sentence type."
+            )
+        return
+    if sentence.sentence_type is SentenceType.LIFE:
+        if sentence.max_term != Term():
+            # TODO(NV-5): Log errors rather than throwing.
+            raise ValueError(
+                f"Sentence [{sentence.sentence_id}] is a [LIFE] sentence, which has "
+                f"no max term, but has max term [{sentence.max_term}]. Remove the "
+                f"max term or correct the sentence type."
+            )
+        return
+    if sentence.max_term == Term():
+        # TODO(NV-5): Log errors rather than throwing.
+        raise ValueError(
+            f"Sentence [{sentence.sentence_id}] has an empty max term. Add its max "
+            f"term, or set its sentence type to LIFE, LWO, or DEATH if it has no end."
         )
 
 

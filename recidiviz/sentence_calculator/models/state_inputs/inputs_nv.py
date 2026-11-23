@@ -23,6 +23,7 @@ import attr
 
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
+    NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY,
     CreditType,
     OffenseCategory,
     OffenseGroup,
@@ -172,12 +173,13 @@ class NvSentenceWithSortableEndDate:
     )
     """The wrapped sentence."""
 
-    end_date: date = attr.ib(validator=attr_validators.is_date)
-    """The date this sentence is projected to end."""
+    end_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
+    """The date this sentence is projected to end, or None for a LIFE, LWO, or DEATH
+    sentence. None sorts after every date."""
 
     @classmethod
     def from_sentence(
-        cls, sentence: Sentence, end_date: date
+        cls, sentence: Sentence, end_date: date | None
     ) -> "NvSentenceWithSortableEndDate":
         return cls(sentence=sentence, end_date=end_date)
 
@@ -185,10 +187,16 @@ class NvSentenceWithSortableEndDate:
         """Returns True if this sentence is more severe than the other sentence.
 
         Severity is determined by the following criteria:
-        1. The sentence's severity_rank, which the state's Sentence subclass
+        1. The sentence type, with DEATH above LWO above LIFE above every other
+           type
+        2. The sentence's severity_rank, which the state's Sentence subclass
            defines (for Nevada, offense group then offense category)
-        2. If the ranks tie, lower sentence ID (to ensure deterministic ordering)
+        3. If the ranks tie, lower sentence ID (to ensure deterministic ordering)
         """
+        self_type_rank = _sentence_type_severity_rank(self.sentence)
+        other_type_rank = _sentence_type_severity_rank(other.sentence)
+        if self_type_rank != other_type_rank:
+            return self_type_rank < other_type_rank
         self_rank = self.sentence.severity_rank()
         other_rank = other.sentence.severity_rank()
         if self_rank != other_rank:
@@ -197,5 +205,17 @@ class NvSentenceWithSortableEndDate:
 
     def __lt__(self, other: "NvSentenceWithSortableEndDate") -> bool:
         if self.end_date != other.end_date:
+            if self.end_date is None:
+                return False
+            if other.end_date is None:
+                return True
             return self.end_date < other.end_date
         return other._is_more_severe(self)  # pylint: disable=protected-access
+
+
+def _sentence_type_severity_rank(sentence: Sentence) -> int:
+    """Returns the rank of sentence's type: lower is more severe, and every type
+    other than DEATH, LWO, and LIFE ranks last."""
+    if sentence.sentence_type in NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY:
+        return NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY.index(sentence.sentence_type)
+    return len(NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY)

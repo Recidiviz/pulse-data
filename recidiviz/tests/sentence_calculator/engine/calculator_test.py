@@ -37,6 +37,8 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaPerson,
     NevadaSentence,
 )
+from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.utils.types import assert_type
 
 _SB_413 = "SB_413"
 
@@ -179,7 +181,9 @@ class TestCalculateSentences(unittest.TestCase):
         assert result.longest_path is not None
         self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
         # 650 + 325
-        self.assertEqual(975, result.longest_path.total_days.value)
+        self.assertEqual(
+            975, assert_type(result.longest_path.total_days, TrackedValue).value
+        )
         assert result.projected_dates is not None
         # S1 starts 2025-01-01, so the path's adjusted max of 975 days ends on
         # 2027-09-02.
@@ -224,7 +228,9 @@ class TestCalculateSentences(unittest.TestCase):
         self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
         # Each max term is 650 days. S1 ends 2026-10-12 and S2 ends 2027-03-12, so
         # the path runs 801 days from 2025-01-01, not 650 + 650.
-        self.assertEqual(801, result.longest_path.total_days.value)
+        self.assertEqual(
+            801, assert_type(result.longest_path.total_days, TrackedValue).value
+        )
         assert result.projected_dates is not None
         self.assertEqual(
             date(2027, 3, 12),
@@ -347,7 +353,9 @@ class TestCalculateSentences(unittest.TestCase):
 
         assert result.longest_path is not None
         self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
-        self.assertEqual(1300, result.longest_path.total_days.value)
+        self.assertEqual(
+            1300, assert_type(result.longest_path.total_days, TrackedValue).value
+        )
 
     def test_parole_eligibility_date_can_come_from_sentence_that_never_controls(
         self,
@@ -543,7 +551,7 @@ class TestCalculateSentences(unittest.TestCase):
 class TestCalculateIndeterminateSentences(unittest.TestCase):
     """Tests for calculate_sentences with DEATH, LWO, and LIFE sentences."""
 
-    def test_death_sentence_has_no_path(self) -> None:
+    def test_death_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
                 state_code=StateCode.US_NV,
@@ -565,10 +573,11 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
         )
 
         self.assertEqual(SentenceType.DEATH, result.indeterminate_sentence_type)
-        self.assertIsNone(result.longest_path)
+        assert result.longest_path is not None
+        self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
+        self.assertIsNone(result.longest_path.max_ped)
         self.assertIsNone(result.projected_dates)
 
-    # TODO(NV-9): Fix to match realistic life sentence input
     def test_lwo_outranks_life(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
@@ -581,7 +590,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
                         offense_id=9999,
                         start_date=date(2025, 1, 1),
                         min_term=Term(years=20),
-                        max_term=Term(years=50),
+                        max_term=Term(),
                         offense_category=NevadaOffenseCategory.CATEGORY_A,
                         offense_group=NevadaOffenseGroup.VIOLENCE,
                         sentence_type=SentenceType.LIFE,
@@ -601,9 +610,10 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
         )
 
         self.assertEqual(SentenceType.LWO, result.indeterminate_sentence_type)
-        self.assertIsNone(result.longest_path)
+        assert result.longest_path is not None
+        # Neither sentence ends, so the more severe LWO sentence controls.
+        self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
 
-    # TODO(NV-9): Fix to match realistic life sentence input
     def test_life_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
@@ -616,7 +626,7 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
                         offense_id=9999,
                         start_date=date(2025, 1, 1),
                         min_term=Term(years=20),
-                        max_term=Term(years=50),
+                        max_term=Term(),
                         offense_category=NevadaOffenseCategory.CATEGORY_A,
                         offense_group=NevadaOffenseGroup.VIOLENCE,
                         sentence_type=SentenceType.LIFE,
@@ -629,6 +639,45 @@ class TestCalculateIndeterminateSentences(unittest.TestCase):
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         self.assertIsNone(result.projected_dates)
+
+    def test_sentence_consecutive_to_life_sentence_has_no_adjustment(self) -> None:
+        """S2 never starts, so the result reports only S1's adjustment."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(years=20),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_A,
+                        offense_group=NevadaOffenseGroup.VIOLENCE,
+                        sentence_type=SentenceType.LIFE,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        parent_sentence_id="S1",
+                        min_term=Term(years=2),
+                        max_term=Term(years=5),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                    ),
+                ],
+            )
+        )
+
+        assert result.longest_path is not None
+        self.assertEqual(["S2"], result.longest_path.unstarted_sentence_ids)
+        self.assertEqual(
+            ["S1"],
+            [adjustment.sentence_id for adjustment in result.sentence_adjustments],
+        )
 
     def test_person_built_for_another_state_is_rejected(self) -> None:
         """Conditions read the person's fields by name, so only the state's own

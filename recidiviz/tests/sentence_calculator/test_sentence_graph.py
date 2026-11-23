@@ -42,6 +42,8 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseGroup,
     NevadaSentence,
 )
+from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.utils.types import assert_type
 
 # A regime with no reductions and flat 365/30 conversion, so each sentence's adjusted
 # terms are its original terms less any jail credit. Tests of the traversal itself use it so
@@ -90,13 +92,14 @@ def _sentence(
     initial_time_served: Term = Term(),
     offense_category: NevadaOffenseCategory = NevadaOffenseCategory.CATEGORY_C,
     offense_group: NevadaOffenseGroup = NevadaOffenseGroup.OTHER,
+    sentence_type: SentenceType = SentenceType.OTHER,
 ) -> Sentence:
     """Returns a Nevada sentence with the given fields.
 
     SentenceGraph compares active sentences with NvSentenceWithSortableEndDate,
-    whose tie-breaks read the sentence's severity_rank. Most tests don't care
-    which Nevada category and group that comes from, so they default to a
-    mid-severity category and a non-severe group.
+    whose tie-breaks read the sentence's type and severity_rank. Most tests don't
+    care which Nevada category and group that comes from, so they default to a
+    mid-severity category and a non-severe group, and to a sentence that ends.
     """
     # Pylint known false positive
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
@@ -107,7 +110,7 @@ def _sentence(
         initial_time_served=initial_time_served,
         offense_category=offense_category,
         offense_group=offense_group,
-        sentence_type=SentenceType.OTHER,
+        sentence_type=sentence_type,
         parent_sentence_id=parent_sentence_id,
         start_date=start_date,
     )
@@ -118,7 +121,10 @@ class TestSentenceGraphConstruction(unittest.TestCase):
 
     def test_display_graph_matches_graph_structure(self) -> None:
         graph = SentenceGraph(
-            [_sentence("S1"), _sentence("S2", parent_sentence_id="S1")]
+            [
+                _sentence("S1", max_term=Term(days=100)),
+                _sentence("S2", parent_sentence_id="S1", max_term=Term(days=100)),
+            ]
         )
 
         display_graph = graph.display_graph
@@ -134,10 +140,121 @@ class TestSentenceGraphConstruction(unittest.TestCase):
         ):
             SentenceGraph(
                 [
-                    _sentence("S1", parent_sentence_id="S2"),
-                    _sentence("S2", parent_sentence_id="S1"),
+                    _sentence("S1", parent_sentence_id="S2", max_term=Term(days=100)),
+                    _sentence("S2", parent_sentence_id="S1", max_term=Term(days=100)),
                 ]
             )
+
+    def test_sentence_with_end_date_and_empty_max_term_surfaces_error(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S1\] has an empty max term\. Add its max term, or set its "
+            r"sentence type to LIFE, LWO, or DEATH if it has no end\.$",
+        ):
+            SentenceGraph(
+                [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term())]
+            )
+
+    def test_lwo_sentence_with_a_term_surfaces_error(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S1\] is a \[LWO\] sentence, which has no terms, but has min "
+            r"term \[Term\(years=0, months=0, days=0\)\] and max term "
+            r"\[Term\(years=50, months=0, days=0\)\]\. Remove the terms or correct "
+            r"the sentence type\.$",
+        ):
+            SentenceGraph(
+                [
+                    _sentence(
+                        "S1",
+                        start_date=date(2024, 1, 1),
+                        max_term=Term(years=50),
+                        sentence_type=SentenceType.LWO,
+                    )
+                ]
+            )
+
+    def test_death_sentence_with_a_term_surfaces_error(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S1\] is a \[DEATH\] sentence, which has no terms, but has "
+            r"min term \[Term\(years=20, months=0, days=0\)\] and max term "
+            r"\[Term\(years=0, months=0, days=0\)\]\. Remove the terms or correct "
+            r"the sentence type\.$",
+        ):
+            SentenceGraph(
+                [
+                    _sentence(
+                        "S1",
+                        start_date=date(2024, 1, 1),
+                        min_term=Term(years=20),
+                        sentence_type=SentenceType.DEATH,
+                    )
+                ]
+            )
+
+    def test_life_sentence_with_a_max_term_surfaces_error(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S1\] is a \[LIFE\] sentence, which has no max term, but has "
+            r"max term \[Term\(years=50, months=0, days=0\)\]\. Remove the max term "
+            r"or correct the sentence type\.$",
+        ):
+            SentenceGraph(
+                [
+                    _sentence(
+                        "S1",
+                        start_date=date(2024, 1, 1),
+                        min_term=Term(years=20),
+                        max_term=Term(years=50),
+                        sentence_type=SentenceType.LIFE,
+                    )
+                ]
+            )
+
+    def test_sentence_with_end_date_and_zero_max_term_surfaces_error(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S1\] has an empty max term\. Add its max term, or set its "
+            r"sentence type to LIFE, LWO, or DEATH if it has no end\.$",
+        ):
+            SentenceGraph(
+                [
+                    _sentence(
+                        "S1",
+                        start_date=date(2024, 1, 1),
+                        max_term=Term(years=0, months=0, days=0),
+                    )
+                ]
+            )
+
+    def test_zero_terms_count_as_empty_on_no_end_date_sentences(self) -> None:
+        zero_term = Term(years=0, months=0, days=0)
+        SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=zero_term,
+                    max_term=zero_term,
+                    sentence_type=SentenceType.LWO,
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2024, 1, 1),
+                    min_term=zero_term,
+                    max_term=zero_term,
+                    sentence_type=SentenceType.DEATH,
+                ),
+                _sentence(
+                    "S3",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(years=20),
+                    max_term=zero_term,
+                    sentence_type=SentenceType.LIFE,
+                ),
+            ]
+        )
 
     def test_consecutive_sentence_with_start_date_surfaces_error(self) -> None:
         with self.assertRaisesRegex(
@@ -198,7 +315,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["S1"])
-        self.assertEqual(result.total_days.value, 100)
+        self.assertEqual(assert_type(result.total_days, TrackedValue).value, 100)
 
     def test_single_arizona_sentence_returns_its_own_term_length(self) -> None:
         """The graph compares the controlling sentence to itself through its
@@ -224,7 +341,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["S1"])
-        self.assertEqual(result.total_days.value, 100)
+        self.assertEqual(assert_type(result.total_days, TrackedValue).value, 100)
 
     def test_path_goes_from_earliest_to_latest_not_just_longest(
         self,
@@ -325,7 +442,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b", "C1d"])
         # C1d ends 5 + 1 + 1 + 5 = 12 years after the chains start. C2b overlaps
         # C1a and C1d, so the path is not 5 + 5 + 5 years.
-        self.assertEqual(result.total_days.value, 4380)
+        self.assertEqual(assert_type(result.total_days, TrackedValue).value, 4380)
 
     def test_shorter_chain_sentence_becomes_controlling_before_its_chain_ends(
         self,
@@ -445,13 +562,17 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
-        self.assertEqual(1151, result.total_days.value)
+        self.assertEqual(1151, assert_type(result.total_days, TrackedValue).value)
         self.assertEqual(
-            "S2.end_date - S1.start_date + 1 day", result.total_days.formula
+            "S2.end_date - S1.start_date + 1 day",
+            assert_type(result.total_days, TrackedValue).formula,
         )
         self.assertEqual(
             [("S2.end_date", date(2028, 2, 25)), ("S1.start_date", date(2025, 1, 1))],
-            [(source.label, source.value) for source in result.total_days.sources],
+            [
+                (source.label, source.value)
+                for source in assert_type(result.total_days, TrackedValue).sources
+            ],
         )
 
     def test_each_later_chain_becomes_controlling_when_it_starts(self) -> None:
@@ -883,7 +1004,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(
-            result.max_ped.to_derivation_tree(),
+            assert_type(result.max_ped, TrackedValue).to_derivation_tree(),
             {
                 "label": "S1.ped",
                 "value": "2024-02-09",
@@ -983,8 +1104,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         self.assertEqual(result.path_sentence_ids, ["C1a", "C1b", "C2a"])
         # The full shape of a PED's derivation tree is checked in
         # test_max_ped_for_single_sentence_is_start_date_plus_min_term.
-        self.assertEqual("C1c.ped", result.max_ped.label)
-        self.assertEqual(date(2029, 2, 2), result.max_ped.value)
+        self.assertEqual("C1c.ped", assert_type(result.max_ped, TrackedValue).label)
+        self.assertEqual(
+            date(2029, 2, 2), assert_type(result.max_ped, TrackedValue).value
+        )
         # The full shape of a consecutive sentence's start date derivation tree is
         # checked in test_consecutive_start_date_derives_from_parent_end_date.
         self.assertEqual(
@@ -1024,9 +1147,311 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a"])
-        self.assertEqual("C2a.ped", result.max_ped.label)
+        self.assertEqual("C2a.ped", assert_type(result.max_ped, TrackedValue).label)
         # The last day of C2a's 500 day min term, counting its start date as day one.
-        self.assertEqual(date(2026, 5, 15), result.max_ped.value)
+        self.assertEqual(
+            date(2026, 5, 15), assert_type(result.max_ped, TrackedValue).value
+        )
+
+
+class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
+    """Tests for SentenceGraph.longest_path() with LIFE, LWO, and DEATH sentences."""
+
+    def test_life_sentence_has_ped_but_no_end_date(self) -> None:
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                )
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertIsNone(result.total_days)
+        self.assertIsNone(result.sentence_terms["S1"].end_date)
+        assert result.max_ped is not None
+        self.assertEqual("S1.ped", result.max_ped.label)
+        self.assertEqual(date(2024, 4, 9), result.max_ped.value)
+        self.assertEqual([], result.unstarted_sentence_ids)
+
+    def test_life_sentence_without_min_term_has_no_ped(self) -> None:
+        """Nevada records life without parole as a LIFE sentence with no min
+        term."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(),
+                    sentence_type=SentenceType.LIFE,
+                )
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertIsNone(result.sentence_terms["S1"].sentence_ped)
+        self.assertIsNone(result.max_ped)
+
+    def test_sentences_consecutive_to_life_sentence_have_no_projected_start_date(
+        self,
+    ) -> None:
+        """S2 runs consecutive to the LIFE sentence S1, and S3 to S2. S1 never
+        ends, so neither S2 nor S3 starts, and the last PED is unknown."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+                _sentence(
+                    "S3",
+                    parent_sentence_id="S2",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual(["S1"], list(result.sentence_terms))
+        self.assertEqual(["S2", "S3"], result.unstarted_sentence_ids)
+        self.assertIsNone(result.total_days)
+        self.assertIsNone(result.max_ped)
+
+    def test_concurrent_chain_runs_to_its_end_beside_life_sentence(self) -> None:
+        """C1 and its consecutive sentence C2 run concurrently with the LIFE
+        sentence S1. S1 controls throughout, but C2 still starts the day after C1
+        ends, and its PED is later than S1's."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "C1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+                _sentence(
+                    "C2",
+                    parent_sentence_id="C1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual({"S1", "C1", "C2"}, set(result.sentence_terms))
+        self.assertEqual([], result.unstarted_sentence_ids)
+        self.assertEqual(
+            date(2024, 4, 10), result.sentence_terms["C2"].start_date.value
+        )
+        c2_end_date = result.sentence_terms["C2"].end_date
+        assert c2_end_date is not None
+        self.assertEqual(date(2024, 7, 18), c2_end_date.value)
+        self.assertIsNone(result.total_days)
+        assert result.max_ped is not None
+        self.assertEqual("C2.ped", result.max_ped.label)
+        self.assertEqual(date(2024, 5, 29), result.max_ped.value)
+
+    def test_unstarted_sentence_leaves_no_max_ped_beside_concurrent_chain(
+        self,
+    ) -> None:
+        """As in the test above, C1 and C2 run concurrently with the LIFE sentence
+        S1, and every sentence that starts has a PED. S2 runs consecutive to S1, so
+        it never starts and its PED is unknown, which leaves no max PED even though
+        C2's PED is known and later than S1's."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "C1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+                _sentence(
+                    "C2",
+                    parent_sentence_id="C1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual({"S1", "C1", "C2"}, set(result.sentence_terms))
+        self.assertEqual(["S2"], result.unstarted_sentence_ids)
+        self.assertEqual(
+            date(2024, 4, 9),
+            assert_type(result.sentence_terms["S1"].sentence_ped, TrackedValue).value,
+        )
+        self.assertEqual(
+            date(2024, 5, 29),
+            assert_type(result.sentence_terms["C2"].sentence_ped, TrackedValue).value,
+        )
+        self.assertIsNone(result.total_days)
+        self.assertIsNone(result.max_ped)
+
+    def test_lwo_sentence_ending_a_chain_leaves_no_max_ped(self) -> None:
+        """S2, an LWO sentence, runs consecutive to S1 and nothing runs beside
+        them. S2 starts the day after S1 ends, so no sentence is unstarted, but S2
+        has no PED, which leaves no max PED."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    sentence_type=SentenceType.LWO,
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        self.assertEqual([], result.unstarted_sentence_ids)
+        self.assertEqual(
+            date(2024, 4, 10), result.sentence_terms["S2"].start_date.value
+        )
+        self.assertIsNone(result.sentence_terms["S2"].end_date)
+        self.assertEqual(
+            date(2024, 2, 19),
+            assert_type(result.sentence_terms["S1"].sentence_ped, TrackedValue).value,
+        )
+        self.assertIsNone(result.sentence_terms["S2"].sentence_ped)
+        self.assertIsNone(result.total_days)
+        self.assertIsNone(result.max_ped)
+
+    def test_later_chain_starting_during_life_sentence_does_not_control(
+        self,
+    ) -> None:
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual(date(2025, 1, 1), result.sentence_terms["S2"].start_date.value)
+        assert result.max_ped is not None
+        self.assertEqual("S2.ped", result.max_ped.label)
+
+    def test_later_death_sentence_takes_control_from_life_sentence(self) -> None:
+        """Neither sentence ends, so the more severe type controls once it
+        starts."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2025, 1, 1),
+                    sentence_type=SentenceType.DEATH,
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        self.assertIsNone(result.sentence_terms["S2"].sentence_ped)
+        self.assertIsNone(result.total_days)
+        self.assertIsNone(result.max_ped)
+
+    def test_later_life_sentence_does_not_take_control_from_lwo_sentence(
+        self,
+    ) -> None:
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    sentence_type=SentenceType.LWO,
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+            ]
+        )
+
+        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual({"S1", "S2"}, set(result.sentence_terms))
+        self.assertIsNone(result.max_ped)
 
 
 class TestSentenceGraphAdjustments(unittest.TestCase):
@@ -1079,14 +1504,19 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
         # 100 + 40 adjusted days.
-        self.assertEqual(140, result.total_days.value)
+        self.assertEqual(140, assert_type(result.total_days, TrackedValue).value)
         # S1 runs 100 adjusted days, 2024-01-01 through 2024-04-09.
-        self.assertEqual(date(2024, 4, 9), result.sentence_terms["S1"].end_date.value)
+        self.assertEqual(
+            date(2024, 4, 9),
+            assert_type(result.sentence_terms["S1"].end_date, TrackedValue).value,
+        )
         self.assertEqual(
             date(2024, 4, 10), result.sentence_terms["S2"].start_date.value
         )
         # The last day of S2's 30 adjusted min days, counting its start date as day one.
-        self.assertEqual(date(2024, 5, 9), result.max_ped.value)
+        self.assertEqual(
+            date(2024, 5, 9), assert_type(result.max_ped, TrackedValue).value
+        )
 
     def test_root_jail_credit_moves_consecutive_sentence_start_date(self) -> None:
         s1 = _sentence(
@@ -1108,7 +1538,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
         # S1's 100 day max term less 30 days of jail credit, plus S2's full 40 days.
-        self.assertEqual(110, result.total_days.value)
+        self.assertEqual(110, assert_type(result.total_days, TrackedValue).value)
         # S1 runs 70 days, 2024-01-01 through 2024-03-10.
         self.assertEqual(
             date(2024, 3, 11), result.sentence_terms["S2"].start_date.value
