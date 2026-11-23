@@ -19,11 +19,17 @@ from typing import Any
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
-from recidiviz.github.metrics.tables import PULL_REQUESTS_ADDRESS
+from recidiviz.github.metrics.tables import (
+    PULL_REQUESTS_ADDRESS,
+    TIMELINE_ITEMS_ADDRESS,
+)
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
 from recidiviz.monitoring.eng_metrics.pr_stage_times import PR_STAGE_TIMES_VIEW_BUILDER
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+)
 from recidiviz.source_tables.yaml_managed.collect_yaml_managed_source_table_configs import (
     build_source_table_repository_for_yaml_managed_tables,
 )
@@ -32,6 +38,10 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
 )
 
 _REPO = "Recidiviz/pulse-data"
+_PR_STATE_INTERVALS_ADDRESS = PR_STATE_INTERVALS_VIEW_BUILDER.table_for_query
+
+# The view never reads crawled_at on a child row, so every child row gets this one.
+_CHILD_CRAWLED_AT = datetime(2026, 10, 20, 2, tzinfo=timezone.utc)
 
 
 def _utc(day: int, hour: int, minute: int = 0) -> datetime:
@@ -65,6 +75,39 @@ def _pull_request(
     }
 
 
+def _interval(
+    *,
+    pr_number: int,
+    interval_index: int,
+    pr_state: str,
+    interval_start: datetime,
+    interval_end_exclusive: datetime | None,
+) -> dict:
+    """A pr_state_intervals row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "interval_index": interval_index,
+        "interval_start": interval_start,
+        "interval_end_exclusive": interval_end_exclusive,
+        "pr_state": pr_state,
+    }
+
+
+def _timeline_item(
+    *, pr_number: int, crawl_id: str, item_type: str, occurred_at: datetime
+) -> dict:
+    """A timeline_items row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "item_type": item_type,
+        "occurred_at": occurred_at,
+    }
+
+
 class PrStageTimesViewTest(BigQueryEmulatorTestCase):
     """Tests for PR_STAGE_TIMES_VIEW_BUILDER."""
 
@@ -75,14 +118,15 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
         )
         for address in [
             PULL_REQUESTS_ADDRESS,
+            TIMELINE_ITEMS_ADDRESS,
         ]:
             self.create_mock_table(
                 address=address,
                 schema=repository.get_config(address).schema_fields,
             )
-        # pr_latest_crawl is materialized into this dataset.
-        self.bq_client.create_dataset_if_necessary(
-            PR_LATEST_CRAWL_VIEW_BUILDER.dataset_id
+        self.create_mock_table(
+            address=_PR_STATE_INTERVALS_ADDRESS,
+            schema=PR_STATE_INTERVALS_VIEW_BUILDER.build().bq_schema,
         )
 
     def _materialize(self, builder: SimpleBigQueryViewBuilder) -> None:
@@ -158,6 +202,29 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                         author_login="some-new-bot",
                         author_type="Bot",
                         created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                    _interval(
+                        pr_number=2,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                    _interval(
+                        pr_number=3,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
                     ),
                 ],
             },
@@ -247,16 +314,183 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                         labels=["Type: Feature", "Team: Eng"],
                     ),
                 ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
             },
             columns=["pr_number", "ARRAY_LENGTH(labels) AS label_count"],
             expected_result=[{"pr_number": 1, "label_count": 2}],
         )
 
-    def test_pr_with_no_child_rows_is_present(self) -> None:
-        """A PR with no timeline, commit or review rows is still a row. The view
-        reads no child tables yet, so only pr_number is checked; each column built
-        from a child table joins this test when that column is added.
-        """
+    def test_opened_ready(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=[
+                "ready_at",
+                "ready_at_source",
+            ],
+            expected_result=[
+                {
+                    "ready_at": _utc(5, 9),
+                    "ready_at_source": "opened_ready",
+                }
+            ],
+        )
+
+    def test_opened_as_draft_then_readied(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="ready",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=[
+                "ready_at",
+                "ready_at_source",
+            ],
+            expected_result=[
+                {
+                    "ready_at": _utc(5, 12),
+                    "ready_at_source": "ready_for_review_event",
+                }
+            ],
+        )
+
+    def test_never_ready_has_null_ready_columns(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=[
+                "ready_at",
+                "ready_at_source",
+            ],
+            expected_result=[
+                {
+                    "ready_at": None,
+                    "ready_at_source": None,
+                }
+            ],
+        )
+
+    def test_readied_while_closed_is_ready_at_the_reopen(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                # Readied at 11:00 while closed, then reopened at 12:00.
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=_utc(5, 10),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="closed",
+                        interval_start=_utc(5, 10),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=2,
+                        pr_state="ready",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=[
+                "ready_at",
+                "ready_at_source",
+            ],
+            expected_result=[
+                {
+                    "ready_at": _utc(5, 12),
+                    "ready_at_source": "ready_for_review_event",
+                }
+            ],
+        )
+
+    def test_pr_with_no_state_intervals_has_null_ready_columns(self) -> None:
         self._run_view_test(
             input_rows={
                 PULL_REQUESTS_ADDRESS: [
@@ -270,6 +504,156 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=["pr_number"],
-            expected_result=[{"pr_number": 1}],
+            columns=[
+                "pr_number",
+                "ready_at",
+                "ready_at_source",
+            ],
+            expected_result=[
+                {
+                    "pr_number": 1,
+                    "ready_at": None,
+                    "ready_at_source": None,
+                }
+            ],
+        )
+
+    def test_merged_at_and_closed_at_pass_through(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                        merged_at=_utc(6, 15),
+                        closed_at=_utc(6, 15),
+                    ),
+                    _pull_request(
+                        pr_number=2,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                        merged_at=None,
+                        closed_at=_utc(7, 11),
+                    ),
+                ],
+            },
+            columns=["pr_number", "merged_at", "closed_at"],
+            expected_result=[
+                {"pr_number": 1, "merged_at": _utc(6, 15), "closed_at": _utc(6, 15)},
+                {"pr_number": 2, "merged_at": None, "closed_at": _utc(7, 11)},
+            ],
+        )
+
+    def test_pr_with_no_child_rows_is_present(self) -> None:
+        """A PR with no timeline, commit or review rows is still a row."""
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+            },
+            columns=[
+                "pr_number",
+                "ready_event_count",
+                "draft_return_count",
+            ],
+            expected_result=[
+                {
+                    "pr_number": 1,
+                    "ready_event_count": 0,
+                    "draft_return_count": 0,
+                }
+            ],
+        )
+
+    def test_event_counts_read_the_latest_crawl_only(self) -> None:
+        self._run_view_test(
+            input_rows={
+                # c2 is the later crawl of PR 1.
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(19, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c2",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _timeline_item(
+                        pr_number=1,
+                        crawl_id="c2",
+                        item_type="ReadyForReviewEvent",
+                        occurred_at=_utc(5, 10),
+                    ),
+                    _timeline_item(
+                        pr_number=1,
+                        crawl_id="c2",
+                        item_type="ConvertToDraftEvent",
+                        occurred_at=_utc(5, 11),
+                    ),
+                    _timeline_item(
+                        pr_number=1,
+                        crawl_id="c2",
+                        item_type="ReadyForReviewEvent",
+                        occurred_at=_utc(5, 12),
+                    ),
+                    _timeline_item(
+                        pr_number=1,
+                        crawl_id="c2",
+                        item_type="ConvertToDraftEvent",
+                        occurred_at=_utc(5, 13),
+                    ),
+                    # Only in the older crawl, so not counted.
+                    _timeline_item(
+                        pr_number=1,
+                        crawl_id="c1",
+                        item_type="ConvertToDraftEvent",
+                        occurred_at=_utc(5, 14),
+                    ),
+                ],
+            },
+            columns=["ready_event_count", "draft_return_count"],
+            expected_result=[{"ready_event_count": 2, "draft_return_count": 2}],
         )

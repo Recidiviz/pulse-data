@@ -137,9 +137,6 @@ from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
     PR_FIRST_FEEDBACK_VIEW_BUILDER,
 )
 from recidiviz.monitoring.eng_metrics.pr_stage_times import PR_STAGE_TIMES_VIEW_BUILDER
-from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
-    PR_STATE_INTERVALS_VIEW_BUILDER,
-)
 from recidiviz.monitoring.platform_kpis.dataset_config import PLATFORM_KPIS_DATASET
 from recidiviz.observations.dataset_config import dataset_for_observation_type_cls
 from recidiviz.observations.event_observation_big_query_view_builder import (
@@ -210,14 +207,10 @@ LOOKER_REFERENCED_ADDRESSES: Set[BigQueryAddress] = {
 # MUST cite that tracking issue, e.g. TODO(#12345).
 TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
     PR_STAGE_TIMES_VIEW_BUILDER.address: (
-        "One row per pull request with its identity and author kind for the "
-        "engineering metrics dashboards. Its Looker view lands in a later PR. "
+        "One row per pull request with its identity, author kind and ready time "
+        "for the engineering metrics dashboards. Its Looker view lands in a later "
+        "PR. "
         "Tracked in TODO(OBT-55701). (Matthew Root, 2026-11-11)"
-    ),
-    PR_STATE_INTERVALS_VIEW_BUILDER.address: (
-        "Ready, draft and closed intervals of each pull request for the "
-        "engineering metrics views. The pr_stage_times view reads it in a later "
-        "PR. Tracked in TODO(OBT-55693). (Matthew Root, 2026-11-11)"
     ),
     **{
         BigQueryAddress.from_str(address): (
