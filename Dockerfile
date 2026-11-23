@@ -7,6 +7,12 @@ ENV DEBIAN_FRONTEND=noninteractive
 # return None in a large set of circumstances which is of course,
 # unideal.
 ENV TZ=America/New_York
+# Force-refresh libc6 to pick up the latest Ubuntu security patch (Aikido
+# SOA #17233, critical). The registry-backed buildx cache below otherwise
+# keeps replaying the base image's OS layer unchanged across releases, so
+# `apt upgrade` alone does not actually pick up new patches release to
+# release — this line's content is new, so it can't hit that cache.
+RUN apt-get update -y && apt-get install --only-upgrade -y libc6 libc-bin
 # Add a package repo to get archived python versions.
 RUN apt update -y && apt upgrade -y && \
     apt install -y software-properties-common && \
