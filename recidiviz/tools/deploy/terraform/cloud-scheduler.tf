@@ -25,7 +25,11 @@ resource "google_cloud_scheduler_job" "update_long_term_backups" {
   attempt_deadline = "600s" # 10 minutes
 
   retry_config {
-    min_backoff_duration = "2.500s"
+    # Cloud Scheduler does not retry unless retry_count is set; the backoff
+    # fields have no effect without it. A cold start on the scaled-to-zero
+    # Cloud Run service can return a 500 before the request reaches the app.
+    retry_count          = 3
+    min_backoff_duration = "60s"
     max_doublings        = 5
   }
 
