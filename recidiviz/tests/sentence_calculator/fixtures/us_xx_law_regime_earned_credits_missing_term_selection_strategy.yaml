@@ -16,8 +16,8 @@ credit_rates:
 earned_credits:
   - name: timed_credits
     description: >-
-      Stat and work credits reduce every sentence that was active when they were
-      granted, applied to whichever terms are eligible for that credit
+      Stat and work credits reduce every sentence that was active during the
+      credit's date range, applied to whichever terms are eligible for that credit
     credit_types: [STAT, WORK]
     term_selection_strategy: active_sentences
     applies_to_terms:

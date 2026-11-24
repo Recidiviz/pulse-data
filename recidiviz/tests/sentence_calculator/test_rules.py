@@ -585,8 +585,8 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     name="timed_credits",
                     description=(
                         "Stat and work credits reduce every sentence that was "
-                        "active when they were granted, applied to whichever terms "
-                        "are eligible for that credit"
+                        "active during the credit's date range, applied to "
+                        "whichever terms are eligible for that credit"
                     ),
                     when=None,
                     credit_types=frozenset(
