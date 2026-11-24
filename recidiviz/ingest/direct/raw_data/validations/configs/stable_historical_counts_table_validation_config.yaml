@@ -150,6 +150,18 @@ custom:
               "We've started receiving new individuals while we're making changes to
               support write-back. Likely related but not sure exact reasons yet."
 
+  US_NYC:
+    file_tags:
+      PIC_FEED:
+        date_range_exclusions:
+          - datetime_start_inclusive: "2026-08-19T00:00:00Z"
+            datetime_end_exclusive: "2026-11-21T00:00:00Z"
+            reason:
+              "Starting with the 2026-11-21 file, NYC repeats every docket/charge row once
+              per warrant on the booking (new WARRANT_NUMBER column), which raised the row
+              count from about 12,000 to about 20,800. Files before that date are excluded
+              so they do not drag down the median."
+
   US_TN:
     file_tags:
       PhotoIDRequest:

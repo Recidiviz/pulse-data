@@ -21,7 +21,7 @@
         "custom": {
             "type": "object",
             "patternProperties": {
-                "^US_[A-Z]{2}$": {
+                "^US_[A-Z]{2,}$": {
                     "type": "object",
                     "properties": {
                         "file_tags": {
