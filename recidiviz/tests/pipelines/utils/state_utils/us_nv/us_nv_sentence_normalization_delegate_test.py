@@ -15,9 +15,15 @@
 #  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #  =============================================================================
 """Tests us_nv_sentence_normalization_delegate.py."""
+import json
 import unittest
 
+from recidiviz.common.constants.state.state_sentence import (
+    StateSentenceType,
+    StateSentencingAuthority,
+)
 from recidiviz.common.constants.states import StateCode
+from recidiviz.persistence.entity.activity.entities import StateSentence
 from recidiviz.pipelines.utils.state_utils.us_nv.us_nv_sentence_normalization_delegate import (
     UsNvSentenceNormalizationDelegate,
 )
@@ -30,5 +36,41 @@ class TestUsNvSentenceNormalizationDelegate(unittest.TestCase):
 
     def setUp(self) -> None:
         self.delegate = UsNvSentenceNormalizationDelegate()
+
+    @staticmethod
+    def _sentence(sentence_metadata: str | None) -> StateSentence:
+        return StateSentence(
+            state_code=_STATE_CODE,
+            external_id="2001",
+            sentence_type=StateSentenceType.STATE_PRISON,
+            sentencing_authority=StateSentencingAuthority.STATE,
+            sentence_metadata=sentence_metadata,
+        )
+
+    def test_get_aggregated_sentence_external_ids_for_aggregate(self) -> None:
+        sentence = self._sentence(
+            json.dumps(
+                {"SENTENCE_LEVEL": "1.02", "AGGREGATED_SENTENCE_IDS": "1001,1002,1005"}
+            )
+        )
+        self.assertEqual(
+            ["1001", "1002", "1005"],
+            self.delegate.get_aggregated_sentence_external_ids(sentence),
+        )
+
+    def test_get_aggregated_sentence_external_ids_for_other_sentences(self) -> None:
+        for sentence_metadata in [
+            None,
+            json.dumps({"SENTENCE_LEVEL": "1.01"}),
+            json.dumps({"SENTENCE_LEVEL": "1.01", "AGGREGATED_SENTENCE_IDS": ""}),
+            json.dumps({"SENTENCE_LEVEL": "1.01", "AGGREGATED_SENTENCE_IDS": None}),
+        ]:
+            self.assertEqual(
+                [],
+                self.delegate.get_aggregated_sentence_external_ids(
+                    self._sentence(sentence_metadata)
+                ),
+                msg=f"Unexpected result for metadata [{sentence_metadata}]",
+            )
 
     # ~~ Add new tests here ~~

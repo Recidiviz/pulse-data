@@ -128,6 +128,17 @@ class FakeDelegateThatInfersProjectedDatesFromLengthDays(
         return True
 
 
+class FakeDelegateWithAggregateSentences(StateSpecificSentenceNormalizationDelegate):
+    def __init__(self, aggregated_ids_by_sentence_id: dict[str, list[str]]) -> None:
+        super().__init__()
+        self.aggregated_ids_by_sentence_id = aggregated_ids_by_sentence_id
+
+    def get_aggregated_sentence_external_ids(
+        self, sentence: StateSentence
+    ) -> list[str]:
+        return self.aggregated_ids_by_sentence_id.get(sentence.external_id, [])
+
+
 class TestSentenceV2Normalization(unittest.TestCase):
     """Tests the normalization functionality for V2 sentencing entities."""
 
@@ -318,6 +329,77 @@ class TestSentenceV2Normalization(unittest.TestCase):
         assert len(last_sentence.charges) == 2
         for charge in last_sentence.charges:
             assert last_sentence in charge.sentences
+
+    def test_get_normalized_sentences_aggregate_gets_component_charges(self) -> None:
+        """An aggregate sentence gets its own charges and the charges of the
+        sentences it aggregates, and shares those charge entities with them."""
+        components = [self._new_sentence(1), self._new_sentence(2)]
+        aggregate = self._new_sentence(3)
+        for sentence in [*components, aggregate]:
+            charge = self._new_charge(assert_type(sentence.sentence_id, int))
+            sentence.charges = [charge]
+            charge.sentences = [sentence]
+        # The second component also shares a charge with the first one.
+        components[1].charges.append(components[0].charges[0])
+        components[0].charges[0].sentences.append(components[1])
+        person = state_entities.StatePerson(
+            state_code=self.state_code_value,
+            sentences=[*components, aggregate],
+        )
+        delegate = FakeDelegateWithAggregateSentences(
+            {"sentence-3": ["sentence-1", "sentence-2"]}
+        )
+
+        normalized_sentences = {
+            s.external_id: s
+            for s in self._get_normalized_sentences_for_person(person, delegate)
+        }
+
+        normalized_aggregate = normalized_sentences["sentence-3"]
+        self.assertEqual(
+            [3, 1, 2], [c.charge_v2_id for c in normalized_aggregate.charges]
+        )
+        self.assertEqual(
+            [1], [c.charge_v2_id for c in normalized_sentences["sentence-1"].charges]
+        )
+        self.assertEqual(
+            [2, 1],
+            [c.charge_v2_id for c in normalized_sentences["sentence-2"].charges],
+        )
+        first_component_charge = normalized_sentences["sentence-1"].charges[0]
+        self.assertIs(first_component_charge, normalized_aggregate.charges[1])
+        self.assertIn(normalized_aggregate, first_component_charge.sentences)
+
+    def test_get_normalized_sentences_aggregate_of_missing_sentence(self) -> None:
+        aggregate = self._new_sentence(3)
+        charge = self._new_charge(3)
+        aggregate.charges = [charge]
+        charge.sentences = [aggregate]
+        person = state_entities.StatePerson(
+            state_code=self.state_code_value,
+            sentences=[aggregate],
+        )
+        delegate = FakeDelegateWithAggregateSentences({"sentence-3": ["sentence-1"]})
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"aggregates the sentence with external ID \[sentence-1\], but the "
+            r"person has no sentence with that external ID",
+        ):
+            self._get_normalized_sentences_for_person(person, delegate)
+
+    def test_get_normalized_sentences_aggregate_of_itself(self) -> None:
+        aggregate = self._new_sentence(3)
+        person = state_entities.StatePerson(
+            state_code=self.state_code_value,
+            sentences=[aggregate],
+        )
+        delegate = FakeDelegateWithAggregateSentences({"sentence-3": ["sentence-3"]})
+
+        with self.assertRaisesRegex(
+            ValueError, "lists itself as one of the sentences it aggregates"
+        ):
+            self._get_normalized_sentences_for_person(person, delegate)
 
     def test_get_normalized_sentences_length_term_units_pass_through(self) -> None:
         sentence = self._new_sentence(1)

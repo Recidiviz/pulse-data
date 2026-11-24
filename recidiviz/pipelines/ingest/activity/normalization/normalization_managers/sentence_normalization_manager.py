@@ -360,6 +360,20 @@ class StateSpecificSentenceNormalizationDelegate(StateSpecificDelegate):
             return True
         return sentences_have_contiguous_or_overlapping_serving(s1, s2)
 
+    def get_aggregated_sentence_external_ids(
+        self, sentence: "StateSentence"
+    ) -> list[str]:
+        """Returns the external IDs of the sentences that the given sentence
+        aggregates, or an empty list if it aggregates none.
+
+        Some states combine several sentences into one aggregate sentence and ingest
+        both the aggregate and its component sentences. Normalization adds the charges
+        of each component sentence to the aggregate sentence, so the aggregate lists
+        every offense it covers. Each returned ID must be the external ID of another
+        sentence of the same person.
+        """
+        return []
+
     def get_sentence_type_override(
         self,
         sentence_type: StateSentenceType,

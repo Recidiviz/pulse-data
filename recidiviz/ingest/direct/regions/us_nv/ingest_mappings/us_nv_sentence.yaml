@@ -16,6 +16,7 @@ input_columns:
   SENTJURISDICTIONID: STRING
   OFFENDERCASESID: STRING
   SYSOFFENDERSID: STRING
+  aggregated_sentence_ids: STRING
   SMARTNOCCODE: STRING
   LONGDESCRIPTION: STRING
   offense_date: DATE
@@ -69,6 +70,8 @@ output:
               BOOKING_ID: SYSOFFENDERSID
               SERVICE_BEGIN_DATE: service_begin_date
               RETRO_DATE: retro_date
+              # Read by UsNvSentenceNormalizationDelegate.
+              AGGREGATED_SENTENCE_IDS: aggregated_sentence_ids
           charges:
             - StateChargeV2:
                 external_id: OFFSENTENCESID

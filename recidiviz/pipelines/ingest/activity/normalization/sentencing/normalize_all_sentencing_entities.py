@@ -271,16 +271,51 @@ def normalize_sentence_lengths(
     return normalized_lengths
 
 
+def _get_charges_for_sentence(
+    *,
+    sentence: StateSentence,
+    sentences_by_external_id: dict[str, StateSentence],
+    delegate: StateSpecificSentenceNormalizationDelegate,
+) -> list[StateChargeV2]:
+    """Returns the charges of the given sentence, followed by the charges of each
+    sentence that it aggregates, with each charge listed once.
+    """
+    charges = list(sentence.charges)
+    for aggregated_external_id in delegate.get_aggregated_sentence_external_ids(
+        sentence
+    ):
+        if aggregated_external_id == sentence.external_id:
+            raise ValueError(
+                f"Sentence {sentence.limited_pii_repr()} lists itself as one of the "
+                f"sentences it aggregates."
+            )
+        if aggregated_external_id not in sentences_by_external_id:
+            raise ValueError(
+                f"Sentence {sentence.limited_pii_repr()} aggregates the sentence with "
+                f"external ID [{aggregated_external_id}], but the person has no "
+                f"sentence with that external ID."
+            )
+        charges.extend(sentences_by_external_id[aggregated_external_id].charges)
+
+    charges_by_id: dict[int, StateChargeV2] = {}
+    for charge in charges:
+        charges_by_id.setdefault(assert_type(charge.charge_v2_id, int), charge)
+    return list(charges_by_id.values())
+
+
 def _normalize_single_sentence(
     *,
     sentence: StateSentence,
+    charges: list[StateChargeV2],
     charge_id_to_normalized_charge_cache: Dict[int, NormalizedStateChargeV2],
     delegate: StateSpecificSentenceNormalizationDelegate,
     normalized_snapshots: list[NormalizedStateSentenceStatusSnapshot],
 ) -> NormalizedStateSentence:
-    """Normalizes the sentencing V2 entities for a given StateSentence."""
+    """Normalizes the sentencing V2 entities for a given StateSentence. The
+    normalized sentence gets the given charges, which can include charges of other
+    sentences."""
     normalized_charges = []
-    for charge in sentence.charges:
+    for charge in charges:
         charge_id = assert_type(charge.charge_v2_id, int)
         if charge_id not in charge_id_to_normalized_charge_cache:
             normalized_charge = normalize_charge_v2(charge)
@@ -386,6 +421,11 @@ def get_normalized_sentences_for_person(
     normalized_sentences = [
         _normalize_single_sentence(
             sentence=sentence,
+            charges=_get_charges_for_sentence(
+                sentence=sentence,
+                sentences_by_external_id=sentences_by_external_id,
+                delegate=delegate,
+            ),
             charge_id_to_normalized_charge_cache=charge_id_to_normalized_charge_cache,
             delegate=delegate,
             normalized_snapshots=normalized_snapshots[sentence.external_id],

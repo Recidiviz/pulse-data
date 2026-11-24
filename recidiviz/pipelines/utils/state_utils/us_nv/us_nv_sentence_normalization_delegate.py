@@ -15,9 +15,20 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Contains US_NV implementation of the StateSpecificSentenceNormalizationDelegate."""
+import json
+
+from recidiviz.ingest.direct.regions.us_nv.ingest_views.us_nv_sentence_query_fragments import (
+    AGGREGATED_SENTENCE_IDS_SEPARATOR,
+)
+from recidiviz.persistence.entity.activity.entities import StateSentence
 from recidiviz.pipelines.ingest.activity.normalization.normalization_managers.sentence_normalization_manager import (
     StateSpecificSentenceNormalizationDelegate,
 )
+
+# Key in the sentence_metadata of an NDOC aggregate sentence whose value lists the
+# OFFSENTENCESID of each sentence that the aggregate combines, for example
+# "1001,1002,1005". The us_nv_sentence ingest mapping writes this key.
+AGGREGATED_SENTENCE_IDS_METADATA_KEY = "AGGREGATED_SENTENCE_IDS"
 
 
 class UsNvSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelegate):
@@ -47,3 +58,20 @@ class UsNvSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
         effect because correct_early_completed_statuses is also True.
         """
         return True
+
+    def get_aggregated_sentence_external_ids(
+        self, sentence: StateSentence
+    ) -> list[str]:
+        """NDOC combines a chain of sentences into an aggregate sentence, which has
+        a placeholder offense such as 70000Aggregate. Returns the external IDs of the
+        sentences that the given aggregate sentence combines, so that the aggregate
+        also gets the charges of those sentences.
+        """
+        if not sentence.sentence_metadata:
+            return []
+        metadata = json.loads(sentence.sentence_metadata)
+        # Only aggregate sentences have this key.
+        aggregated_ids_str = metadata.get(AGGREGATED_SENTENCE_IDS_METADATA_KEY)
+        if not aggregated_ids_str:
+            return []
+        return aggregated_ids_str.split(AGGREGATED_SENTENCE_IDS_SEPARATOR)
