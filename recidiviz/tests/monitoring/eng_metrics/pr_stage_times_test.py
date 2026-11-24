@@ -20,6 +20,7 @@ from typing import Any
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.github.metrics.tables import (
+    COMMITS_ADDRESS,
     PULL_REQUESTS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
@@ -94,6 +95,26 @@ def _interval(
     }
 
 
+def _commit(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    commit_oid: str,
+    authored_at: datetime,
+    committed_at: datetime,
+) -> dict:
+    """A commits row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "commit_oid": commit_oid,
+        "authored_at": authored_at,
+        "committed_at": committed_at,
+    }
+
+
 def _timeline_item(
     *, pr_number: int, crawl_id: str, item_type: str, occurred_at: datetime
 ) -> dict:
@@ -118,6 +139,7 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
         )
         for address in [
             PULL_REQUESTS_ADDRESS,
+            COMMITS_ADDRESS,
             TIMELINE_ITEMS_ADDRESS,
         ]:
             self.create_mock_table(
@@ -763,6 +785,191 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             ],
         )
 
+    def test_first_commit_is_earliest_authored_time(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                # A rebase after the PR opened gave both commits a later committed
+                # time; the commit authored first was committed last.
+                COMMITS_ADDRESS: [
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c1",
+                        commit_oid="a1",
+                        authored_at=_utc(5, 8, 30),
+                        committed_at=_utc(5, 10),
+                    ),
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c1",
+                        commit_oid="a2",
+                        authored_at=_utc(5, 8),
+                        committed_at=_utc(5, 11),
+                    ),
+                ],
+            },
+            columns=["first_commit_at", "coding_hours", "coding_business_hours"],
+            expected_result=[
+                {
+                    "first_commit_at": _utc(5, 8),
+                    "coding_hours": 1.0,
+                    "coding_business_hours": 1.0,
+                }
+            ],
+        )
+
+    def test_commit_from_an_older_crawl_does_not_set_first_commit_at(self) -> None:
+        self._run_view_test(
+            input_rows={
+                # c2 is the later crawl of PR 1.
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(19, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c2",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                # The 06:00 commit was force-pushed away before crawl c2.
+                COMMITS_ADDRESS: [
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c1",
+                        commit_oid="a1",
+                        authored_at=_utc(5, 6),
+                        committed_at=_utc(5, 6),
+                    ),
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c2",
+                        commit_oid="a2",
+                        authored_at=_utc(5, 8),
+                        committed_at=_utc(5, 8),
+                    ),
+                ],
+            },
+            columns=["crawl_id", "first_commit_at", "coding_hours"],
+            expected_result=[
+                {"crawl_id": "c2", "first_commit_at": _utc(5, 8), "coding_hours": 1.0}
+            ],
+        )
+
+    def test_coding_business_hours_skip_the_weekend(self) -> None:
+        # Friday 13:00 to Monday 07:00 Pacific: 66 hours, 15 outside the weekend.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(12, 14),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(12, 14),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                COMMITS_ADDRESS: [
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c1",
+                        commit_oid="a1",
+                        authored_at=_utc(9, 20),
+                        committed_at=_utc(9, 20),
+                    ),
+                ],
+            },
+            columns=["coding_hours", "coding_business_hours"],
+            expected_result=[{"coding_hours": 66.0, "coding_business_hours": 15.0}],
+        )
+
+    def test_first_commit_after_created_at_has_null_coding(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="alice",
+                        author_type="User",
+                        created_at=_utc(5, 9),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 9),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                COMMITS_ADDRESS: [
+                    _commit(
+                        pr_number=1,
+                        crawl_id="c1",
+                        commit_oid="a1",
+                        authored_at=_utc(5, 10),
+                        committed_at=_utc(5, 10),
+                    ),
+                ],
+            },
+            columns=["first_commit_at", "coding_hours", "coding_business_hours"],
+            expected_result=[
+                {
+                    "first_commit_at": _utc(5, 10),
+                    "coding_hours": None,
+                    "coding_business_hours": None,
+                }
+            ],
+        )
+
     def test_pr_with_no_child_rows_is_present(self) -> None:
         """A PR with no timeline, commit or review rows is still a row."""
         self._run_view_test(
@@ -789,12 +996,16 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             },
             columns=[
                 "pr_number",
+                "first_commit_at",
+                "coding_hours",
                 "ready_event_count",
                 "draft_return_count",
             ],
             expected_result=[
                 {
                     "pr_number": 1,
+                    "first_commit_at": None,
+                    "coding_hours": None,
                     "ready_event_count": 0,
                     "draft_return_count": 0,
                 }

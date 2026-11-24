@@ -137,7 +137,6 @@ COMMON_VESTIGES = [
     "github_api_raw.reviews",
     "github_api_raw.review_comments",
     "github_api_raw.issue_comments",
-    "github_api_raw.commits",
     "github_api_raw.files",
     # Run log of the github-metrics-crawl job. Only the
     # github_metrics_crawl_freshness_check scheduled query reads it, never a

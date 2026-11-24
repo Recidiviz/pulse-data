@@ -14,8 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""One row per pull request with when it became ready for review and how long its
-draft stage took, in raw hours and in business hours.
+"""One row per pull request with when it reached each stage of its life and how
+long each stage took, in raw hours and in business hours.
 
 For example, if two PRs in the latest crawl have these rows (columns abridged):
 
@@ -23,6 +23,8 @@ For example, if two PRs in the latest crawl have these rows (columns abridged):
     pr_number  author_login  created_at
     1          alice         2026-10-06 09:00
     2          dependabot    2026-10-06 10:00
+
+    commits (authored_at) for PR 1: 2026-10-05 15:00 and 2026-10-06 08:00
 
     pr_state_intervals:
     pr_number  interval_index  interval_start    interval_end_exclusive  pr_state
@@ -32,15 +34,15 @@ For example, if two PRs in the latest crawl have these rows (columns abridged):
 
 ...this view returns:
 
-    pr_number  author_kind  ready_at          ready_at_source         draft_hours
-    1          human        2026-10-06 13:00  ready_for_review_event  4.0
-    2          automation   2026-10-06 10:00  opened_ready            0.0
+    pr_number  author_kind  first_commit_at   ready_at          ready_at_source         coding_hours  draft_hours
+    1          human        2026-10-05 15:00  2026-10-06 13:00  ready_for_review_event  18.0          4.0
+    2          automation   NULL              2026-10-06 10:00  opened_ready            NULL          0.0
 
 PR 1 opened as a draft, so it became ready at the start of its first ready
-interval, and its draft time is the draft interval's length. PR 2 opened ready, so
-its draft time is 0.0. Unlike in pr_first_feedback, a PR readied while closed
-becomes ready when it reopens. Every PR is a row whatever its author_kind, and a
-stage that has not finished has null columns. Each hours column has a
+interval, and its draft time is the draft interval's length. PR 2 has no commits,
+so its coding columns are null. Unlike in pr_first_feedback, a PR readied while
+closed becomes ready when it reopens. Every PR is a row whatever its author_kind,
+and a stage that has not finished has null columns. Each hours column has a
 "_business_hours" twin that leaves out the weekend window (see business_hours.py).
 """
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
@@ -53,6 +55,7 @@ from recidiviz.big_query.big_query_view_column import (
     Timestamp,
 )
 from recidiviz.github.metrics.tables import (
+    COMMITS_ADDRESS,
     PULL_REQUESTS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
@@ -86,13 +89,13 @@ READY_AT_SOURCE_OPENED_READY = "opened_ready"
 READY_AT_SOURCE_READY_FOR_REVIEW_EVENT = "ready_for_review_event"
 
 _VIEW_DESCRIPTION = """One row per pull request in the measured repos, from its
-latest crawl, with the time it became ready for review and how long its draft
-stage took in raw hours and business hours. Every PR is a row, labeled by
-author_kind; filter to human for headline numbers. Stage columns are null until
-the stage completes. Ready time is the start of the PR's first ready interval.
-Draft time is summed over the PR's ready, draft and closed intervals (see
-pr_state_intervals) clipped to the stage, and the weekend window is applied to
-each interval, so closed time pauses the clock.
+latest crawl, with the time it entered each stage and how long each stage took in
+raw hours and business hours. Every PR is a row, labeled by author_kind; filter to
+human for headline numbers. Stage columns are null until the stage completes.
+Ready time is the start of the PR's first ready interval. Durations are summed
+over the PR's ready, draft and closed intervals (see pr_state_intervals) clipped
+to the stage, and the weekend window is applied to each interval, so closed time
+pauses the clock.
 """
 
 # Names shared by the query's parts: the CTEs that _interval_hours_sql reads, one
@@ -168,6 +171,16 @@ WITH prs AS (
         {PR_STATE_COLUMN}
     FROM `{{project_id}}.{PR_STATE_INTERVALS_VIEW_BUILDER.table_for_query.to_str()}`
 ),
+first_commits AS (
+    SELECT
+        repository_full_name,
+        pr_number,
+        MIN(commits.authored_at) AS first_commit_at
+    FROM prs
+    JOIN `{{project_id}}.{COMMITS_ADDRESS.to_str()}` commits
+    USING (repository_full_name, pr_number, crawl_id)
+    GROUP BY repository_full_name, pr_number
+),
 event_counts AS (
     SELECT
         repository_full_name,
@@ -193,6 +206,7 @@ ready_times AS (
 {_PR_STAGES_CTE} AS (
     SELECT
         prs.*,
+        first_commits.first_commit_at,
         ready_times.ready_at,
         CASE
             WHEN ready_times.ready_at IS NULL THEN NULL
@@ -202,6 +216,8 @@ ready_times AS (
         IFNULL(event_counts.ready_event_count, 0) AS ready_event_count,
         IFNULL(event_counts.draft_return_count, 0) AS draft_return_count
     FROM prs
+    LEFT JOIN first_commits
+    USING (repository_full_name, pr_number)
     LEFT JOIN ready_times
     USING (repository_full_name, pr_number)
     LEFT JOIN event_counts
@@ -247,6 +263,7 @@ SELECT
     {_PR_ALIAS}.labels,
     {_PR_ALIAS}.crawl_id,
     {_PR_ALIAS}.crawled_at,
+    {_PR_ALIAS}.first_commit_at,
     {_PR_ALIAS}.created_at,
     {_PR_ALIAS}.ready_at,
     {_PR_ALIAS}.ready_at_source,
@@ -254,6 +271,19 @@ SELECT
     {_PR_ALIAS}.closed_at,
     {_PR_ALIAS}.ready_event_count,
     {_PR_ALIAS}.draft_return_count,
+    -- The PR does not exist before created_at, so the coding stage has no
+    -- intervals to clip and uses the plain clock. Coding hours are NULL when the
+    -- first commit is after created_at, as with a reset author date.
+    IF(
+        {_PR_ALIAS}.first_commit_at <= {_PR_ALIAS}.created_at,
+        {raw_hours_between_sql(f"{_PR_ALIAS}.first_commit_at", f"{_PR_ALIAS}.created_at")},
+        NULL
+    ) AS coding_hours,
+    IF(
+        {_PR_ALIAS}.first_commit_at <= {_PR_ALIAS}.created_at,
+        {business_hours_between_sql(f"{_PR_ALIAS}.first_commit_at", f"{_PR_ALIAS}.created_at")},
+        NULL
+    ) AS coding_business_hours,
     stage_hours.draft_hours,
     stage_hours.draft_business_hours
 FROM {_PR_STAGES_CTE} AS {_PR_ALIAS}
@@ -366,6 +396,15 @@ def _schema() -> list[BigQueryViewColumn]:
             name="crawled_at", description="Start time of that crawl.", mode="REQUIRED"
         ),
         Timestamp(
+            name="first_commit_at",
+            description=(
+                "The earliest authored time among the PR's commits. Authored, not "
+                "committed, because a rebase changes the committed time. Null when "
+                "the PR has no commits."
+            ),
+            mode="NULLABLE",
+        ),
+        Timestamp(
             name="created_at", description="When the PR was opened.", mode="NULLABLE"
         ),
         Timestamp(
@@ -404,6 +443,21 @@ def _schema() -> list[BigQueryViewColumn]:
             name="draft_return_count",
             description="Number of ConvertToDraftEvent rows on the PR's timeline.",
             mode="REQUIRED",
+        ),
+        Float(
+            name="coding_hours",
+            description=(
+                "Hours from first_commit_at to created_at: the time from the first "
+                "commit to the PR being opened. A lower bound, since work before the "
+                "first commit is invisible to git. Null without a commit, or when "
+                "the first commit is after created_at."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="coding_business_hours",
+            description="coding_hours outside the weekend window.",
+            mode="NULLABLE",
         ),
         Float(
             name="draft_hours",
