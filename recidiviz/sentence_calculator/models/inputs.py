@@ -276,15 +276,15 @@ class EarnedCredit:
     posted_by: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """The user who posted the credit."""
 
-    period_start_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
-    """Start of the time period the credit applies to. None for a credit that
+    date_range_start_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
+    """First day of the date range the credit applies to. None for a credit that
     applies to something other than a date range, such as one term of one
     sentence."""
 
-    period_end_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
-    """End of the time period the credit applies to. None for a credit that
-    applies to something other than a date range, such as one term of one
-    sentence."""
+    date_range_end_date: date | None = attr.ib(validator=attr_validators.is_opt_date)
+    """Last day of the date range the credit applies to, inclusive. None for a
+    credit that applies to something other than a date range, such as one term of
+    one sentence."""
 
     specified_terms: frozenset[CreditTarget] = attr.ib(
         factory=frozenset, validator=attr_validators.is_frozenset_of(CreditTarget)
@@ -297,14 +297,14 @@ class EarnedCredit:
         # applies it, so anyone auditing the calculation can see which credit
         # had 0 days.
         if (
-            self.period_start_date is not None
-            and self.period_end_date is not None
-            and self.period_end_date < self.period_start_date
+            self.date_range_start_date is not None
+            and self.date_range_end_date is not None
+            and self.date_range_end_date < self.date_range_start_date
         ):
             raise ValueError(
-                f"Earned credit [{self.credit_id}] has a period end date "
-                f"[{self.period_end_date}] before its period start date "
-                f"[{self.period_start_date}]."
+                f"Earned credit [{self.credit_id}] has a date range that ends on "
+                f"[{self.date_range_end_date}], before it starts on "
+                f"[{self.date_range_start_date}]."
             )
 
 

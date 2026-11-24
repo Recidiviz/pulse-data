@@ -193,17 +193,17 @@ def _credit_date_range(credit: EarnedCredit, *, rule_name: str) -> tuple[date, d
     """Returns the first and last days of credit's date range, both inclusive. Raises
     if the credit has no date range, since its rule applies to the sentences active
     during the credit's date range."""
-    if credit.period_start_date is None or credit.period_end_date is None:
+    if credit.date_range_start_date is None or credit.date_range_end_date is None:
         raise ValueError(
             f"Earned credit [{credit.credit_id}] of type "
-            f"[{credit.credit_type.value}] has period_start_date "
-            f"[{credit.period_start_date}] and period_end_date "
-            f"[{credit.period_end_date}], but earned_credits rule [{rule_name}] "
+            f"[{credit.credit_type.value}] has date_range_start_date "
+            f"[{credit.date_range_start_date}] and date_range_end_date "
+            f"[{credit.date_range_end_date}], but earned_credits rule [{rule_name}] "
             f"applies to active sentences, so it reduces the sentences active "
             f"during a credit's date range. Give the credit both dates of its date "
             f"range."
         )
-    return credit.period_start_date, credit.period_end_date
+    return credit.date_range_start_date, credit.date_range_end_date
 
 
 def _term_credit_days(

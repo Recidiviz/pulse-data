@@ -165,8 +165,8 @@ def create_earned_credit(
     credit_type_description: str,
     note: str,
     posted_by: str,
-    period_start_date: date | None,
-    period_end_date: date | None,
+    date_range_start_date: date | None,
+    date_range_end_date: date | None,
     specified_terms: frozenset[CreditTarget] = frozenset(),
 ) -> EarnedCredit | None:
     """Builds an EarnedCredit whose credit_type is credit_type_code parsed into
@@ -197,7 +197,7 @@ def create_earned_credit(
         credit_type_description=credit_type_description,
         note=note,
         posted_by=posted_by,
-        period_start_date=period_start_date,
-        period_end_date=period_end_date,
+        date_range_start_date=date_range_start_date,
+        date_range_end_date=date_range_end_date,
         specified_terms=specified_terms,
     )

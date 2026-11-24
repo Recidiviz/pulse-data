@@ -1703,8 +1703,8 @@ def _credit(
     credit_id: str,
     credit_type: NevadaCreditType,
     days: int,
-    period_start_date: date,
-    period_end_date: date,
+    date_range_start_date: date,
+    date_range_end_date: date,
     *,
     specified_terms: frozenset[CreditTarget] = frozenset(),
 ) -> EarnedCredit:
@@ -1712,12 +1712,12 @@ def _credit(
         credit_id=credit_id,
         credit_type=credit_type,
         days=days,
-        granted_date=period_end_date,
+        granted_date=date_range_end_date,
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=period_start_date,
-        period_end_date=period_end_date,
+        date_range_start_date=date_range_start_date,
+        date_range_end_date=date_range_end_date,
         specified_terms=specified_terms,
     )
 

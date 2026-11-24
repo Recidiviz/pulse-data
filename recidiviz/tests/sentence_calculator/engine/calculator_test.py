@@ -741,18 +741,18 @@ def _earned_credit_input(
 
 
 def _stat_credit(
-    credit_id: str, days: int, period_start_date: date, period_end_date: date
+    credit_id: str, days: int, date_range_start_date: date, date_range_end_date: date
 ) -> EarnedCredit:
     return EarnedCredit(
         credit_id=credit_id,
         credit_type=NevadaCreditType.STAT,
         days=days,
-        granted_date=period_end_date,
+        granted_date=date_range_end_date,
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=period_start_date,
-        period_end_date=period_end_date,
+        date_range_start_date=date_range_start_date,
+        date_range_end_date=date_range_end_date,
     )
 
 
@@ -765,8 +765,8 @@ def _consecutive_sentence_jail_credit(credit_id: str, days: int) -> EarnedCredit
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=None,
-        period_end_date=None,
+        date_range_start_date=None,
+        date_range_end_date=None,
         specified_terms=frozenset(
             {
                 CreditTarget(sentence_id="S1", term=TermType.MIN_TERM),
@@ -836,8 +836,8 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
                     credit_type_description="Test credit",
                     note="",
                     posted_by="test_user_1",
-                    period_start_date=date(2025, 3, 1),
-                    period_end_date=date(2025, 3, 31),
+                    date_range_start_date=date(2025, 3, 1),
+                    date_range_end_date=date(2025, 3, 31),
                 ),
             ],
         )
@@ -881,8 +881,8 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
                     credit_type_description="Test credit",
                     note="",
                     posted_by="test_user_1",
-                    period_start_date=None,
-                    period_end_date=None,
+                    date_range_start_date=None,
+                    date_range_end_date=None,
                     specified_terms=frozenset(
                         {CreditTarget(sentence_id="S1", term=TermType.MAX_TERM)}
                     ),
@@ -949,8 +949,8 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
                     credit_type_description="Test credit",
                     note="",
                     posted_by="test_user_1",
-                    period_start_date=None,
-                    period_end_date=None,
+                    date_range_start_date=None,
+                    date_range_end_date=None,
                     specified_terms=frozenset(
                         {CreditTarget(sentence_id="S9", term=TermType.MAX_TERM)}
                     ),

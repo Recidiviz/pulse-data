@@ -70,8 +70,8 @@ def _credit(credit_type: NevadaCreditType) -> EarnedCredit:
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=None,
-        period_end_date=None,
+        date_range_start_date=None,
+        date_range_end_date=None,
     )
 
 

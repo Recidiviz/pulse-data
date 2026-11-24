@@ -63,8 +63,8 @@ class TestCreateEarnedCredit(unittest.TestCase):
                 credit_type_description="Work Credit",
                 note="Kitchen crew",
                 posted_by="test_user_1",
-                period_start_date=date(2024, 1, 1),
-                period_end_date=date(2024, 1, 31),
+                date_range_start_date=date(2024, 1, 1),
+                date_range_end_date=date(2024, 1, 31),
             ),
             EarnedCredit,
         )
@@ -72,8 +72,8 @@ class TestCreateEarnedCredit(unittest.TestCase):
         self.assertEqual("Work Credit", credit.credit_type_description)
         self.assertEqual("Kitchen crew", credit.note)
         self.assertEqual("test_user_1", credit.posted_by)
-        self.assertEqual(date(2024, 1, 1), credit.period_start_date)
-        self.assertEqual(date(2024, 1, 31), credit.period_end_date)
+        self.assertEqual(date(2024, 1, 1), credit.date_range_start_date)
+        self.assertEqual(date(2024, 1, 31), credit.date_range_end_date)
         self.assertEqual(frozenset(), credit.specified_terms)
 
     def test_passes_specified_terms_through(self) -> None:
@@ -88,8 +88,8 @@ class TestCreateEarnedCredit(unittest.TestCase):
                 credit_type_description="Meritorious Credit",
                 note="",
                 posted_by="test_user_1",
-                period_start_date=None,
-                period_end_date=None,
+                date_range_start_date=None,
+                date_range_end_date=None,
                 specified_terms=targets,
             ),
             EarnedCredit,
@@ -107,8 +107,8 @@ class TestCreateEarnedCredit(unittest.TestCase):
                 credit_type_description="Statutory Good Time",
                 note="",
                 posted_by="test_user_1",
-                period_start_date=None,
-                period_end_date=None,
+                date_range_start_date=None,
+                date_range_end_date=None,
             )
         )
 
@@ -123,6 +123,6 @@ class TestCreateEarnedCredit(unittest.TestCase):
                 credit_type_description="Statutory Good Time",
                 note="",
                 posted_by="test_user_1",
-                period_start_date=None,
-                period_end_date=None,
+                date_range_start_date=None,
+                date_range_end_date=None,
             )

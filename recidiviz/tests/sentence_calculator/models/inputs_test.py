@@ -36,8 +36,8 @@ def _credit(
     days: int = 20,
     granted_date: date = date(2024, 2, 1),
     posted_by: str = "test_user_1",
-    period_start_date: date | None = date(2024, 1, 1),
-    period_end_date: date | None = date(2024, 1, 31),
+    date_range_start_date: date | None = date(2024, 1, 1),
+    date_range_end_date: date | None = date(2024, 1, 31),
 ) -> EarnedCredit:
     return EarnedCredit(
         credit_id=credit_id,
@@ -47,8 +47,8 @@ def _credit(
         credit_type_description="Statutory Good Time",
         note="",
         posted_by=posted_by,
-        period_start_date=period_start_date,
-        period_end_date=period_end_date,
+        date_range_start_date=date_range_start_date,
+        date_range_end_date=date_range_end_date,
     )
 
 
@@ -73,13 +73,13 @@ class TestEarnedCredit(unittest.TestCase):
             credit_type_description="Meritorious Credit",
             note="For maintaining a 4.0 GPA when earning AA",
             posted_by="test_user_2",
-            period_start_date=None,
-            period_end_date=None,
+            date_range_start_date=None,
+            date_range_end_date=None,
             specified_terms=targets,
         )
         self.assertEqual(targets, credit.specified_terms)
-        self.assertIsNone(credit.period_start_date)
-        self.assertIsNone(credit.period_end_date)
+        self.assertIsNone(credit.date_range_start_date)
+        self.assertIsNone(credit.date_range_end_date)
 
     def test_negative_days_are_allowed(self) -> None:
         self.assertEqual(-10, _credit(days=-10).days)
@@ -101,28 +101,30 @@ class TestEarnedCredit(unittest.TestCase):
                 credit_type_description="Statutory Good Time",
                 note="",
                 posted_by="test_user_1",
-                period_start_date=date(2024, 1, 1),
-                period_end_date=date(2024, 1, 31),
+                date_range_start_date=date(2024, 1, 1),
+                date_range_end_date=date(2024, 1, 31),
             )
 
     def test_empty_posted_by_raises(self) -> None:
         with self.assertRaises(ValueError):
             _credit(posted_by="")
 
-    def test_single_day_period_is_allowed(self) -> None:
+    def test_single_day_date_range_is_allowed(self) -> None:
         credit = _credit(
-            period_start_date=date(2024, 1, 15), period_end_date=date(2024, 1, 15)
+            date_range_start_date=date(2024, 1, 15),
+            date_range_end_date=date(2024, 1, 15),
         )
-        self.assertEqual(date(2024, 1, 15), credit.period_end_date)
+        self.assertEqual(date(2024, 1, 15), credit.date_range_end_date)
 
-    def test_period_end_before_start_raises(self) -> None:
+    def test_date_range_end_before_start_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"Earned credit \[C1\] has a period end date \[2024-01-01\] before its "
-            r"period start date \[2024-01-31\]",
+            r"^Earned credit \[C1\] has a date range that ends on \[2024-01-01\], "
+            r"before it starts on \[2024-01-31\]\.$",
         ):
             _credit(
-                period_start_date=date(2024, 1, 31), period_end_date=date(2024, 1, 1)
+                date_range_start_date=date(2024, 1, 31),
+                date_range_end_date=date(2024, 1, 1),
             )
 
     def test_credit_target_requires_a_term_type(self) -> None:

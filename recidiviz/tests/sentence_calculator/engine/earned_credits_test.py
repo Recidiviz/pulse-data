@@ -137,8 +137,8 @@ def _credit(
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=date_range[0] if date_range else None,
-        period_end_date=date_range[1] if date_range else None,
+        date_range_start_date=date_range[0] if date_range else None,
+        date_range_end_date=date_range[1] if date_range else None,
         specified_terms=specified_terms,
     )
 
@@ -373,8 +373,8 @@ class TestActiveSentenceCredits(unittest.TestCase):
     def test_credit_with_no_date_range_fails(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Earned credit \[C1\] of type \[STAT\] has period_start_date \[None\] "
-            r"and period_end_date \[None\], but earned_credits rule "
+            r"^Earned credit \[C1\] of type \[STAT\] has date_range_start_date \[None\] "
+            r"and date_range_end_date \[None\], but earned_credits rule "
             r"\[stat_and_work_credits\] applies to active sentences, so it reduces "
             r"the sentences active during a credit's date range\. Give the credit "
             r"both dates of its date range\.$",

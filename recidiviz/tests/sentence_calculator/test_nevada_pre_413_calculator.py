@@ -145,18 +145,18 @@ def _calculate_adjustment_with_history(
 
 
 def _stat_credit(
-    credit_id: str, days: int, period_start_date: date, period_end_date: date
+    credit_id: str, days: int, date_range_start_date: date, date_range_end_date: date
 ) -> EarnedCredit:
     return EarnedCredit(
         credit_id=credit_id,
         credit_type=NevadaCreditType.STAT,
         days=days,
-        granted_date=period_end_date,
+        granted_date=date_range_end_date,
         credit_type_description="Test credit",
         note="",
         posted_by="test_user_1",
-        period_start_date=period_start_date,
-        period_end_date=period_end_date,
+        date_range_start_date=date_range_start_date,
+        date_range_end_date=date_range_end_date,
     )
 
 
