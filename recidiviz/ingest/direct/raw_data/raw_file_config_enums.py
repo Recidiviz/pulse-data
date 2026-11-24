@@ -70,6 +70,10 @@ class RawDataFileUpdateCadence(Enum):
     # There is no defined update cadence or the update cadence is expected to be irregular
     IRREGULAR = "IRREGULAR"
 
+    # The state has stopped sending this file and we never expect to receive it
+    # again. Keep the raw file config so its historical data stays queryable.
+    DISCONTINUED = "DISCONTINUED"
+
     # The file is expected to be updated once per month
     MONTHLY = "MONTHLY"
 

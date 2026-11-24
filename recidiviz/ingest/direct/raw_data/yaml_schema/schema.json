@@ -243,7 +243,7 @@
       "type": "boolean"
     },
     "update_cadence": {
-      "description": "The cadence at which we expect to receive this raw data file (e.g. WEEKLY, DAILY, IRREGULAR)",
+      "description": "The cadence at which we expect to receive this raw data file (e.g. WEEKLY, DAILY, IRREGULAR). Use DISCONTINUED for files the state no longer sends.",
       "type": "string"
     },
     "is_code_file": {

@@ -32,6 +32,7 @@ from recidiviz.ingest.direct.raw_data.raw_file_configs import (
     ColumnUpdateInfo,
     ColumnUpdateOperation,
     DirectIngestRawFileConfig,
+    DirectIngestRawFileDefaultConfig,
     DirectIngestRegionRawFileConfig,
     RawDataClassification,
     RawDataExportLookbackWindow,
@@ -2324,6 +2325,47 @@ class TestDirectIngestRegionRawFileConfig(unittest.TestCase):
             raw_file_configs={},
         )
         assert region_with_none.get_configs_with_regularly_updated_data() == []
+
+    def test_discontinued_not_regularly_updated(self) -> None:
+        weekly_config = attr.evolve(
+            self.sparse_config,
+            file_tag="myFile",
+            update_cadence=RawDataFileUpdateCadence.WEEKLY,
+        )
+        discontinued_config = attr.evolve(
+            self.sparse_config,
+            file_tag="myFile2",
+            update_cadence=RawDataFileUpdateCadence.DISCONTINUED,
+        )
+        region_with_discontinued = attr.evolve(
+            self.us_xx_region_config,
+            raw_file_configs={
+                "myFile": weekly_config,
+                "myFile2": discontinued_config,
+            },
+        )
+        assert not discontinued_config.has_regularly_updated_data()
+        assert region_with_discontinued.get_configs_with_regularly_updated_data() == [
+            weekly_config
+        ]
+
+    def test_discontinued_region_default_cadence_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Region default config \[us_xx_default.yaml\] sets "
+            r"default_update_cadence to \[DISCONTINUED\]. Set update_cadence: "
+            r"DISCONTINUED on each discontinued file's own raw YAML instead.$",
+        ):
+            DirectIngestRawFileDefaultConfig(
+                filename="us_xx_default.yaml",
+                default_encoding="UTF-8",
+                default_separator=",",
+                default_ignore_quotes=False,
+                default_export_lookback_window=RawDataExportLookbackWindow.FULL_HISTORICAL_LOOKBACK,
+                default_no_valid_primary_keys=False,
+                default_update_cadence=RawDataFileUpdateCadence.DISCONTINUED,
+                default_infer_columns_from_config=False,
+            )
 
     def test_line_terminator_default(self) -> None:
         assert self.sparse_config.line_terminator == DEFAULT_CSV_LINE_TERMINATOR

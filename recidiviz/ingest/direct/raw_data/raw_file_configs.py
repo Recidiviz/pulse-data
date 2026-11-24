@@ -517,6 +517,15 @@ class DirectIngestRawFileDefaultConfig:
         default=None, validator=attr_validators.is_opt_int
     )
 
+    def __attrs_post_init__(self) -> None:
+        if self.default_update_cadence is RawDataFileUpdateCadence.DISCONTINUED:
+            raise ValueError(
+                f"Region default config [{self.filename}] sets default_update_cadence "
+                f"to [{RawDataFileUpdateCadence.DISCONTINUED.value}]. Set "
+                f"update_cadence: {RawDataFileUpdateCadence.DISCONTINUED.value} on "
+                f"each discontinued file's own raw YAML instead."
+            )
+
 
 @attr.s(frozen=True, hash=False)
 class DirectIngestRawFileConfig:
@@ -901,11 +910,15 @@ class DirectIngestRawFileConfig:
 
     def has_regularly_updated_data(self) -> bool:
         """Returns whether or not we think the data in this file is regularly updated;
-        that is, the file itself is transferred regularly (not IRREGULAR) and it is not
-        a code file (typically few changes day over day).
+        that is, the file itself is transferred regularly (not IRREGULAR or
+        DISCONTINUED) and it is not a code file (typically few changes day over day).
         """
         return (
-            self.update_cadence != RawDataFileUpdateCadence.IRREGULAR
+            self.update_cadence
+            not in (
+                RawDataFileUpdateCadence.IRREGULAR,
+                RawDataFileUpdateCadence.DISCONTINUED,
+            )
             and not self.is_code_file
         )
 
