@@ -19,6 +19,8 @@ input_columns:
   ScoredSecurityLevel: STRING
   OverrideReason: STRING
   Management_Level_Score: INTEGER
+  Classification_Form_Type: STRING
+  Total_Score: STRING
 unused_columns: []
 output:
   StatePerson:
@@ -43,9 +45,16 @@ output:
                 StateAssessmentSubtype.INITIAL:
                   - "CSJ-480 Security Classification Male Initial"
                   - "CSJ-482 Security Classification Female Initial"
+                  # Screens finalized in the Recidiviz Workflows tool
+                  - "INITIAL"
                 StateAssessmentSubtype.REASSESSMENT:
                   - "CSJ-481 Security Classification Male Review"
                   - "CSJ-483 Security Classification Female Review"
+                  # Screens finalized in the Recidiviz Workflows tool; downgrade and
+                  # upgrade screens also use the annual review form.
+                  - "ANNUAL"
+                  - "SPECIAL_CUSTODY_LEVEL_UPGRADE"
+                  - "CUSTODY_LEVEL_DOWNGRADE"
           assessment_date: assessment_date
           # MI records no approval step; a finalized screen took effect on its
           # assessment record start date (which we've renamed assessment_date in ingest).
@@ -97,3 +106,5 @@ output:
               management_raw_score: Management_Level_Score
               Waiver_Reason: Waiver_Reason
               Departure_Reason: Departure_Reason
+              classification_form_type: Classification_Form_Type
+              total_score: Total_Score

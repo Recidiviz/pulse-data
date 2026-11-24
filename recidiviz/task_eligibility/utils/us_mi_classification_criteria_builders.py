@@ -200,8 +200,11 @@ SELECT DISTINCT
 FROM `{{project_id}}.{{normalized_state_dataset}}.state_assessment`
 WHERE state_code = 'US_MI'
     AND assessment_type = 'MI_SECURITY_CLASS'
-    AND assessment_subtype IN ({subtypes_clause})
     AND assessment_date IS NOT NULL
+--  AND assessment_subtype IN ({subtypes_clause})
+-- TODO(MI-7750): Once we add enums for _2026_POLICY_ASSESSMENT_SUBTYPES, pull from those instead of the below
+    AND assessment_subtype IN ('INITIAL', 'REASSESSMENT')
+    AND assessment_subtype_raw_text IN ('INITIAL', 'ANNUAL', 'SPECIAL_CUSTODY_LEVEL_UPGRADE', 'CUSTODY_LEVEL_DOWNGRADE')
 """
     query_template = f"""
     WITH assessment_spans AS (
