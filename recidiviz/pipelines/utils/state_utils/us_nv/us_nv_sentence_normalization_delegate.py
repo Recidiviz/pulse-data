@@ -36,10 +36,12 @@ class UsNvSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
 
     @property
     def allow_non_credit_serving(self) -> bool:
-        """NV gives an explicit service begin date (SBD) for each sentence, but we only
-        see sentence statuses from the day we started to receive data. This creates a
-        SERVING status at the service begin date, so a sentence's serving history
-        starts when NDOC says it began instead of when it first appeared in an export.
+        """NV gives an explicit start date for each sentence, but we only see sentence
+        statuses from the day we started to receive data. This creates a SERVING status
+        at the start date, so a sentence's serving history starts when NDOC says it
+        began instead of when it first appeared in an export. The start date is the
+        retro date when the sentence has jail credit, and the service begin date (SBD)
+        otherwise.
         """
         return True
 

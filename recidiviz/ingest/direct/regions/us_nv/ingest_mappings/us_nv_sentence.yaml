@@ -40,7 +40,9 @@ output:
       - StateSentence:
           external_id: OFFSENTENCESID
           imposed_date: imposed_date
-          # TODO(NV-114): Decide whether the start date includes jail credit.
+          # The start date has jail credit applied, as in other states such as US_AZ.
+          # sentence_metadata keeps the service begin date, which does not apply jail
+          # credits.
           current_state_provided_start_date: start_date
           initial_time_served_days: jail_credit_days
           # NDOC only holds people sentenced to state prison.
