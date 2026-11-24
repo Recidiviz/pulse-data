@@ -114,6 +114,34 @@ class ResolveRawDataUpperBoundDatetimeTest(unittest.TestCase):
             ) as f:
                 f.write(contents)
 
+    def test_view_with_update_timestamp_requires_raw_data_datetime_upper_bound(
+        self,
+    ) -> None:
+        self._write_fixtures(
+            basic_data=(
+                "COL1,COL2,COL3,file_id,update_datetime,is_deleted\n"
+                "A100,Main St,Active,1,2025-01-15,False\n"
+            ),
+            code_file=(
+                "PRIMARY_COL1,COL2,COL3,COL4,file_id,update_datetime,is_deleted\n"
+                "A100,North,Region 1,Open,7,2024-06-01,False\n"
+            ),
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Ingest view \[basic_with_update_timestamp\] references "
+            r"@update_timestamp, so its test for characteristic \[basic\] must "
+            r"choose the date that parameter hydrates to\. Set raw_data_datetime_upper_bound on "
+            r"\[_FakeIngestViewTest\], or pass raw_data_datetime_upper_bound=\.\.\. to "
+            r"run_ingest_view_test\(\) in this test\.$",
+        ):
+            _test_case_for_view(
+                ingest_view_builder=_VIEW_WITH_UPDATE_TIMESTAMP,
+                class_raw_data_datetime_upper_bound=None,
+            ).resolve_raw_data_datetime_upper_bound(
+                characteristic="basic", test_raw_data_datetime_upper_bound=None
+            )
+
     def test_class_upper_bound_is_used_without_test_upper_bound(
         self,
     ) -> None:

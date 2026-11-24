@@ -39,6 +39,7 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_contents_context import
 )
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.ingest.direct.views.direct_ingest_view_query_builder import (
+    UPDATE_DATETIME_PARAM_NAME,
     DirectIngestViewQueryBuilder,
 )
 from recidiviz.persistence.entity.activity import entities as state_entities
@@ -163,8 +164,8 @@ class StateIngestViewAndMappingTestCase(
     wipe_emulator_data_on_teardown = False
 
     # Raw data upper bound for every ingest view test in this class that does not pass
-    # its own to run_ingest_view_test. It also hydrates @update_timestamp. When unset,
-    # each test uses the latest update_datetime among its fixtures.
+    # its own to run_ingest_view_test. It also hydrates @update_timestamp, so a view
+    # that references that parameter must set it here or in each test.
     raw_data_datetime_upper_bound: datetime.datetime | None = None
 
     # Dataset prefix holding the empty raw tables test_validate_view_output_schema runs
@@ -383,8 +384,9 @@ class StateIngestViewAndMappingTestCase(
                 Never allowed in CI.
             raw_data_datetime_upper_bound: Raw data upper bound for this test, which
                 also hydrates @update_timestamp. Overrides the class's
-                raw_data_datetime_upper_bound. When neither is set, the bound is the
-                latest update_datetime among the test's fixtures.
+                raw_data_datetime_upper_bound. When neither is set, the view must not
+                reference @update_timestamp, and the bound is the latest
+                update_datetime among the test's fixtures.
         """
         if in_ci() and create_expected_output:
             raise ValueError("Cannot have create_expected_output=True in the CI.")
@@ -455,7 +457,8 @@ class StateIngestViewAndMappingTestCase(
         raw_data_datetime_upper_bound, otherwise the latest update_datetime among the
         test's fixtures.
 
-        Raises if the chosen bound would filter out any row of the test's own fixtures,
+        Raises if the view references @update_timestamp but neither bound is set. Also
+        raises if the chosen bound would filter out any row of the test's own fixtures,
         or every row of a shared code file. A bound may select an older snapshot of a
         shared code file, but must keep the full scenario the test's own fixtures set
         up.
@@ -465,6 +468,15 @@ class StateIngestViewAndMappingTestCase(
         )
         ingest_view_name = cls.ingest_view_builder().ingest_view_name
         if upper_bound is None:
+            if cls.ingest_view_builder().uses_update_timestamp_param:
+                raise ValueError(
+                    f"Ingest view [{ingest_view_name}] references "
+                    f"@{UPDATE_DATETIME_PARAM_NAME}, so its test for characteristic "
+                    f"[{characteristic}] must choose the date that parameter hydrates "
+                    f"to. Set raw_data_datetime_upper_bound on [{cls.__name__}], or "
+                    f"pass raw_data_datetime_upper_bound=... to run_ingest_view_test() "
+                    f"in this test."
+                )
             return cls.latest_fixture_update_datetime(characteristic)
 
         for file_tag, fixture in cls._fixtures_by_file_tag(
