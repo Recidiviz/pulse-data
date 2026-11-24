@@ -21,16 +21,16 @@ from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_release_dis
     UsIxReleaseDistrict,
 )
 from recidiviz.task_eligibility.utils.us_ix.us_ix_facility_query_fragments import (
-    UsIxPlacementMatrixFacility,
+    UsIxFacility,
 )
 
 
-class TestUsIxPlacementMatrixFacility(unittest.TestCase):
-    """Tests for UsIxPlacementMatrixFacility"""
+class TestUsIxFacility(unittest.TestCase):
+    """Tests for UsIxFacility"""
 
     def test_drive_hours_cover_every_idaho_release_district(self) -> None:
         idaho_release_districts = set(UsIxReleaseDistrict) - {UsIxReleaseDistrict.ISC}
-        for facility in UsIxPlacementMatrixFacility:
+        for facility in UsIxFacility:
             with self.subTest(facility=facility):
                 self.assertEqual(
                     idaho_release_districts,

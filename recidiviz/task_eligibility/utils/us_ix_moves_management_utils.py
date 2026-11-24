@@ -31,24 +31,24 @@ from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder impor
     SingleTaskEligibilitySpansBigQueryViewBuilder,
 )
 from recidiviz.task_eligibility.utils.us_ix.us_ix_facility_query_fragments import (
-    UsIxPlacementMatrixFacility,
+    UsIxFacility,
 )
 
 # TODO(ID-645): Derive this mapping automatically in the next iteration of the
 # Moves Management infrastructure instead of maintaining it by hand.
 US_IX_MOVE_TO_TES_VIEW_BUILDERS_BY_FACILITY: dict[
-    UsIxPlacementMatrixFacility, SingleTaskEligibilitySpansBigQueryViewBuilder
+    UsIxFacility, SingleTaskEligibilitySpansBigQueryViewBuilder
 ] = {
-    UsIxPlacementMatrixFacility.ICIO: move_to_icio.VIEW_BUILDER,
-    UsIxPlacementMatrixFacility.ISCC: move_to_iscc.VIEW_BUILDER,
-    UsIxPlacementMatrixFacility.ISCI: move_to_isci.VIEW_BUILDER,
-    UsIxPlacementMatrixFacility.MVTC: move_to_mvtc.VIEW_BUILDER,
-    UsIxPlacementMatrixFacility.NICI: move_to_nici.VIEW_BUILDER,
+    UsIxFacility.ICIO: move_to_icio.VIEW_BUILDER,
+    UsIxFacility.ISCC: move_to_iscc.VIEW_BUILDER,
+    UsIxFacility.ISCI: move_to_isci.VIEW_BUILDER,
+    UsIxFacility.MVTC: move_to_mvtc.VIEW_BUILDER,
+    UsIxFacility.NICI: move_to_nici.VIEW_BUILDER,
 }
 
 
 def us_ix_in_reception_unit_clause(
-    facilities: Iterable[UsIxPlacementMatrixFacility],
+    facilities: Iterable[UsIxFacility],
 ) -> str:
     """Returns a SQL condition on the facility and housing_unit columns of
     housing_unit_sessions that is true when the housing unit is the Reception and

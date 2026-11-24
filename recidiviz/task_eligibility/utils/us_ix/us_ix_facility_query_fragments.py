@@ -45,9 +45,9 @@ from recidiviz.task_eligibility.task_criteria_group_big_query_view_builder impor
 )
 
 
-class UsIxPlacementMatrixFacility(Enum):
-    """Facilities on page 2 of the IDOC Placement Matrix
-    spelled to match housing_unit_sessions.facility entries.
+class UsIxFacility(Enum):
+    """Idaho facilities that eligibility criteria check housing against, spelled to
+    match the facility column of housing_unit_sessions and location_sessions.
     """
 
     ICIO = "IDAHO CORRECTIONAL INSTITUTION-OROFINO"
@@ -56,19 +56,34 @@ class UsIxPlacementMatrixFacility(Enum):
     # CAPP was renamed to Mountain View Transformation Center
     MVTC = "MOUNTAIN VIEW TRANSFORMATION CENTER"
     NICI = "NORTH IDAHO CORRECTIONAL INSTITUTION"
+    PWCC = "POCATELLO WOMEN'S CORRECTIONAL CENTER"
+    SICI = "SOUTH IDAHO CORRECTIONAL INSTITUTION"
+    # Community Reentry Centers (CRCs)
+    EAST_BOISE_CRC = "EAST BOISE COMMUNITY REENTRY CENTER"
+    IDAHO_FALLS_CRC = "IDAHO FALLS COMMUNITY REENTRY CENTER"
+    NAMPA_CRC = "NAMPA COMMUNITY REENTRY CENTER"
+    TREASURE_VALLEY_CRC = "TREASURE VALLEY COMMUNITY REENTRY CENTER"
+    TWIN_FALLS_CRC = "TWIN FALLS COMMUNITY REENTRY CENTER"
 
     @property
     def reception_housing_unit_prefix(self) -> str | None:
         """Returns the start of the housing unit names in the facility's Reception
         and Diagnostic Unit (RDU), such as "UNIT 15-" for ISCI, or None if the
         facility has no RDU."""
-        if self is UsIxPlacementMatrixFacility.ISCI:
+        if self is UsIxFacility.ISCI:
             return "UNIT 15-"
         if self in (
-            UsIxPlacementMatrixFacility.ICIO,
-            UsIxPlacementMatrixFacility.ISCC,
-            UsIxPlacementMatrixFacility.MVTC,
-            UsIxPlacementMatrixFacility.NICI,
+            UsIxFacility.ICIO,
+            UsIxFacility.ISCC,
+            UsIxFacility.MVTC,
+            UsIxFacility.NICI,
+            UsIxFacility.PWCC,
+            UsIxFacility.SICI,
+            UsIxFacility.EAST_BOISE_CRC,
+            UsIxFacility.IDAHO_FALLS_CRC,
+            UsIxFacility.NAMPA_CRC,
+            UsIxFacility.TREASURE_VALLEY_CRC,
+            UsIxFacility.TWIN_FALLS_CRC,
         ):
             return None
         raise ValueError(f"Unexpected facility: [{self}]")
@@ -80,10 +95,12 @@ class UsIxPlacementMatrixFacility(Enum):
 
         The times come from OpenStreetMap (OSRM) routing run on 2026-10-29, which
         tends to run slower than real driving on rural highways. NICI is measured
-        from Cottonwood town, about 3 miles from the facility. ISC has no entry
-        because Interstate Compact releases have no Idaho office to measure from.
+        from Cottonwood town, about 3 miles from the facility, and each CRC from the
+        center of its city, since OpenStreetMap doesn't list the CRC buildings. ISC
+        has no entry because Interstate Compact releases have no Idaho office to
+        measure from.
         """
-        if self is UsIxPlacementMatrixFacility.ICIO:
+        if self is UsIxFacility.ICIO:
             return {
                 UsIxReleaseDistrict.DISTRICT_1: 3.4,
                 UsIxReleaseDistrict.DISTRICT_2: 0.9,
@@ -93,7 +110,7 @@ class UsIxPlacementMatrixFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_6: 9.3,
                 UsIxReleaseDistrict.DISTRICT_7: 9.0,
             }
-        if self is UsIxPlacementMatrixFacility.ISCC:
+        if self is UsIxFacility.ISCC:
             return {
                 UsIxReleaseDistrict.DISTRICT_1: 8.5,
                 UsIxReleaseDistrict.DISTRICT_2: 6.1,
@@ -103,7 +120,7 @@ class UsIxPlacementMatrixFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_6: 3.9,
                 UsIxReleaseDistrict.DISTRICT_7: 4.6,
             }
-        if self is UsIxPlacementMatrixFacility.ISCI:
+        if self is UsIxFacility.ISCI:
             return {
                 UsIxReleaseDistrict.DISTRICT_1: 8.6,
                 UsIxReleaseDistrict.DISTRICT_2: 6.2,
@@ -113,7 +130,7 @@ class UsIxPlacementMatrixFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_6: 4.0,
                 UsIxReleaseDistrict.DISTRICT_7: 4.7,
             }
-        if self is UsIxPlacementMatrixFacility.MVTC:
+        if self is UsIxFacility.MVTC:
             return {
                 UsIxReleaseDistrict.DISTRICT_1: 8.5,
                 UsIxReleaseDistrict.DISTRICT_2: 6.1,
@@ -123,7 +140,27 @@ class UsIxPlacementMatrixFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_6: 3.9,
                 UsIxReleaseDistrict.DISTRICT_7: 4.6,
             }
-        if self is UsIxPlacementMatrixFacility.NICI:
+        if self is UsIxFacility.PWCC:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 8.8,
+                UsIxReleaseDistrict.DISTRICT_2: 9.7,
+                UsIxReleaseDistrict.DISTRICT_3: 4.4,
+                UsIxReleaseDistrict.DISTRICT_4: 4.0,
+                UsIxReleaseDistrict.DISTRICT_5: 2.1,
+                UsIxReleaseDistrict.DISTRICT_6: 0.1,
+                UsIxReleaseDistrict.DISTRICT_7: 1.0,
+            }
+        if self is UsIxFacility.SICI:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 8.7,
+                UsIxReleaseDistrict.DISTRICT_2: 6.2,
+                UsIxReleaseDistrict.DISTRICT_3: 0.9,
+                UsIxReleaseDistrict.DISTRICT_4: 0.5,
+                UsIxReleaseDistrict.DISTRICT_5: 2.4,
+                UsIxReleaseDistrict.DISTRICT_6: 4.0,
+                UsIxReleaseDistrict.DISTRICT_7: 4.8,
+            }
+        if self is UsIxFacility.NICI:
             return {
                 UsIxReleaseDistrict.DISTRICT_1: 3.6,
                 UsIxReleaseDistrict.DISTRICT_2: 1.2,
@@ -133,18 +170,67 @@ class UsIxPlacementMatrixFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_6: 8.4,
                 UsIxReleaseDistrict.DISTRICT_7: 9.1,
             }
+        if self in (UsIxFacility.EAST_BOISE_CRC, UsIxFacility.TREASURE_VALLEY_CRC):
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 8.3,
+                UsIxReleaseDistrict.DISTRICT_2: 5.8,
+                UsIxReleaseDistrict.DISTRICT_3: 0.6,
+                UsIxReleaseDistrict.DISTRICT_4: 0.0,
+                UsIxReleaseDistrict.DISTRICT_5: 2.2,
+                UsIxReleaseDistrict.DISTRICT_6: 3.8,
+                UsIxReleaseDistrict.DISTRICT_7: 4.5,
+            }
+        if self is UsIxFacility.IDAHO_FALLS_CRC:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 7.8,
+                UsIxReleaseDistrict.DISTRICT_2: 9.8,
+                UsIxReleaseDistrict.DISTRICT_3: 5.0,
+                UsIxReleaseDistrict.DISTRICT_4: 4.5,
+                UsIxReleaseDistrict.DISTRICT_5: 2.7,
+                UsIxReleaseDistrict.DISTRICT_6: 0.9,
+                UsIxReleaseDistrict.DISTRICT_7: 0.0,
+            }
+        if self is UsIxFacility.NAMPA_CRC:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 8.1,
+                UsIxReleaseDistrict.DISTRICT_2: 5.6,
+                UsIxReleaseDistrict.DISTRICT_3: 0.3,
+                UsIxReleaseDistrict.DISTRICT_4: 0.5,
+                UsIxReleaseDistrict.DISTRICT_5: 2.5,
+                UsIxReleaseDistrict.DISTRICT_6: 4.1,
+                UsIxReleaseDistrict.DISTRICT_7: 4.8,
+            }
+        if self is UsIxFacility.TWIN_FALLS_CRC:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 10.4,
+                UsIxReleaseDistrict.DISTRICT_2: 8.0,
+                UsIxReleaseDistrict.DISTRICT_3: 2.6,
+                UsIxReleaseDistrict.DISTRICT_4: 2.2,
+                UsIxReleaseDistrict.DISTRICT_5: 0.0,
+                UsIxReleaseDistrict.DISTRICT_6: 2.0,
+                UsIxReleaseDistrict.DISTRICT_7: 2.7,
+            }
         raise ValueError(f"Unexpected facility: [{self}]")
 
+
+# Facilities on page 2 of the IDOC Placement Matrix, each with a MOVE_TO task in
+# Moves Management
+US_IX_PLACEMENT_MATRIX_FACILITIES = [
+    UsIxFacility.ICIO,
+    UsIxFacility.ISCC,
+    UsIxFacility.ISCI,
+    UsIxFacility.MVTC,
+    UsIxFacility.NICI,
+]
 
 # Community Reentry Centers (CRCs) - work release facilities where residents
 # can transition back into the community
 IX_CRC_FACILITIES = [
-    "Nampa Community Reentry Center",
-    "East Boise Community Reentry Center",
-    "Idaho Falls Community Reentry Center",
-    "Twin Falls Community Work Center",
-    "Twin Falls Community Reentry Center",
-    "Treasure Valley Community Reentry Center",
+    UsIxFacility.NAMPA_CRC.value,
+    UsIxFacility.EAST_BOISE_CRC.value,
+    UsIxFacility.IDAHO_FALLS_CRC.value,
+    UsIxFacility.TWIN_FALLS_CRC.value,
+    UsIxFacility.TREASURE_VALLEY_CRC.value,
 ]
 
 # CRC-like bed facilities - institutional facilities that have CRC-like beds
@@ -152,17 +238,17 @@ IX_CRC_FACILITIES = [
 
 # Available to male and female medically ineligible residents (SICI)
 IX_CRC_LIKE_BED_FACILITIES_MALE_AND_FEMALE = [
-    "SOUTH IDAHO CORRECTIONAL INSTITUTION",
+    UsIxFacility.SICI.value,
 ]
 
 # Available only to male medically ineligible residents (ICIO)
 IX_CRC_LIKE_BED_FACILITIES_MALE_ONLY = [
-    "IDAHO CORRECTIONAL INSTITUTION-OROFINO",
+    UsIxFacility.ICIO.value,
 ]
 
 # Available only to female medically ineligible residents (PWCC)
 IX_CRC_LIKE_BED_FACILITIES_FEMALE_ONLY = [
-    "POCATELLO WOMEN'S CORRECTIONAL CENTER",
+    UsIxFacility.PWCC.value,
 ]
 
 # Combined list of all CRC-like bed facilities
@@ -173,10 +259,16 @@ IX_CRC_LIKE_BED_FACILITIES = (
 )
 
 
+def us_ix_crc_facility_id(facility_name: str) -> str:
+    """Returns how facility_name appears in us_ix_resident_metadata.crc_facilities and
+    the CRC facility filter, e.g. "CRC NAMPA COMMUNITY REENTRY CENTER"."""
+    return f"CRC {facility_name.upper()}"
+
+
 FACILITY_START_DATE_COLUMN_NAME = "facility_start_date"
 
 
-def ix_facility_spans_query(facility: UsIxPlacementMatrixFacility) -> str:
+def ix_facility_spans_query(facility: UsIxFacility) -> str:
     """Returns spans of time someone is housed at a facility."""
     return fix_indent(
         f"""
@@ -207,7 +299,7 @@ def us_ix_not_in_facility_criteria_view_builder(
     *,
     criteria_name: str,
     facility_sessions_description: str,
-    facility: UsIxPlacementMatrixFacility,
+    facility: UsIxFacility,
 ) -> (
     StateSpecificTaskCriteriaBigQueryViewBuilder
     | StateSpecificTaskCriteriaGroupBigQueryViewBuilder
@@ -243,7 +335,7 @@ def _us_ix_facility_sessions_criteria_view_builder(
     *,
     criteria_name: str,
     description: str,
-    facility: UsIxPlacementMatrixFacility,
+    facility: UsIxFacility,
 ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
     """Returns a criteria builder that is met whenever someone is not housed at a
     facility. Each stay at the facility is a span that does not meet the criteria.
@@ -285,7 +377,7 @@ FROM facility_spans
 
 def _us_ix_in_reception_unit_criteria_view_builder(
     *,
-    facility: UsIxPlacementMatrixFacility,
+    facility: UsIxFacility,
     reception_housing_unit_prefix: str,
 ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
     """Returns a criteria builder that is met while someone is in a facility's
@@ -444,4 +536,4 @@ def ix_crc_facilities_in_location_sessions(
     {additional_columns if additional_columns else ''}
 FROM `{{project_id}}.{{sessions_dataset}}.location_sessions_materialized` 
 WHERE state_code = 'US_IX'
-    AND facility_name IN {crc_facilities_str}"""
+    AND facility IN {crc_facilities_str}"""

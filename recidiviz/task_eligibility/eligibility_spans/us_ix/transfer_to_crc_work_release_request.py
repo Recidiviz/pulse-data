@@ -35,18 +35,16 @@ from recidiviz.task_eligibility.criteria.general import (
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
     crc_work_release_time_based_criteria,
-    incarceration_not_within_6_months_of_upcoming_eprd,
     no_absconsion_escape_and_eluding_police_offenses_within_10_years,
     no_sex_offender_alert,
     not_denied_for_crc,
     not_detainers_for_xcrc_and_crc,
     not_in_county_jail,
+    not_male_with_d1_or_d2_release_note,
     not_serving_a_rider_sentence,
+    not_within_6_months_of_upcoming_eprd_or_has_upcoming_parole_hearing_before_eprd,
 )
-from recidiviz.task_eligibility.criteria_condition import (
-    NotEligibleCriteriaCondition,
-    PickNCompositeCriteriaCondition,
-)
+from recidiviz.task_eligibility.criteria_condition import NotEligibleCriteriaCondition
 from recidiviz.task_eligibility.eligibility_spans.us_ix.transfer_to_crc_resident_worker_request import (
     US_IX_NOT_IN_CRC_FACILITY_VIEW_BUILDER,
     US_IX_NOT_IN_RECEPTION_OR_MENTAL_HEALTH_UNIT_UNLESS_RELEASE_NOTE_VIEW_BUILDER,
@@ -60,7 +58,9 @@ from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 
-CRC_WORK_RELEASE_NOT_TIME_BASED: list[TaskCriteriaBigQueryViewBuilder] = [
+# Shared with the CRC-like bed A opportunity, which checks CRC denials per facility
+# instead of excluding everyone with a denial.
+CRC_SHARED_NOT_TIME_BASED_EXCEPT_CRC_DENIAL: list[TaskCriteriaBigQueryViewBuilder] = [
     custody_level_is_minimum.VIEW_BUILDER,
     not_detainers_for_xcrc_and_crc.VIEW_BUILDER,
     not_serving_for_sexual_offense.VIEW_BUILDER,
@@ -71,13 +71,17 @@ CRC_WORK_RELEASE_NOT_TIME_BASED: list[TaskCriteriaBigQueryViewBuilder] = [
     no_sex_offender_alert.VIEW_BUILDER,
     not_serving_for_violent_offense.VIEW_BUILDER,
     not_serving_a_rider_sentence.VIEW_BUILDER,
+]
+
+CRC_WORK_RELEASE_NOT_TIME_BASED: list[TaskCriteriaBigQueryViewBuilder] = [
+    *CRC_SHARED_NOT_TIME_BASED_EXCEPT_CRC_DENIAL,
     not_denied_for_crc.VIEW_BUILDER,
     not_in_county_jail.VIEW_BUILDER,
 ]
 
 CRC_WORK_RELEASE_TIME_BASED: list[TaskCriteriaBigQueryViewBuilder] = [
     crc_work_release_time_based_criteria.VIEW_BUILDER,
-    incarceration_not_within_6_months_of_upcoming_eprd.VIEW_BUILDER,
+    not_within_6_months_of_upcoming_eprd_or_has_upcoming_parole_hearing_before_eprd.VIEW_BUILDER,
     incarceration_not_within_6_months_of_full_term_completion_date.VIEW_BUILDER,
     incarceration_not_past_projected_parole_release_date.VIEW_BUILDER,
 ]
@@ -95,20 +99,15 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         # Exclude reception/diagnostic and mental-health unit residents, unless
         # they have a CRC release note
         US_IX_NOT_IN_RECEPTION_OR_MENTAL_HEALTH_UNIT_UNLESS_RELEASE_NOTE_VIEW_BUILDER,
+        # Men releasing to D1/D2 go to ICIO's CRC-like beds instead
+        not_male_with_d1_or_d2_release_note.VIEW_BUILDER,
     ],
     completion_event_builder=granted_work_release.VIEW_BUILDER,
-    almost_eligible_condition=PickNCompositeCriteriaCondition(
-        sub_conditions_list=[
-            NotEligibleCriteriaCondition(
-                criteria=not_serving_for_violent_offense.VIEW_BUILDER,
-                description="Serving a sentence for a violent offense",
-            ),
-            NotEligibleCriteriaCondition(
-                criteria=not_denied_for_crc.VIEW_BUILDER,
-                description="Denied for CRC eligibility",
-            ),
-        ],
-        at_least_n_conditions_true=1,
+    # People with a CRC denial aren't almost eligible, since SICI/PWCC CRC-like beds
+    # take them instead
+    almost_eligible_condition=NotEligibleCriteriaCondition(
+        criteria=not_serving_for_violent_offense.VIEW_BUILDER,
+        description="Serving a sentence for a violent offense",
     ),
 )
 

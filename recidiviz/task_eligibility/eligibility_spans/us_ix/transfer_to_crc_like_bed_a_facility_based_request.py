@@ -17,10 +17,13 @@
 """
 Shows the spans of time during which someone in ID is eligible
 for a transfer to a Community Reentry Center (CRC)-like bed in South Idaho
-Correctional Institution (SICI), Idaho Correctional Institution-Orofino (ICIO),
-or Pocatello Women's Correctional Center (PWCC) according to criteria A.
+Correctional Institution (SICI), Pocatello Women's Correctional Center (PWCC), or
+Idaho Correctional Institution-Orofino (ICIO) according to criteria A.
 
-Criteria A uses its own time-based criteria based on offense severity,
+Criteria A uses its own time-based criteria based on the facility and on offense
+severity. SICI and PWCC share the same timing. A CRC denial does not rule someone
+out: SICI and PWCC take people a CRC denied earlier, and ICIO ignores denials. It skips
+people past their tentative parole date, who are preparing to release.
 """
 from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.candidate_populations.general import (
@@ -31,12 +34,13 @@ from recidiviz.task_eligibility.completion_events.state_specific.us_ix import (
 )
 from recidiviz.task_eligibility.criteria.general import (
     custody_level_is_minimum,
+    custody_level_is_minimum_or_medium,
+    incarceration_not_past_projected_parole_release_date,
     not_serving_for_violent_offense,
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
     crc_like_bed_time_based_criteria,
     in_crc_like_bed_facility_or_relevant_release_notes,
-    not_denied_for_crc,
     not_in_reception_or_mental_health_unit,
 )
 from recidiviz.task_eligibility.criteria_condition import (
@@ -44,7 +48,7 @@ from recidiviz.task_eligibility.criteria_condition import (
     PickNCompositeCriteriaCondition,
 )
 from recidiviz.task_eligibility.eligibility_spans.us_ix.transfer_to_crc_work_release_request import (
-    CRC_WORK_RELEASE_NOT_TIME_BASED,
+    CRC_SHARED_NOT_TIME_BASED_EXCEPT_CRC_DENIAL,
 )
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
     SingleTaskEligibilitySpansBigQueryViewBuilder,
@@ -58,11 +62,17 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     description=__doc__,
     candidate_population_view_builder=general_incarceration_population.VIEW_BUILDER,
     criteria_spans_view_builders=[
-        # Not time-based criteria for CRC work release
-        *CRC_WORK_RELEASE_NOT_TIME_BASED,
-        # Time-based criteria (low severity OR high severity)
+        *CRC_SHARED_NOT_TIME_BASED_EXCEPT_CRC_DENIAL,
+        # Redundant for eligibility, since minimum custody is already required. It
+        # keeps close custody and above out of almost eligible, which only allows
+        # missing custody_level_is_minimum, so only medium custody can be almost
+        # eligible.
+        custody_level_is_minimum_or_medium.VIEW_BUILDER,
+        # Facility-specific time-based criteria (ICIO, or SICI/PWCC)
         crc_like_bed_time_based_criteria.VIEW_BUILDER,
-        # Must be a resident of SICI, ICIO, or PWCC, or expected to be released in a relevant district
+        # Past their TPD means they're preparing to release, too late for a transfer
+        incarceration_not_past_projected_parole_release_date.VIEW_BUILDER,
+        # Must be releasing to a district a CRC-like bed facility serves
         in_crc_like_bed_facility_or_relevant_release_notes.VIEW_BUILDER,
         # Exclude reception/diagnostic (unit 15) and mental-health (unit 16) unit
         # residents at ISCI, who are not considered stable/ready for CRC
@@ -76,12 +86,8 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
                 description="Serving a sentence for a violent offense",
             ),
             NotEligibleCriteriaCondition(
-                criteria=not_denied_for_crc.VIEW_BUILDER,
-                description="Denied for CRC eligibility",
-            ),
-            NotEligibleCriteriaCondition(
                 criteria=custody_level_is_minimum.VIEW_BUILDER,
-                description="Custody level is not minimum",
+                description="Custody level is medium",
             ),
         ],
         at_most_n_conditions_true=1,

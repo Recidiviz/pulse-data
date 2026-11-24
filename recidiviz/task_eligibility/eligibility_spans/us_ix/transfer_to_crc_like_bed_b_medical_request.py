@@ -20,8 +20,10 @@ for a transfer to a Community Reentry Center (CRC)-like bed in South Idaho
 Correctional Institution (SICI), Idaho Correctional Institution-Orofino (ICIO),
 or Pocatello Women's Correctional Center (PWCC) according to criteria B.
 
-Criteria B re-uses the CRC work release time-based criteria and requires them to be
-marked medically ineligible for a CRC release.
+Criteria B re-uses the CRC work release criteria and requires them to be marked
+ineligible for CRC work release only for medical, behavior, or denied reasons. It drops work release's 6-month guardrails,
+since a CRC-like bed can take people up until release, and skips people past their
+tentative parole date.
 """
 from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.candidate_populations.general import (
@@ -30,12 +32,15 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.state_specific.us_ix import (
     transfer_to_minimum_facility,
 )
+from recidiviz.task_eligibility.criteria.general import (
+    incarceration_not_past_projected_parole_release_date,
+)
 from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
+    crc_work_release_time_based_criteria,
     marked_medically_ineligible_for_crc_work_release,
 )
 from recidiviz.task_eligibility.eligibility_spans.us_ix.transfer_to_crc_work_release_request import (
     CRC_WORK_RELEASE_NOT_TIME_BASED,
-    CRC_WORK_RELEASE_TIME_BASED,
 )
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
     SingleTaskEligibilitySpansBigQueryViewBuilder,
@@ -51,9 +56,11 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     criteria_spans_view_builders=[
         # Not time-based criteria for CRC work release
         *CRC_WORK_RELEASE_NOT_TIME_BASED,
-        # Time-based criteria for CRC work release
-        *CRC_WORK_RELEASE_TIME_BASED,
-        # Not denied for CRC work release unless only reason is MEDICAL
+        # Time-based criteria for CRC work release, without the 6-month guardrails
+        crc_work_release_time_based_criteria.VIEW_BUILDER,
+        # Past their TPD means they're preparing to release, too late for a transfer
+        incarceration_not_past_projected_parole_release_date.VIEW_BUILDER,
+        # Marked ineligible for CRC work release only for MEDICAL, BEHAVIOR, or DENIED
         marked_medically_ineligible_for_crc_work_release.VIEW_BUILDER,
     ],
     completion_event_builder=transfer_to_minimum_facility.VIEW_BUILDER,
