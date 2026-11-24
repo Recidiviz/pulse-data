@@ -31,6 +31,7 @@ from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
     NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY,
+    EarnedCredit,
     Person,
     Sentence,
     SentenceCalculationInput,
@@ -40,6 +41,7 @@ from recidiviz.sentence_calculator.models.outputs import (
     SentenceCalculationResult,
     TrackedLongestSentencePath,
     TrackedProjectedDates,
+    UnappliedEarnedCredit,
 )
 from recidiviz.sentence_calculator.models.rules import LawRegime
 from recidiviz.sentence_calculator.models.state_inputs import person_class
@@ -64,11 +66,14 @@ def calculate_sentences(
     engine.check_sentence_fields(calculation_input.sentences)
     _check_person_class(calculation_input)
     engine.check_person_fields(calculation_input.person)
+    earned_credit_history = calculation_input.earned_credit_history
     graph = SentenceGraph(calculation_input.sentences)
     most_severe_no_end_date_sentence_type = _most_severe_no_end_date_sentence_type(
         calculation_input.sentences
     )
-    longest_path = graph.longest_path(engine=engine)
+    longest_path = graph.longest_path(
+        engine=engine, earned_credit_history=earned_credit_history
+    )
     projected_dates = (
         _calculate_projected_dates(
             engine=engine,
@@ -85,6 +90,15 @@ def calculate_sentences(
         graph=graph.display_graph,
         longest_path=longest_path,
         projected_dates=projected_dates,
+        unapplied_earned_credits=(
+            []
+            if earned_credit_history is None
+            else _unapplied_earned_credits(
+                engine=engine,
+                earned_credits=earned_credit_history.credits,
+                longest_path=longest_path,
+            )
+        ),
     )
 
 
@@ -101,6 +115,52 @@ def _check_person_class(calculation_input: SentenceCalculationInput) -> None:
         f"[{type(calculation_input.person).__name__}]. Build it with "
         f"person_class(state_code) from "
         f"recidiviz.sentence_calculator.models.state_inputs."
+    )
+
+
+def _unapplied_earned_credits(
+    *,
+    engine: RuleEngine,
+    earned_credits: Sequence[EarnedCredit],
+    longest_path: TrackedLongestSentencePath | None,
+) -> list[UnappliedEarnedCredit]:
+    """Returns the credits in earned_credits that reduced none of the sentences in
+    longest_path, in the order given, each with the reason it reduced none."""
+    applied_credit_ids: set[str] = set()
+    if longest_path is not None:
+        for term_calculation in longest_path.sentence_terms.values():
+            applied_credits = term_calculation.adjustment.earned_credits
+            if applied_credits is not None:
+                applied_credit_ids |= applied_credits.credit_ids
+    return [
+        UnappliedEarnedCredit(
+            credit_id=credit.credit_id,
+            reason=_unapplied_earned_credit_reason(engine=engine, credit=credit),
+        )
+        for credit in earned_credits
+        if credit.credit_id not in applied_credit_ids
+    ]
+
+
+def _unapplied_earned_credit_reason(*, engine: RuleEngine, credit: EarnedCredit) -> str:
+    """Returns why credit reduced none of the calculation's sentences."""
+    credit_type = credit.credit_type.value
+    if credit.credit_type not in engine.covered_credit_types:
+        # TODO(NV-82): The regime's earned_credits rules act as an allowlist of
+        # the credit types it accepts, and credits of other types are skipped.
+        # Let a regime instead deny particular types, or accept every type.
+        # Whether a credit outside of a regime's allowlist should be warned for
+        # should also be configurable; SB 413 for instance will NOT want these
+        # credits included, but other regimes likely will.
+        return (
+            f"Law regime [{engine.regime.name}] has no earned_credits rule for "
+            f"[{credit_type}] credits."
+        )
+    return (
+        f"No sentence matched. Under a rule that applies to specified terms, a "
+        f"{credit_type} credit reduces only the terms it names. Under a rule that "
+        f"applies to active sentences, it reduces a sentence only if its date range "
+        f"overlaps the time from the sentence's RETRO date until it ends."
     )
 
 

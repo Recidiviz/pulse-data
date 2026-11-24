@@ -26,6 +26,7 @@ from recidiviz.sentence_calculator.engine.sentence_adjustments import (
 )
 from recidiviz.sentence_calculator.models.inputs import (
     NO_TERMS_SENTENCE_TYPES,
+    EarnedCreditHistory,
     Sentence,
     SentenceType,
     Term,
@@ -110,7 +111,9 @@ class SentenceGraph:
     def display_graph(self) -> DisplayGraph:
         return self._display_graph
 
-    def longest_path(self, *, engine: RuleEngine) -> TrackedLongestSentencePath | None:
+    def longest_path(
+        self, *, engine: RuleEngine, earned_credit_history: EarnedCreditHistory | None
+    ) -> TrackedLongestSentencePath | None:
         """Compute the path of controlling sentences from earliest start date to latest
         end date.
 
@@ -164,8 +167,17 @@ class SentenceGraph:
         sentence starts, which for a consecutive sentence depends on when its
         parent ends.
 
+        A sentence's earned credits come off its terms as it is adjusted, so a
+        consecutive sentence starts the day after its parent ends with the parent's
+        credits applied. It never receives a credit under a rule that applies to
+        active sentences if the credit's date range ended before it started, though
+        a credit under a rule that applies to specified terms reduces the terms it
+        names whatever its date range.
+
         Args:
             engine: Rule engine for the regime that governs the sentences.
+            earned_credit_history: The credits the person has earned, or None if
+                there is no record of them.
 
         Returns:
             The IDs of the controlling sentences in the order they became controlling,
@@ -217,7 +229,7 @@ class SentenceGraph:
                 sentence=sentence,
                 start_date=start_date,
                 engine=engine,
-                earned_credit_history=None,
+                earned_credit_history=earned_credit_history,
             )
             min_term_days = adjustment.adjusted_min_days
             return SentenceTermCalculation(

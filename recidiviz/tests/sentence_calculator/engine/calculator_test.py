@@ -25,13 +25,19 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.engine import calculator
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditTarget,
+    EarnedCredit,
+    EarnedCreditHistory,
     SentenceCalculationInput,
     SentenceType,
     Term,
     TermType,
 )
+from recidiviz.sentence_calculator.models.outputs import UnappliedEarnedCredit
+from recidiviz.sentence_calculator.models.rules import LawRegime
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -709,6 +715,255 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
             r"\[ArizonaPerson\]",
         ):
             calculate_sentences(calculation_input)
+
+
+def _earned_credit_input(
+    history: EarnedCreditHistory | None,
+) -> SentenceCalculationInput:
+    return SentenceCalculationInput(
+        state_code=StateCode.US_NV,
+        law_regime_id=_SB_413,
+        person=NevadaPerson(),
+        sentences=[
+            NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                sentence_id="S1",
+                offense_id=9999,
+                start_date=date(2025, 1, 1),
+                min_term=Term(days=1000),
+                max_term=Term(days=2000),
+                offense_category=NevadaOffenseCategory.CATEGORY_C,
+                offense_group=NevadaOffenseGroup.OTHER,
+                sentence_type=SentenceType.OTHER,
+            )
+        ],
+        earned_credit_history=history,
+    )
+
+
+def _stat_credit(
+    credit_id: str, days: int, period_start_date: date, period_end_date: date
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=NevadaCreditType.STAT,
+        days=days,
+        granted_date=period_end_date,
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+    )
+
+
+def _consecutive_sentence_jail_credit(credit_id: str, days: int) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=NevadaCreditType.CS_JC,
+        days=days,
+        granted_date=date(2025, 1, 1),
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=None,
+        period_end_date=None,
+        specified_terms=frozenset(
+            {
+                CreditTarget(sentence_id="S1", term=TermType.MIN_TERM),
+                CreditTarget(sentence_id="S1", term=TermType.MAX_TERM),
+            }
+        ),
+    )
+
+
+class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
+    """Tests for calculate_sentences with an earned credit history."""
+
+    def test_recorded_credits_move_the_projected_dates(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2026, 1, 1),
+            credits=[_consecutive_sentence_jail_credit("C1", 100)],
+        )
+
+        result = calculate_sentences(_earned_credit_input(history))
+
+        [adjustment] = result.sentence_adjustments
+        # The 35% multiplier leaves 650 and 1300 days, and the credit's 100 days
+        # come off each.
+        self.assertEqual(550, adjustment.adjusted_min_days.value)
+        self.assertEqual(1200, adjustment.adjusted_max_days.value)
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {
+                # 2025-01-01 + 550 days - 1
+                "parole_eligibility_date": date(2026, 7, 4),
+                # 2025-01-01 + 1200 days - 1
+                "projected_expiration_date": date(2028, 4, 14),
+                "mandatory_parole_release_date": date(2027, 4, 14),
+                # The unadjusted min term, which credits do not change.
+                "base_parole_eligibility_date": date(2027, 9, 27),
+            },
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
+        self.assertEqual([], result.unapplied_earned_credits)
+
+    def test_calculation_without_a_history_applies_no_credits(self) -> None:
+        result = calculate_sentences(_earned_credit_input(None))
+
+        [adjustment] = result.sentence_adjustments
+        self.assertIsNone(adjustment.earned_credits)
+        self.assertEqual(1300, adjustment.adjusted_max_days.value)
+        self.assertEqual([], result.unapplied_earned_credits)
+
+    def test_credits_that_reduce_no_sentence_are_reported(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2026, 1, 1),
+            credits=[
+                _consecutive_sentence_jail_credit("C1", 100),
+                # SB 413 has no earned_credits rule for stat credits.
+                _stat_credit("C2", 20, date(2025, 3, 1), date(2025, 3, 31)),
+                # Merit credits' rule checks only the terms a credit names, and
+                # this one names none, so it reduces nothing even though the
+                # sentence was active during its date range.
+                EarnedCredit(
+                    credit_id="M1",
+                    credit_type=NevadaCreditType.MR_SV_EC,
+                    days=60,
+                    granted_date=date(2025, 3, 31),
+                    credit_type_description="Test credit",
+                    note="",
+                    posted_by="test_user_1",
+                    period_start_date=date(2025, 3, 1),
+                    period_end_date=date(2025, 3, 31),
+                ),
+            ],
+        )
+
+        result = calculate_sentences(_earned_credit_input(history))
+
+        self.assertEqual(
+            [
+                UnappliedEarnedCredit(
+                    credit_id="C2",
+                    reason=(
+                        "Law regime [SB_413] has no earned_credits rule for [STAT] "
+                        "credits."
+                    ),
+                ),
+                UnappliedEarnedCredit(
+                    credit_id="M1",
+                    reason=(
+                        "No sentence matched. Under a rule that applies to specified "
+                        "terms, a MR_SV_EC credit reduces only the terms it names. "
+                        "Under a rule that applies to active sentences, it reduces a "
+                        "sentence only if its date range overlaps the time from the "
+                        "sentence's RETRO date until it ends."
+                    ),
+                ),
+            ],
+            result.unapplied_earned_credits,
+        )
+        [adjustment] = result.sentence_adjustments
+        self.assertEqual(1200, adjustment.adjusted_max_days.value)
+
+    def test_merit_credit_reduces_the_term_it_names(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2026, 1, 1),
+            credits=[
+                EarnedCredit(
+                    credit_id="M1",
+                    credit_type=NevadaCreditType.MR_SV_EC,
+                    days=60,
+                    granted_date=date(2025, 3, 1),
+                    credit_type_description="Test credit",
+                    note="",
+                    posted_by="test_user_1",
+                    period_start_date=None,
+                    period_end_date=None,
+                    specified_terms=frozenset(
+                        {CreditTarget(sentence_id="S1", term=TermType.MAX_TERM)}
+                    ),
+                )
+            ],
+        )
+
+        result = calculate_sentences(_earned_credit_input(history))
+
+        [adjustment] = result.sentence_adjustments
+        self.assertEqual(650, adjustment.adjusted_min_days.value)
+        self.assertEqual(1240, adjustment.adjusted_max_days.value)
+        self.assertEqual([], result.unapplied_earned_credits)
+
+    def test_credit_type_the_regime_has_no_rule_for_is_reported(self) -> None:
+        regime_without_earned_credit_rules = LawRegime(
+            name="NO_EARNED_CREDIT_RULES",
+            description="Regime that has no earned_credits rules",
+            effective_date=date(2020, 1, 1),
+            use_calendar_term_conversion=True,
+            days_per_month=30.0,
+            days_per_year=365.0,
+            months_to_days=None,
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[],
+            projected_dates={},
+        )
+        history = EarnedCreditHistory(
+            current_date=date(2026, 1, 1),
+            credits=[_stat_credit("C1", 100, date(2025, 3, 1), date(2025, 3, 31))],
+        )
+
+        with mock.patch.object(
+            calculator,
+            "load_law_regime",
+            return_value=regime_without_earned_credit_rules,
+        ):
+            result = calculate_sentences(_earned_credit_input(history))
+
+        self.assertEqual(
+            [
+                UnappliedEarnedCredit(
+                    credit_id="C1",
+                    reason=(
+                        "Law regime [NO_EARNED_CREDIT_RULES] has no earned_credits "
+                        "rule for [STAT] credits."
+                    ),
+                )
+            ],
+            result.unapplied_earned_credits,
+        )
+
+    def test_credit_naming_an_unknown_sentence_raises(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2026, 1, 1),
+            credits=[
+                EarnedCredit(
+                    credit_id="M1",
+                    credit_type=NevadaCreditType.MR_SV_EC,
+                    days=60,
+                    granted_date=date(2025, 3, 1),
+                    credit_type_description="Test credit",
+                    note="",
+                    posted_by="test_user_1",
+                    period_start_date=None,
+                    period_end_date=None,
+                    specified_terms=frozenset(
+                        {CreditTarget(sentence_id="S9", term=TermType.MAX_TERM)}
+                    ),
+                )
+            ],
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Earned credit \[M1\] is specified to reduce terms of sentences "
+            r"\['S9'\], which are not among the calculation's sentences \['S1'\]\.",
+        ):
+            _earned_credit_input(history)
 
 
 if __name__ == "__main__":

@@ -357,3 +357,31 @@ class SentenceCalculationInput:
     )
     """The facts about the person the regime's conditions read, as the
     state's Person subclass."""
+
+    earned_credit_history: EarnedCreditHistory | None = attr.ib(
+        default=None, validator=attr_validators.is_opt(EarnedCreditHistory)
+    )
+    """The credits the person has earned, or None if there is no record of them, as
+    when sentences are calculated at sentencing. Without a history the calculator
+    projects every credit from the start of each sentence."""
+
+    def __attrs_post_init__(self) -> None:
+        if self.earned_credit_history is None:
+            return
+        sentence_ids = {sentence.sentence_id for sentence in self.sentences}
+        for credit in self.earned_credit_history.credits:
+            unknown_sentence_ids = sorted(
+                {
+                    target.sentence_id
+                    for target in credit.specified_terms
+                    if target.sentence_id not in sentence_ids
+                }
+            )
+            # TODO(NV-82): This should be a warning, not an error.
+            if unknown_sentence_ids:
+                raise ValueError(
+                    f"Earned credit [{credit.credit_id}] is specified to reduce "
+                    f"terms of sentences {unknown_sentence_ids}, which are not "
+                    f"among the calculation's sentences {sorted(sentence_ids)}. "
+                    f"Fix the sentence IDs in the credit's specified terms."
+                )

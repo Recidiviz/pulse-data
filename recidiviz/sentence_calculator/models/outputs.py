@@ -354,6 +354,17 @@ class TrackedProjectedDates:
 
 
 @attr.define(frozen=True, kw_only=True)
+class UnappliedEarnedCredit:
+    """An earned credit that reduced none of the calculation's sentences."""
+
+    credit_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The ID of the credit."""
+
+    reason: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Why the credit reduced no sentence."""
+
+
+@attr.define(frozen=True, kw_only=True)
 class SentenceCalculationResult:
     """The result of calculating dates for a set of sentences."""
 
@@ -383,6 +394,12 @@ class SentenceCalculationResult:
     )
     """The regime's projected dates, or None when there is no path or a sentence
     has no end date."""
+
+    unapplied_earned_credits: list[UnappliedEarnedCredit] = attr.ib(
+        validator=attr_validators.is_list_of(UnappliedEarnedCredit)
+    )
+    """The credits in the input's earned credit history that reduced no sentence.
+    Empty when there is no history, or when no dates were calculated."""
 
     @property
     def sentence_adjustments(self) -> list[TrackedSentenceAdjustment]:

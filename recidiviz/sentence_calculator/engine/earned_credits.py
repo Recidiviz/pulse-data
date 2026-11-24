@@ -161,6 +161,12 @@ def select_earned_credits(
             days=max_term_days_to_cover.value - max_term_credit_days - 1
         )
         first_day, last_day = date_range
+        # TODO(NV-98): A credit that overlaps the sentence at all reduces it by its
+        # full days, so when a parent ends partway through a credit's date range,
+        # the parent and its consecutive child each take the whole credit. Scale the
+        # credit by how much of its date range the sentence was active. The overlap
+        # is also checked before the credit comes off, so the parent keeps a credit
+        # even when applying it ends the parent before the date range starts.
         overlaps_sentence = (
             first_day <= last_day_served and last_day >= retro_date.value
         )

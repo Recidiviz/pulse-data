@@ -22,12 +22,18 @@ from datetime import date
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditTarget,
+    EarnedCredit,
+    EarnedCreditHistory,
     Sentence,
     SentenceType,
     Term,
     TermType,
 )
+from recidiviz.sentence_calculator.models.outputs import SentenceTermCalculation
 from recidiviz.sentence_calculator.models.rules import (
+    EarnedCreditRule,
+    EarnedCreditTermSelectionStrategy,
     LawRegime,
     ReductionTarget,
     TermMultiplierRule,
@@ -38,6 +44,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaSentence,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaSentence,
@@ -297,12 +304,14 @@ class TestSentenceGraphConstruction(unittest.TestCase):
 
 
 class TestSentenceGraphLongestPath(unittest.TestCase):
-    """Tests for SentenceGraph.longest_path()."""
+    """Tests for SentenceGraph.longest_path(earned_credit_history=None)."""
 
     def test_empty_graph_returns_none(self) -> None:
         graph = SentenceGraph([])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         self.assertIsNone(result)
 
@@ -311,7 +320,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100))]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["S1"])
@@ -337,7 +348,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
         graph = SentenceGraph([sentence])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["S1"])
@@ -363,7 +376,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["S1", "S2", "S3"])
@@ -384,7 +399,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, r"^No start date for root / Level 1 sentence \[S1\]$"
         ):
-            graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+            graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None)
 
     def test_concurrent_chains_pick_the_active_sentence_not_one_per_index(
         self,
@@ -436,7 +451,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c1c, c1d, c2a, c2b])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b", "C1d"])
@@ -475,7 +492,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c2a, c2b])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b", "C1b"])
@@ -512,7 +531,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c1c, c2a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C1b", "C2a"])
@@ -543,7 +564,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c2a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2a", "C1b"])
@@ -558,7 +581,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         s1 = _sentence("S1", start_date=date(2025, 1, 1), max_term=Term(days=1000))
         s2 = _sentence("S2", start_date=date(2025, 6, 1), max_term=Term(days=1000))
 
-        result = SentenceGraph([s1, s2]).longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = SentenceGraph([s1, s2]).longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
@@ -596,7 +621,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c2a, c3a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2a", "C3a"])
@@ -623,10 +650,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         shorter_sibling_first = SentenceGraph([c1a, c1b, c1c]).longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
         longer_sibling_first = SentenceGraph([c1a, c1c, c1b]).longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert shorter_sibling_first is not None
@@ -694,7 +723,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c1c, c2a, c2b])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b", "C1c"])
@@ -729,7 +760,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c2a, c2b, c1a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C2a", "C2b"])
@@ -773,7 +806,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c2a, c2b])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C2a", "C1b", "C2b"])
@@ -811,7 +846,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c2a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C1b"])
@@ -851,7 +888,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c2a, c2b])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C2b"])
@@ -874,7 +913,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(
@@ -976,7 +1017,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_CALENDAR_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_CALENDAR_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         s2_terms = result.sentence_terms["S2"]
@@ -1000,7 +1043,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(
@@ -1098,7 +1143,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c1b, c1c, c2a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a", "C1b", "C2a"])
@@ -1143,7 +1190,9 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         graph = SentenceGraph([c1a, c2a])
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(result.path_sentence_ids, ["C1a"])
@@ -1169,7 +1218,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1194,7 +1245,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1229,7 +1282,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1265,7 +1320,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1318,7 +1375,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1355,7 +1414,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
@@ -1392,7 +1453,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1419,7 +1482,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
@@ -1446,7 +1511,9 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
             ]
         )
 
-        result = graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = graph.longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1"], result.path_sentence_ids)
@@ -1499,7 +1566,9 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(days=80),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(engine=engine)
+        result = SentenceGraph([s1, s2]).longest_path(
+            engine=engine, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
@@ -1533,7 +1602,9 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(days=40),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(engine=_NO_ADJUSTMENT_ENGINE)
+        result = SentenceGraph([s1, s2]).longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(["S1", "S2"], result.path_sentence_ids)
@@ -1574,12 +1645,297 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(months=1),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(engine=engine)
+        result = SentenceGraph([s1, s2]).longest_path(
+            engine=engine, earned_credit_history=None
+        )
 
         assert result is not None
         self.assertEqual(date(2024, 2, 1), result.sentence_terms["S2"].start_date.value)
         # One month from 2024-02-01 is 29 days, since 2024 is a leap year.
         self.assertEqual(29, result.sentence_terms["S2"].total_days.value)
+
+
+_ALL_TERMS = [
+    ReductionTarget(term=TermType.MAX_TERM, when=None),
+    ReductionTarget(term=TermType.MIN_TERM, when=None),
+]
+# A regime with no reductions and flat conversion that takes earned credits off both
+# terms: STAT credits reach active sentences, and MR_SV_EC credits the terms they name.
+_EARNED_CREDIT_ENGINE = RuleEngine(
+    LawRegime(
+        name="EARNED_CREDITS",
+        description="Regime that only applies earned credits",
+        effective_date=date(2020, 1, 1),
+        use_calendar_term_conversion=False,
+        days_per_month=30.0,
+        days_per_year=365.0,
+        months_to_days=None,
+        term_multipliers=[],
+        credit_rates=[],
+        credit_caps=[],
+        earned_credits=[
+            EarnedCreditRule(
+                name="stat_credits",
+                description="STAT credits reduce sentences active in their date ranges",
+                when=None,
+                credit_types=frozenset({NevadaCreditType.STAT}),
+                term_selection_strategy=EarnedCreditTermSelectionStrategy.ACTIVE_SENTENCES,
+                applies_to_terms=_ALL_TERMS,
+                statute=None,
+            ),
+            EarnedCreditRule(
+                name="merit_credits",
+                description="MR_SV_EC credits reduce the terms they name",
+                when=None,
+                credit_types=frozenset({NevadaCreditType.MR_SV_EC}),
+                term_selection_strategy=EarnedCreditTermSelectionStrategy.SPECIFIED_TERMS,
+                applies_to_terms=_ALL_TERMS,
+                statute=None,
+            ),
+        ],
+        projected_dates={},
+    )
+)
+_CURRENT_DATE = date(2026, 6, 30)
+
+
+def _credit(
+    credit_id: str,
+    credit_type: NevadaCreditType,
+    days: int,
+    period_start_date: date,
+    period_end_date: date,
+    *,
+    specified_terms: frozenset[CreditTarget] = frozenset(),
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=credit_type,
+        days=days,
+        granted_date=period_end_date,
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+        specified_terms=specified_terms,
+    )
+
+
+def _earned_credit_terms(
+    sentences: list[Sentence], earned_credits: list[EarnedCredit]
+) -> dict[str, SentenceTermCalculation]:
+    """Returns the term calculation for each sentence under a regime that only
+    applies earned_credits."""
+    longest_path = SentenceGraph(sentences).longest_path(
+        engine=_EARNED_CREDIT_ENGINE,
+        earned_credit_history=EarnedCreditHistory(
+            current_date=_CURRENT_DATE, credits=earned_credits
+        ),
+    )
+    if longest_path is None:
+        raise ValueError("Expected a longest path")
+    return longest_path.sentence_terms
+
+
+def _applied_credit_ids(term_calculation: SentenceTermCalculation) -> frozenset[str]:
+    if term_calculation.adjustment.earned_credits is None:
+        raise ValueError("Expected the calculation to have an earned credit history")
+    return term_calculation.adjustment.earned_credits.credit_ids
+
+
+class TestSentenceGraphEarnedCredits(unittest.TestCase):
+    """Tests that SentenceGraph applies earned credits to the sentences that were
+    active during their date ranges, or to the terms they name."""
+
+    def test_credit_during_the_parent_shortens_it_and_moves_the_childs_start(
+        self,
+    ) -> None:
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            [
+                _credit(
+                    "C1", NevadaCreditType.STAT, 30, date(2025, 2, 1), date(2025, 2, 28)
+                )
+            ],
+        )
+
+        self.assertEqual(335, terms["S1"].total_days.value)
+        self.assertEqual(frozenset({"C1"}), _applied_credit_ids(terms["S1"]))
+        # S1's last day is 2025-01-01 + 335 days - 1, so S2 starts the day after.
+        self.assertEqual(
+            date(2025, 12, 1), assert_type(terms["S1"].end_date, TrackedValue).value
+        )
+        self.assertEqual(date(2025, 12, 2), terms["S2"].start_date.value)
+        # The credit's date range ended before S2 started, so it does not reach S2.
+        self.assertEqual(200, terms["S2"].total_days.value)
+        self.assertEqual(frozenset(), _applied_credit_ids(terms["S2"]))
+
+    def test_credit_during_the_child_reduces_only_the_child(self) -> None:
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            [
+                _credit(
+                    "C1", NevadaCreditType.STAT, 20, date(2026, 1, 1), date(2026, 1, 31)
+                )
+            ],
+        )
+
+        self.assertEqual(365, terms["S1"].total_days.value)
+        self.assertEqual(date(2026, 1, 1), terms["S2"].start_date.value)
+        self.assertEqual(180, terms["S2"].total_days.value)
+        self.assertEqual(30, terms["S2"].adjustment.adjusted_min_days.value)
+        self.assertEqual(frozenset({"C1"}), _applied_credit_ids(terms["S2"]))
+
+    def test_credit_reduces_every_concurrent_sentence(self) -> None:
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            [
+                _credit(
+                    "C1", NevadaCreditType.STAT, 30, date(2025, 3, 1), date(2025, 3, 31)
+                )
+            ],
+        )
+
+        self.assertEqual(335, terms["S1"].total_days.value)
+        self.assertEqual(170, terms["S2"].total_days.value)
+
+    def test_credit_after_a_concurrent_sentence_ends_misses_it(self) -> None:
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                ),
+                _sentence(
+                    "S2",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            # S2 ends on 2025-07-19, 200 days after its start.
+            [
+                _credit(
+                    "C1", NevadaCreditType.STAT, 30, date(2025, 8, 1), date(2025, 8, 31)
+                )
+            ],
+        )
+
+        self.assertEqual(335, terms["S1"].total_days.value)
+        self.assertEqual(200, terms["S2"].total_days.value)
+
+    def test_merit_credit_reduces_the_child_it_names_before_it_starts(self) -> None:
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            [
+                _credit(
+                    "M1",
+                    NevadaCreditType.MR_SV_EC,
+                    60,
+                    date(2025, 3, 1),
+                    date(2025, 3, 31),
+                    specified_terms=frozenset(
+                        {CreditTarget(sentence_id="S2", term=TermType.MAX_TERM)}
+                    ),
+                )
+            ],
+        )
+
+        self.assertEqual(365, terms["S1"].total_days.value)
+        self.assertEqual(140, terms["S2"].total_days.value)
+        # The credit names only S2's max term.
+        self.assertEqual(50, terms["S2"].adjustment.adjusted_min_days.value)
+        self.assertEqual(date(2026, 1, 1), terms["S2"].start_date.value)
+
+    def test_credit_during_jail_credit_time_counts(self) -> None:
+        # The 30 days of jail credit put the RETRO date at 2024-12-02.
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                    initial_time_served=Term(days=30),
+                )
+            ],
+            [
+                _credit(
+                    "C1",
+                    NevadaCreditType.STAT,
+                    10,
+                    date(2024, 11, 1),
+                    date(2024, 12, 1),
+                ),
+                _credit(
+                    "C2",
+                    NevadaCreditType.STAT,
+                    10,
+                    date(2024, 12, 2),
+                    date(2024, 12, 31),
+                ),
+            ],
+        )
+
+        # 365 - 30 days of jail credit - the 10 days of C2. C1's date range ended
+        # the day before RETRO.
+        self.assertEqual(325, terms["S1"].total_days.value)
+        self.assertEqual(frozenset({"C2"}), _applied_credit_ids(terms["S1"]))
 
 
 if __name__ == "__main__":

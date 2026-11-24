@@ -26,10 +26,14 @@ felony DUI, or a category A or B felony.
 import unittest
 from datetime import date
 
+from dateutil.relativedelta import relativedelta
+
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.models.inputs import (
+    EarnedCredit,
+    EarnedCreditHistory,
     SentenceCalculationInput,
     SentenceType,
     Term,
@@ -37,6 +41,7 @@ from recidiviz.sentence_calculator.models.inputs import (
 )
 from recidiviz.sentence_calculator.models.outputs import TrackedSentenceAdjustment
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -122,6 +127,37 @@ def _calculate_adjustment(sentence: NevadaSentence) -> TrackedSentenceAdjustment
         )
     ).sentence_adjustments
     return adjustment
+
+
+def _calculate_adjustment_with_history(
+    sentence: NevadaSentence, earned_credit_history: EarnedCreditHistory | None
+) -> TrackedSentenceAdjustment:
+    [adjustment] = calculate_sentences(
+        SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id=_REGIME_NAME,
+            person=NevadaPerson(),
+            sentences=[sentence],
+            earned_credit_history=earned_credit_history,
+        )
+    ).sentence_adjustments
+    return adjustment
+
+
+def _stat_credit(
+    credit_id: str, days: int, period_start_date: date, period_end_date: date
+) -> EarnedCredit:
+    return EarnedCredit(
+        credit_id=credit_id,
+        credit_type=NevadaCreditType.STAT,
+        days=days,
+        granted_date=period_end_date,
+        credit_type_description="Test credit",
+        note="",
+        posted_by="test_user_1",
+        period_start_date=period_start_date,
+        period_end_date=period_end_date,
+    )
 
 
 class TestNevadaPre413Rules(unittest.TestCase):
@@ -343,6 +379,84 @@ class TestNevadaPre413Calculator(unittest.TestCase):
 
         self.assertEqual(369, adjustment.adjusted_min_days.value)
         self.assertEqual(920, adjustment.adjusted_max_days.value)
+
+
+class TestNevadaPre413EarnedCredits(unittest.TestCase):
+    """Tests for the credits NDOC recorded under the pre-SB 413 regime."""
+
+    @staticmethod
+    def _sentence(offense_category: NevadaOffenseCategory) -> NevadaSentence:
+        return _two_to_five_year_sentence(
+            offense_category=offense_category,
+            offense_group=NevadaOffenseGroup.OTHER,
+            offense_id=_NON_DUI_OFFENSE_ID,
+            qualified_for_enhanced_good_time=False,
+            initial_time_served=Term(),
+        )
+
+    def test_recorded_stat_time_each_month_matches_the_projection(self) -> None:
+        """Twelve calendar months of 20 days a month, recorded, give the same terms
+        as projecting those months."""
+        stat_time_each_month = EarnedCreditHistory(
+            current_date=date(2020, 12, 31),
+            credits=[
+                _stat_credit(
+                    f"C{month:02}",
+                    20,
+                    date(2020, month, 1),
+                    date(2020, month, 1) + relativedelta(day=31),
+                )
+                for month in range(1, 13)
+            ],
+        )
+        sentence = self._sentence(NevadaOffenseCategory.CATEGORY_C)
+
+        recorded = _calculate_adjustment_with_history(sentence, stat_time_each_month)
+        projected = _calculate_adjustment_with_history(sentence, None)
+
+        self.assertEqual(441, projected.adjusted_min_days.value)
+        self.assertEqual(1103, projected.adjusted_max_days.value)
+        self.assertEqual(
+            projected.adjusted_min_days.value, recorded.adjusted_min_days.value
+        )
+        self.assertEqual(
+            projected.adjusted_max_days.value, recorded.adjusted_max_days.value
+        )
+
+    def test_fewer_recorded_credits_than_the_projection_lengthen_the_terms(
+        self,
+    ) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2020, 12, 31),
+            credits=[_stat_credit("C1", 100, date(2020, 6, 1), date(2020, 6, 30))],
+        )
+        sentence = self._sentence(NevadaOffenseCategory.CATEGORY_C)
+
+        recorded = _calculate_adjustment_with_history(sentence, history)
+        projected = _calculate_adjustment_with_history(sentence, None)
+
+        self.assertGreater(
+            recorded.adjusted_min_days.value, projected.adjusted_min_days.value
+        )
+        self.assertGreater(
+            recorded.adjusted_max_days.value, projected.adjusted_max_days.value
+        )
+
+    def test_recorded_credits_stay_off_a_carved_out_min_term(self) -> None:
+        history = EarnedCreditHistory(
+            current_date=date(2020, 12, 31),
+            credits=[_stat_credit("C1", 100, date(2020, 6, 1), date(2020, 6, 30))],
+        )
+        sentence = self._sentence(NevadaOffenseCategory.CATEGORY_A)
+
+        adjustment = _calculate_adjustment_with_history(sentence, history)
+
+        self.assertEqual(731, adjustment.adjusted_min_days.value)
+        self.assertLess(adjustment.adjusted_max_days.value, 1827)
+        self.assertEqual(
+            frozenset({TermType.MAX_TERM}),
+            adjustment.reduced_terms,
+        )
 
 
 if __name__ == "__main__":
