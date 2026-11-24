@@ -2998,6 +2998,93 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         )
 
     @patch("recidiviz.case_triage.workflows.workflows_routes.WorkflowsQuerier")
+    def test_get_opportunities_recidiviz_user_feature_variants_from_query_param(
+        self, mock_workflows_querier: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "foo@recidiviz.org", allowed_states=["US_ID"]
+        )
+        mock_workflows_querier.return_value.get_enabled_opportunities.return_value = []
+        mock_workflows_querier.return_value.get_top_config_for_opportunity_types.return_value = (
+            {}
+        )
+
+        response = self.test_client.get(
+            "/workflows/US_ID/opportunities?featureVariants=fvOne,fvTwo",
+            headers={"Origin": "http://localhost:3000"},
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_workflows_querier.return_value.get_enabled_opportunities.assert_called_once_with(
+            [WorkflowsSystemType.INCARCERATION, WorkflowsSystemType.SUPERVISION],
+            ["fvOne", "fvTwo"],
+        )
+
+    @patch("recidiviz.case_triage.workflows.workflows_routes.WorkflowsQuerier")
+    def test_post_opportunities_recidiviz_user_feature_variants_from_body(
+        self, mock_workflows_querier: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "foo@recidiviz.org", allowed_states=["US_ID"]
+        )
+        mock_workflows_querier.return_value.get_enabled_opportunities.return_value = []
+        mock_workflows_querier.return_value.get_top_config_for_opportunity_types.return_value = (
+            {}
+        )
+
+        response = self.test_client.post(
+            "/workflows/US_ID/opportunities",
+            headers={"Origin": "http://localhost:3000"},
+            json={"featureVariants": ["fvOne", "fvTwo"]},
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_workflows_querier.return_value.get_enabled_opportunities.assert_called_once_with(
+            [WorkflowsSystemType.INCARCERATION, WorkflowsSystemType.SUPERVISION],
+            ["fvOne", "fvTwo"],
+        )
+
+    @patch("recidiviz.case_triage.workflows.workflows_routes.WorkflowsQuerier")
+    def test_post_opportunities_non_recidiviz_user_ignores_body_feature_variants(
+        self, mock_workflows_querier: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_id", "foo@id.gov", routes={"workflowsSupervision": True}
+        )
+        mock_workflows_querier.return_value.get_enabled_opportunities.return_value = []
+        mock_workflows_querier.return_value.get_top_config_for_opportunity_types.return_value = (
+            {}
+        )
+
+        response = self.test_client.post(
+            "/workflows/US_ID/opportunities",
+            headers={"Origin": "http://localhost:3000"},
+            json={"featureVariants": ["fvOne", "fvTwo"]},
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_workflows_querier.return_value.get_enabled_opportunities.assert_called_once_with(
+            [WorkflowsSystemType.SUPERVISION], []
+        )
+
+    @patch("recidiviz.case_triage.workflows.workflows_routes.WorkflowsQuerier")
+    def test_post_opportunities_recidiviz_user_missing_feature_variants_is_bad_request(
+        self, mock_workflows_querier: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "foo@recidiviz.org", allowed_states=["US_ID"]
+        )
+
+        response = self.test_client.post(
+            "/workflows/US_ID/opportunities",
+            headers={"Origin": "http://localhost:3000"},
+            json={},
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        mock_workflows_querier.return_value.get_enabled_opportunities.assert_not_called()
+
+    @patch("recidiviz.case_triage.workflows.workflows_routes.WorkflowsQuerier")
     def test_workflows_config_response(self, mock_workflows_querier: MagicMock) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
             "us_id", "foo@id.gov", routes={"workflowsSupervision": True}

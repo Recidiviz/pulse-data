@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Contains Marshmallow schemas for Workflows API"""
+
 import re
 from typing import Any, Dict
 
@@ -296,6 +297,15 @@ class WorkflowsFullConfigSchema(WorkflowsConfigSchema):
     url_section = fields.Str()
     firestore_collection = fields.Str()
     homepage_position = fields.Int()
+
+
+class WorkflowsOpportunitiesRequestSchema(CamelOrSnakeCaseSchema):
+    """
+    The request body accepted by POST requests to the /workflows/<state>/opportunities
+    endpoint.
+    """
+
+    feature_variants = fields.List(fields.Str(), required=True)
 
 
 class WorkflowsConfigurationsResponseSchema(CamelCaseSchema):

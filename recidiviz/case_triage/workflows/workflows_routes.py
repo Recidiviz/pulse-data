@@ -53,6 +53,7 @@ from recidiviz.case_triage.workflows.api_schemas import (
     WorkflowsConfigurationsResponseSchema,
     WorkflowsEmailUserSchema,
     WorkflowsEnqueueSmsRequestSchema,
+    WorkflowsOpportunitiesRequestSchema,
     WorkflowsOptimizeRouteSchema,
     WorkflowsSendSmsRequestSchema,
 )
@@ -1179,7 +1180,8 @@ def create_workflows_api_blueprint() -> Blueprint:
             transaction_status="S",
         )
 
-    @workflows_api.get("/<state>/opportunities")
+    # TODO(COS-140): Remove GET once the dashboard sends POST in production.
+    @workflows_api.route("/<state>/opportunities", methods=["GET", "POST"])
     @workflows_api.response(HTTPStatus.OK, WorkflowsConfigurationsResponseSchema)
     def get_opportunities(state: str) -> dict:
         state_code = state.upper()
@@ -1187,8 +1189,13 @@ def create_workflows_api_blueprint() -> Blueprint:
             return {"enabled_configs": {}}
 
         feature_variants: List[str] = list(g.get("feature_variants", {}).keys())
-        if g.is_recidiviz_user and "featureVariants" in request.args:
-            feature_variants = request.args["featureVariants"].split(",")
+        if g.is_recidiviz_user:
+            if request.method == "GET" and "featureVariants" in request.args:
+                feature_variants = request.args["featureVariants"].split(",")
+            if request.method == "POST":
+                feature_variants = load_api_schema(
+                    WorkflowsOpportunitiesRequestSchema, request.json
+                )["feature_variants"]
 
         querier = WorkflowsQuerier(StateCode(state_code))
 
