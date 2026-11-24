@@ -6,6 +6,7 @@ input_columns:
   OFFENDERID: STRING
   OFFSENTENCESID: STRING
   imposed_date: DATE
+  imposed_date_source: STRING
   start_date: DATE
   jail_credit_days: INTEGER
   is_life: BOOLEAN
@@ -23,6 +24,9 @@ input_columns:
   SMARTNOCCODE: STRING
   LONGDESCRIPTION: STRING
   offense_date: DATE
+  raw_sentence_date: DATE
+  raw_offense_date: DATE
+  raw_booking_admission_date: DATE
   service_begin_date: DATE
   retro_date: DATE
 unused_columns: []
@@ -70,6 +74,12 @@ output:
               SENTENCE_JURISDICTION_ID: SENTJURISDICTIONID
               OFFENDER_CASE_ID: OFFENDERCASESID
               BOOKING_ID: SYSOFFENDERSID
+              # The dates as NDOC sends them, before the ingest view replaces typo
+              # dates. imposed_date_source tells which date imposed_date comes from.
+              IMPOSED_DATE_SOURCE: imposed_date_source
+              SENTENCE_DATE: raw_sentence_date
+              OFFENSE_DATE: raw_offense_date
+              BOOKING_ADMISSION_DATE: raw_booking_admission_date
               SERVICE_BEGIN_DATE: service_begin_date
               RETRO_DATE: retro_date
               # Read by UsNvSentenceNormalizationDelegate.
