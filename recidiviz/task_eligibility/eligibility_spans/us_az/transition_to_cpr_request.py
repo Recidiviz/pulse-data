@@ -30,7 +30,6 @@ from recidiviz.task_eligibility.criteria.general import (
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_az import (
     custody_level_is_true_medium,
-    in_cpr_eligible_unit,
     no_cpr_relevant_violent_disciplinaries_within_12_months,
     no_cpr_relevant_violent_disciplinaries_within_24_months,
     no_escape_convictions,
@@ -101,8 +100,6 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
             ],
             allowed_duplicate_reasons_keys=[],
         ),
-        # Additional ask to add CPR eligible units
-        in_cpr_eligible_unit.VIEW_BUILDER,
     ],
     completion_event_builder=transfer_to_cpr_unit.VIEW_BUILDER,
 )
