@@ -17,6 +17,9 @@ input_columns:
   OFFENDERCASESID: STRING
   SYSOFFENDERSID: STRING
   aggregated_sentence_ids: STRING
+  parent_sentence_external_id_array: STRING
+  dropped_parent_sentence_ids: STRING
+  dropped_aggregate_sentence_ids: STRING
   SMARTNOCCODE: STRING
   LONGDESCRIPTION: STRING
   offense_date: DATE
@@ -41,8 +44,7 @@ output:
           # Nevada district courts are state courts. We do not yet receive the
           # lookup table that names each SENTJURISDICTIONID.
           sentencing_authority: $literal_enum(StateSentencingAuthority.STATE)
-          # TODO(NV-100): Fill parent_sentence_external_id_array from sentrelations
-          # once we receive sentrelations and sentrelationtype regularly.
+          parent_sentence_external_id_array: parent_sentence_external_id_array
           is_life:
             $equal:
               - is_life
@@ -72,6 +74,15 @@ output:
               RETRO_DATE: retro_date
               # Read by UsNvSentenceNormalizationDelegate.
               AGGREGATED_SENTENCE_IDS: aggregated_sentence_ids
+              # TODO(NV-129): Add validations that alert when a sentence has
+              # DROPPED_PARENT_SENTENCE_IDS or DROPPED_AGGREGATE_SENTENCE_IDS.
+              # Parent sentences that NDOC links to but parent_sentence_external_id_array
+              # leaves out, because their SNTLEVEL is not lower or they are not
+              # sentences of this person in the output.
+              DROPPED_PARENT_SENTENCE_IDS: dropped_parent_sentence_ids
+              # Aggregate sentences that NDOC combined this sentence into, but that are
+              # not sentences of this person in the output.
+              DROPPED_AGGREGATE_SENTENCE_IDS: dropped_aggregate_sentence_ids
           charges:
             - StateChargeV2:
                 external_id: OFFSENTENCESID
