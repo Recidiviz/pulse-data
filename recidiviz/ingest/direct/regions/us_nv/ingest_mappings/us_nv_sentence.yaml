@@ -23,6 +23,11 @@ input_columns:
   dropped_aggregate_sentence_ids: STRING
   SMARTNOCCODE: STRING
   LONGDESCRIPTION: STRING
+  offense_category: STRING
+  offense_groups: STRING
+  is_violent: BOOLEAN
+  is_sex_offense: BOOLEAN
+  is_drug: BOOLEAN
   offense_date: DATE
   raw_sentence_date: DATE
   raw_offense_date: DATE
@@ -102,3 +107,45 @@ output:
                 offense_date: offense_date
                 statute: SMARTNOCCODE
                 description: LONGDESCRIPTION
+                # Nevada felonies are in categories A to E. NDOC has one more category,
+                # F, that is not in Nevada law.
+                # TODO(NV-136): Map F to the right classification type once NDOC tells
+                # us what it means.
+                classification_type:
+                  $enum_mapping:
+                    $raw_text: offense_category
+                    $mappings:
+                      StateChargeV2ClassificationType.FELONY:
+                        - A
+                        - B
+                        - C
+                        - D
+                        - E
+                      StateChargeV2ClassificationType.INTERNAL_UNKNOWN:
+                        - F
+                classification_subtype: offense_category
+                offense_type: offense_groups
+                is_violent:
+                  $conditional:
+                    - $if:
+                        $not_null: is_violent
+                      $then:
+                        $equal:
+                          - is_violent
+                          - $literal("True")
+                is_sex_offense:
+                  $conditional:
+                    - $if:
+                        $not_null: is_sex_offense
+                      $then:
+                        $equal:
+                          - is_sex_offense
+                          - $literal("True")
+                is_drug:
+                  $conditional:
+                    - $if:
+                        $not_null: is_drug
+                      $then:
+                        $equal:
+                          - is_drug
+                          - $literal("True")
