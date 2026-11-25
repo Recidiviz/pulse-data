@@ -71,47 +71,14 @@ COMMON_VESTIGES = [
     # As of 7/23/25 this is unused, but we may still want to reference Day Zero info in
     # the future.
     "static_reference_tables.day_zero_reports",
-    # Segment infrastructure tables (tracks/identifies/users/pages) and event tables that
-    # are not currently referenced in the view graph but are tracked for source table coverage.
-    "auth0_events.failed_login",
-    "auth0_events.tracks",
-    "auth0_prod_action_logs.tracks",
-    "case_planning_production.identifies",
-    "case_planning_production.tracks",
-    "case_planning_production.users",
-    "jii_auth0_production_segment_metrics.tracks",
-    "jii_backend_production_segment_metrics.backend_cre_search_query",
-    "jii_backend_production_segment_metrics.backend_edovo_login_denied",
-    "jii_backend_production_segment_metrics.backend_edovo_login_failed",
-    "jii_backend_production_segment_metrics.backend_edovo_login_internal_error",
-    "jii_backend_production_segment_metrics.identifies",
-    "jii_backend_production_segment_metrics.tracks",
-    "jii_backend_production_segment_metrics.users",
-    "pulse_dashboard_segment_metrics.hello",
+    # Segment deduplication views that Segment auto-creates in production; they have no
+    # YAML config of their own but appear in the datasets.
     "pulse_dashboard_segment_metrics.pages_view",
-    "pulse_dashboard_segment_metrics.tracks",
     "pulse_dashboard_segment_metrics.tracks_view",
-    "pulse_dashboard_segment_metrics.users",
     "jii_auth0_production_segment_metrics.login_succeeded",
-    "jii_frontend_prod_segment_metrics.identifies",
-    "jii_frontend_prod_segment_metrics.tracks",
-    "jii_frontend_prod_segment_metrics.users",
-    "public_pathways_production_segment_metrics.tracks",
-    "meetings_app_segment_metrics.identifies",
-    "meetings_app_segment_metrics.tracks",
-    "meetings_app_segment_metrics.users",
     # GCS-backed reference tables not currently referenced in the view graph
     "gcs_backed_tables.county_resident_adult_populations",
     "gcs_backed_tables.county_resident_populations",
-    # JII postgres export tables not currently referenced in the view graph
-    "jii_texting_dashboards_db_us_ix.Contact",
-    "jii_texting_dashboards_db_us_ix.Person",
-    "jii_texting_dashboards_db_us_ix.WorkflowExecution",
-    "jii_texting_dashboards_db_us_ix._GroupToPerson",
-    "jii_texting_dashboards_db_us_tx.Contact",
-    "jii_texting_dashboards_db_us_tx.Person",
-    "jii_texting_dashboards_db_us_tx.WorkflowExecution",
-    "jii_texting_dashboards_db_us_tx._GroupToPerson",
     # As of 07/21/26 these intercom tables are unused, but may be referenced for ad hoc analysis
     "intercom_export.checkpoint",
     "intercom_export.click",
