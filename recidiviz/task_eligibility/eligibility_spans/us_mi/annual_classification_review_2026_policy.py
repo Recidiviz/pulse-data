@@ -18,7 +18,6 @@
 someone in MI is eligible for an annual classification review, under the 2026
 classification policy.
 """
-from recidiviz.big_query.big_query_utils import BigQueryDateInterval
 from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.candidate_populations.general import (
     incarceration_population_state_prison_exclude_safekeeping,
@@ -35,7 +34,6 @@ from recidiviz.task_eligibility.criteria.state_specific.us_mi import (
     at_least_12_months_since_latest_assessment,
     custody_level_compared_to_recommended_2026_policy,
 )
-from recidiviz.task_eligibility.criteria_condition import TimeDependentCriteriaCondition
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
     SingleTaskEligibilitySpansBigQueryViewBuilder,
 )
@@ -96,21 +94,6 @@ US_MI_ANNUAL_CLASSIFICATION_REVIEW_CRITERIA_VIEW_BUILDERS: list[
     custody_level_compared_to_recommended_2026_policy.VIEW_BUILDER,
 ]
 
-# A resident due 12 months after their latest assessment is almost eligible starting 1
-# month before their assessment is due, and becomes eligible 2 weeks before their
-# assessment is due (see the eligible_date_clause in
-# at_least_12_months_since_latest_assessment.VIEW_BUILDER). A resident due at 4 months
-# in custody has no assessment_due_date, so they are never almost eligible.
-US_MI_ANNUAL_CLASSIFICATION_REVIEW_ALMOST_ELIGIBLE_CONDITION = (
-    TimeDependentCriteriaCondition(
-        criteria=US_MI_ANNUAL_CLASSIFICATION_REVIEW_ELIGIBILITY_CRITERIA_VIEW_BUILDER,
-        reasons_date_field="assessment_due_date",
-        interval_length=1,
-        interval_date_part=BigQueryDateInterval.MONTH,
-        description="Within 1 month of assessment due date",
-    )
-)
-
 VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     state_code=StateCode.US_MI,
     task_name="ANNUAL_CLASSIFICATION_REVIEW_2026_POLICY",
@@ -118,7 +101,6 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     candidate_population_view_builder=incarceration_population_state_prison_exclude_safekeeping.VIEW_BUILDER,
     criteria_spans_view_builders=US_MI_ANNUAL_CLASSIFICATION_REVIEW_CRITERIA_VIEW_BUILDERS,
     completion_event_builder=incarceration_assessment_2026_policy_completed.VIEW_BUILDER,
-    almost_eligible_condition=US_MI_ANNUAL_CLASSIFICATION_REVIEW_ALMOST_ELIGIBLE_CONDITION,
 )
 
 if __name__ == "__main__":
