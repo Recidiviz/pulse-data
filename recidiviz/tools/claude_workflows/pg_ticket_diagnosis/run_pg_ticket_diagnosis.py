@@ -27,7 +27,8 @@ Features:
   existed (TODO(OBT-44025): drop that fallback). Refuses to post a diagnosis if
   it never resolved that PII to a client or staff member.
 - Conditionally loads diagnosis prompts based on product area labels
-  (workflows, tasks, insights). Falls back to all three if none specified.
+  (workflows, tasks, insights, classification). Falls back to all of them if
+  none specified.
 - Deduplication: skips issues that already have a successful diagnosis comment
   (override with FORCE_RERUN=1). A retrigger after a failed run diagnoses again
   and replaces the failure notice with the new result.
@@ -53,7 +54,7 @@ To test end-to-end, fire the Cloud Build webhook trigger directly:
 
 The API key portion of the URL is shown on the trigger's detail page in the
 Cloud Build console. _PRODUCT_AREAS is a comma-separated list of product
-areas (workflows, tasks, insights); leave empty for all. _STATE_CODE is the
+areas (workflows, tasks, insights, classification); leave empty for all. _STATE_CODE is the
 state the ticket is about, normally derived from its `Region:` label by the
 GitHub Action; leave empty to have a model read it off the ticket. Requires GCP
 setup via Terraform-applied pg-diagnosis.tf, plus secret values from
@@ -1765,6 +1766,7 @@ def build_system_prompt(
             "Insights / Supervision Homepage (SHP)",
             "diagnose-insights.md",
         ),
+        "classification": ("Classification", "diagnose-classification.md"),
     }
     areas_to_load = product_areas if product_areas else list(all_areas.keys())
     diagnosis_sections = []
@@ -1804,6 +1806,7 @@ this date — the most recent row in a table is not necessarily today.
   - `recidiviz/big_query/CLAUDE.md` — BQ view architecture, dataset naming, materialization
   - `recidiviz/task_eligibility/CLAUDE.md` — task eligibility spans, criteria, helper functions
   - `recidiviz/ingest/CLAUDE.md` — data ingestion pipeline
+  - `recidiviz/calculator/query/state/views/classification/CLAUDE.md` — classification policies, score components, assessment events
 
 ## This ticket's state
 

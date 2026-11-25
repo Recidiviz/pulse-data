@@ -108,7 +108,11 @@ Follow the applicable diagnosis path depending on the product area.
 
 @.claude/skills/investigate-pg-ticket/diagnose-insights.md
 
-**If the issue is not relevant to any of these three product areas:** Stop and
+**For Classification:**
+
+@.claude/skills/investigate-pg-ticket/diagnose-classification.md
+
+**If the issue is not relevant to any of these product areas:** Stop and
 inform the user that there are no specific diagnosis instructions for this
 product area, rather than trying to fit the issue into one of the above
 buckets. The user can decide how to proceed (e.g., investigate manually).

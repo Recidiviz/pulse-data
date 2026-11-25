@@ -11,11 +11,12 @@ user (use AskUserQuestion tool)** with common state codes as options.
 #### b. Determine the product area
 
 Look for the product area in the ticket title (e.g. `[Workflows]`), body ("Product" field),
-or labels (e.g. `Project: Workflows`, `Project: Tasks`, `Project: Supervisor Homepage/Insights`).
+or labels (e.g. `Project: Workflows`, `Project: Tasks`, `Project: Supervisor Homepage/Insights`,
+`Project: Classification`).
 
 If neither the title nor the body contains a recognizable product area, **ASK
 the user (use AskUserQuestion tool)** with options like "Tasks - contacts",
-"Workflows", "Insights", "PSI".
+"Workflows", "Insights", "Classification", "PSI".
 
 #### c. Identify the task or opportunity name
 
