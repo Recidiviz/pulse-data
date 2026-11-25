@@ -31,6 +31,7 @@ from recidiviz.source_tables.source_table_cleanup_validation import (
 from recidiviz.source_tables.source_table_config import (
     SourceTableCollection,
     SourceTableCollectionUpdateConfig,
+    SourceTableCollectionValidationConfig,
     SourceTableConfig,
     SourceTableUpdateGroup,
 )
@@ -54,7 +55,11 @@ def _make_source_table_config(dataset_id: str, table_id: str) -> SourceTableConf
     )
 
 
-def _make_collection(dataset_id: str, table_ids: list[str]) -> SourceTableCollection:
+def _make_collection(
+    dataset_id: str,
+    table_ids: list[str],
+    validation_config: SourceTableCollectionValidationConfig = SourceTableCollectionValidationConfig(),
+) -> SourceTableCollection:
     configs = {
         BigQueryAddress(dataset_id=dataset_id, table_id=tid): _make_source_table_config(
             dataset_id, tid
@@ -66,6 +71,7 @@ def _make_collection(dataset_id: str, table_ids: list[str]) -> SourceTableCollec
         dataset_id=dataset_id,
         description=f"Test collection for {dataset_id}",
         update_config=SourceTableCollectionUpdateConfig.externally_managed(),
+        validation_config=validation_config,
         source_tables_by_address=configs,
     )
 
@@ -186,6 +192,107 @@ class TestValidateCleanSourceTableDatasets(unittest.TestCase):
             source_table_repository=repo,
             view_graph_output_addresses=set(),
         )
+
+    def test_only_check_required_tables_tolerates_extra_tables(self) -> None:
+        """A dataset whose table set is externally owned tolerates untracked tables."""
+        repo = SourceTableRepository(
+            source_table_collections=[
+                _make_collection(
+                    "segment_dataset",
+                    ["tracked_event"],
+                    validation_config=SourceTableCollectionValidationConfig(
+                        only_check_required_tables=True
+                    ),
+                ),
+            ]
+        )
+        self.mock_bq_client.list_tables.return_value = iter(
+            [
+                _make_table_list_item("tracked_event"),
+                _make_table_list_item("untracked_event"),
+                _make_table_list_item("untracked_event_view"),
+            ]
+        )
+
+        # Should not raise despite the untracked tables.
+        validate_clean_source_table_datasets(
+            bq_client=self.mock_bq_client,
+            source_table_repository=repo,
+            view_graph_output_addresses=set(),
+        )
+
+    def test_only_check_required_tables_still_requires_configured_tables(self) -> None:
+        """only_check_required_tables tolerates extra tables but still fails when a
+        configured table (one we read) is missing from BQ."""
+        repo = SourceTableRepository(
+            source_table_collections=[
+                _make_collection(
+                    "segment_dataset",
+                    ["tracked_event", "missing_event"],
+                    validation_config=SourceTableCollectionValidationConfig(
+                        only_check_required_tables=True
+                    ),
+                ),
+            ]
+        )
+        self.mock_bq_client.list_tables.return_value = iter(
+            [
+                _make_table_list_item("tracked_event"),
+                _make_table_list_item("untracked_event"),
+            ]
+        )
+
+        with self.assertRaises(ValueError) as ctx:
+            validate_clean_source_table_datasets(
+                bq_client=self.mock_bq_client,
+                source_table_repository=repo,
+                view_graph_output_addresses=set(),
+            )
+        error_msg = str(ctx.exception)
+        self.assertIn("missing expected tables", error_msg)
+        self.assertIn("missing_event", error_msg)
+        # The untracked table is tolerated, not reported. (The remediation footer always
+        # mentions "unexpected tables", so check the untracked table name and the
+        # per-dataset error line instead.)
+        self.assertNotIn("untracked_event", error_msg)
+        self.assertNotIn("contains unexpected tables", error_msg)
+
+    def test_only_check_required_tables_does_not_relax_a_strict_sibling_collection(
+        self,
+    ) -> None:
+        # When a dataset is shared by a strict collection and an only_check_required_tables
+        # one (e.g. export_archives, split across the YAML-managed and externally-managed
+        # packages), the strict collection keeps the whole dataset's unexpected-tables
+        # check on — the opt-out applies only when every collection on the dataset opts out.
+        repo = SourceTableRepository(
+            source_table_collections=[
+                _make_collection("export_archives", ["strict_table"]),
+                _make_collection(
+                    "export_archives",
+                    ["externally_managed_table"],
+                    validation_config=SourceTableCollectionValidationConfig(
+                        only_check_required_tables=True
+                    ),
+                ),
+            ]
+        )
+        self.mock_bq_client.list_tables.return_value = iter(
+            [
+                _make_table_list_item("strict_table"),
+                _make_table_list_item("externally_managed_table"),
+                _make_table_list_item("rogue_table"),
+            ]
+        )
+
+        with self.assertRaises(ValueError) as ctx:
+            validate_clean_source_table_datasets(
+                bq_client=self.mock_bq_client,
+                source_table_repository=repo,
+                view_graph_output_addresses=set(),
+            )
+        error_msg = str(ctx.exception)
+        self.assertIn("contains unexpected tables", error_msg)
+        self.assertIn("rogue_table", error_msg)
 
     def test_skips_empty_collections(self) -> None:
         """Collections with no expected tables (filtered by deployed_projects) are skipped."""

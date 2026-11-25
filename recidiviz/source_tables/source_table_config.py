@@ -580,14 +580,28 @@ class UnionedStateAgnosticSourceTableLabel(SourceTableLabel[str]):
 
 @attr.s(auto_attribs=True, frozen=True)
 class SourceTableCollectionValidationConfig:
-    """Configures the schema validation for the source table collection"""
+    """Configures the schema and table-set validation for a source table collection."""
 
-    # Some unmanaged tables may have many different versions of their schema,
-    # it may be useful to only check a subset of columns in these cases.
-    # So these "required" columns are required by the view graph and should be
-    # validated that the fields exist in BigQuery.
-    # Required does not mean the column mode (REQUIRED vs NULLABLE)
-    only_check_required_columns: bool
+    # When True, only validate that the columns the collection's YAMLs declare exist in
+    # BigQuery, tolerating any others. (We hand-write those YAMLs to declare the columns
+    # we read, so this validates what we reference, not the column mode REQUIRED vs
+    # NULLABLE.) Used for tables whose schema is created and changed by an external
+    # process, so we don't try to reconcile columns we don't read.
+    only_check_required_columns: bool = False
+
+    # When True, only validate that the tables the collection's YAMLs declare exist in the
+    # dataset, tolerating any others. Used for datasets whose table set is created by an
+    # external process (e.g. Segment creates a new table per instrumented event), so we
+    # don't fail on tables we don't track.
+    only_check_required_tables: bool = False
+
+    @classmethod
+    def externally_managed(cls) -> "SourceTableCollectionValidationConfig":
+        """Validation config for externally managed collections, whose schema and table
+        set are owned by an outside process: only check that the columns and tables the
+        collection's YAMLs declare are present.
+        """
+        return cls(only_check_required_columns=True, only_check_required_tables=True)
 
 
 @attr.define(frozen=True, kw_only=True)
@@ -714,8 +728,11 @@ class SourceTableCollection:
         validator=attr_validators.is_opt_non_empty_set_of(SourceTableUpdateGroup),
     )
 
-    validation_config: SourceTableCollectionValidationConfig | None = attr.ib(
-        default=None
+    # How strictly to validate this collection's schema and table set. Defaults
+    # to strict validation.
+    validation_config: SourceTableCollectionValidationConfig = attr.ib(
+        factory=SourceTableCollectionValidationConfig,
+        validator=attr.validators.instance_of(SourceTableCollectionValidationConfig),
     )
 
     labels: list[SourceTableLabel[Any]] = attr.ib(factory=list)

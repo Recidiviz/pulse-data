@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Validation logic for source table datasets in BigQuery."""
+
 import logging
 from collections import defaultdict
 
@@ -54,6 +55,7 @@ def validate_clean_source_table_datasets(
     expected_source_tables_by_dataset: dict[str, set[BigQueryAddress]] = defaultdict(
         set
     )
+    unexpected_table_check_dataset_ids: set[str] = set()
     for collection in source_table_repository.source_table_collections:
         # Skip collections with table expiration set (e.g., temp_load datasets)
         # since tables in these datasets are expected to be transient
@@ -63,6 +65,8 @@ def validate_clean_source_table_datasets(
         expected_source_tables_by_dataset[dataset_id].update(
             collection.source_tables_by_address
         )
+        if not collection.validation_config.only_check_required_tables:
+            unexpected_table_check_dataset_ids.add(dataset_id)
 
     view_graph_output_tables_by_dataset: dict[str, set[str]] = defaultdict(set)
     for address in view_graph_output_addresses:
@@ -95,17 +99,18 @@ def validate_clean_source_table_datasets(
             )
         )
 
-        # Find unexpected tables (in BQ but not in configs, excluding legacy)
-        unexpected_tables = (
-            actual_tables
-            - expected_tables
-            - legacy_tables
-            - view_graph_output_tables_by_dataset[dataset_id]
-        )
-        if unexpected_tables:
-            validation_errors.append(
-                f"Dataset {dataset_id} contains unexpected tables: {sorted(unexpected_tables)}"
+        # Find unexpected tables (in BQ but not in configs, excluding legacy).
+        if dataset_id in unexpected_table_check_dataset_ids:
+            unexpected_tables = (
+                actual_tables
+                - expected_tables
+                - legacy_tables
+                - view_graph_output_tables_by_dataset[dataset_id]
             )
+            if unexpected_tables:
+                validation_errors.append(
+                    f"Dataset {dataset_id} contains unexpected tables: {sorted(unexpected_tables)}"
+                )
 
         # Find missing tables (in configs but not in BQ)
         missing_tables = expected_tables - actual_tables

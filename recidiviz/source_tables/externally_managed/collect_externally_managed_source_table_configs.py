@@ -18,32 +18,11 @@
 import os
 from functools import cache
 
-from recidiviz.calculator.query.state.dataset_config import (
-    AUTH0_EVENTS,
-    AUTH0_PROD_ACTION_LOGS,
-    CASE_PLANNING_PRODUCTION_DATASET,
-    EXPORT_ARCHIVES_DATASET,
-    JII_AUTH0_PROD_SEGMENT_DATASET,
-    JII_BACKEND_PRODUCTION_SEGMENT_METRICS,
-    JII_FRONTEND_PROD_SEGMENT_DATASET,
-    MEETINGS_APP_SEGMENT_DATASET,
-    PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
-    PULSE_DASHBOARD_SEGMENT_DATASET,
-)
 from recidiviz.source_tables.collect_source_tables_from_yamls import (
     collect_source_tables_from_yamls_by_dataset,
 )
 from recidiviz.source_tables.externally_managed.datasets import (
     EXTERNALLY_MANAGED_DATASETS_TO_DESCRIPTIONS,
-    JII_TEXTING_DASHBOARDS_DB_US_IX,
-    JII_TEXTING_DASHBOARDS_DB_US_TX,
-    MEETINGS_DASHBOARDS_DB_US_AZ,
-    MEETINGS_DASHBOARDS_DB_US_CO,
-    MEETINGS_DASHBOARDS_DB_US_IX,
-    MEETINGS_DASHBOARDS_DB_US_NC,
-    MEETINGS_DASHBOARDS_DB_US_ND,
-    MEETINGS_DASHBOARDS_DB_US_NE,
-    MEETINGS_DASHBOARDS_DB_US_TN,
 )
 from recidiviz.source_tables.source_table_config import (
     CALC_UPDATE_GROUPS,
@@ -63,9 +42,9 @@ def collect_externally_managed_source_table_collections(
     table update process (e.g. via Terraform or via an external process that writes to
     BQ).
 
-    Some of these datasets are created by processes that change the schema frequently.
-    In order to avoid updating our YAMLs over and over again, for these datasets we
-    validate that only a subset of the fields that we actually use are present.
+    Because an external process owns these tables, we don't police their exact schema or
+    table set: every collection only validates that the columns and tables its YAMLs
+    declare are present, and tolerates anything else.
 
     If project_id is None, returns all source tables that exist in any project.
     Otherwise, only returns the collections that are deployed to the given project.
@@ -74,74 +53,12 @@ def collect_externally_managed_source_table_collections(
         yamls_root_path=os.path.dirname(__file__)
     )
 
-    # "required" columns here means they are required by the view graph and should be
-    # validated that the fields exist in BigQuery, not the column mode (REQUIRED vs NULLABLE)
-    datasets_to_validation_config = {
-        AUTH0_EVENTS: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        AUTH0_PROD_ACTION_LOGS: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        CASE_PLANNING_PRODUCTION_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        PULSE_DASHBOARD_SEGMENT_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_APP_SEGMENT_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        JII_AUTH0_PROD_SEGMENT_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        JII_BACKEND_PRODUCTION_SEGMENT_METRICS: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        JII_FRONTEND_PROD_SEGMENT_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        EXPORT_ARCHIVES_DATASET: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        JII_TEXTING_DASHBOARDS_DB_US_TX: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        JII_TEXTING_DASHBOARDS_DB_US_IX: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_AZ: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_CO: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_IX: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_NC: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_ND: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_NE: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-        MEETINGS_DASHBOARDS_DB_US_TN: SourceTableCollectionValidationConfig(
-            only_check_required_columns=True,
-        ),
-    }
-
     return [
         SourceTableCollection(
             update_groups=CALC_UPDATE_GROUPS,
             dataset_id=dataset_id,
             update_config=SourceTableCollectionUpdateConfig.externally_managed(),
-            validation_config=datasets_to_validation_config.get(dataset_id, None),
+            validation_config=SourceTableCollectionValidationConfig.externally_managed(),
             source_tables_by_address={
                 source_table.address: source_table
                 for source_table in source_tables

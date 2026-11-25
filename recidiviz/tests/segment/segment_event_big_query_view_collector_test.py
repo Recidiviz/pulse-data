@@ -28,9 +28,6 @@ from recidiviz.segment.segment_event_utils import (
     get_segment_frontend_event_source_table_addresses,
 )
 from recidiviz.segment.view_config import get_view_builders_for_views_to_update
-from recidiviz.source_tables.untracked_source_table_exemptions import (
-    get_allowed_tables_in_source_table_datasets_with_no_config,
-)
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 from recidiviz.view_registry.deployed_source_table_repository import (
@@ -121,46 +118,6 @@ class SegmentEventBigQueryViewCollectorTest(unittest.TestCase):
             raise ValueError(
                 f"Found segment event source tables in YAML without corresponding view builders: "
                 f"{sorted(addr.to_str() for addr in yaml_without_view)}"
-            )
-
-    def test_all_segment_event_tables_have_deduplication_view_exemptions(
-        self,
-    ) -> None:
-        """
-        Validates that all segment event source tables (from view builders) have
-        corresponding {table_id}_view deduplication tables in the exemption list.
-        """
-        # Collect view builders to get source tables
-        collector = SegmentEventBigQueryViewCollector()
-        event_builders = collector.collect_view_builders()
-
-        # Get unique source table addresses from view builders
-        source_table_addresses = {
-            builder.segment_table_sql_source for builder in event_builders
-        }
-
-        # Get the exemption list
-        allowed_tables = get_allowed_tables_in_source_table_datasets_with_no_config()
-
-        # Check that each source table has a corresponding _view table in exemptions
-        missing_view_exemptions: list[str] = []
-        for source_address in sorted(
-            source_table_addresses, key=lambda a: (a.dataset_id, a.table_id)
-        ):
-            view_table_id = f"{source_address.table_id}_view"
-            dataset_allowed_tables = allowed_tables.get(
-                source_address.dataset_id, set()
-            )
-
-            if view_table_id not in dataset_allowed_tables:
-                missing_view_exemptions.append(
-                    f"{source_address.dataset_id}.{view_table_id}"
-                )
-
-        if missing_view_exemptions:
-            raise ValueError(
-                f"Found segment event source tables without corresponding _view exemptions: "
-                f"{missing_view_exemptions}"
             )
 
     def test_all_collected_builders_have_schemas(self) -> None:

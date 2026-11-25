@@ -30,11 +30,7 @@ from recidiviz.big_query.big_query_view_column import (
 )
 from recidiviz.calculator.query.bq_utils import list_to_query_string
 from recidiviz.calculator.query.state.dataset_config import (
-    AUTH0_EVENTS,
-    AUTH0_PROD_ACTION_LOGS,
     CASE_PLANNING_PRODUCTION_DATASET,
-    JII_AUTH0_PROD_SEGMENT_DATASET,
-    JII_BACKEND_PRODUCTION_SEGMENT_METRICS,
     JII_FRONTEND_PROD_SEGMENT_DATASET,
     MEETINGS_APP_SEGMENT_DATASET,
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
@@ -61,15 +57,6 @@ SEGMENT_FRONTEND_TRACKING_DATASETS = [
     JII_FRONTEND_PROD_SEGMENT_DATASET,
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
     MEETINGS_APP_SEGMENT_DATASET,
-]
-
-# Datasets containing Segment event source tables
-ALL_SEGMENT_DATASETS = [
-    *SEGMENT_FRONTEND_TRACKING_DATASETS,
-    JII_BACKEND_PRODUCTION_SEGMENT_METRICS,
-    JII_AUTH0_PROD_SEGMENT_DATASET,
-    AUTH0_PROD_ACTION_LOGS,
-    AUTH0_EVENTS,
 ]
 
 
@@ -561,30 +548,3 @@ def get_segment_frontend_event_source_table_addresses() -> set[BigQueryAddress]:
             segment_event_source_table_addresses.add(address)
 
     return segment_event_source_table_addresses
-
-
-def get_all_segment_source_table_addresses() -> set[BigQueryAddress]:
-    """Returns the set of BigQuery source table addresses for all Segment events.
-
-    This queries the YAML configs in externally_managed source table collections
-    to find all Segment event source tables across ALL Segment datasets.
-
-    Returns:
-        Set of BigQueryAddress instances for all Segment source tables.
-    """
-
-    all_segment_source_table_addresses: set[BigQueryAddress] = set()
-    externally_managed_source_table_collections = (
-        collect_externally_managed_source_table_collections(project_id=None)
-    )
-    for dataset_id in ALL_SEGMENT_DATASETS:
-        collection = one(
-            collection
-            for collection in externally_managed_source_table_collections
-            if collection.dataset_id == dataset_id
-        )
-
-        for address in collection.source_tables_by_address:
-            all_segment_source_table_addresses.add(address)
-
-    return all_segment_source_table_addresses

@@ -48,6 +48,7 @@ def collect_duplicative_us_mi_validation_oneoffs() -> list[SourceTableCollection
         update_groups=CALC_UPDATE_GROUPS,
         dataset_id=dataset_id,
         update_config=SourceTableCollectionUpdateConfig.externally_managed(),
+        validation_config=SourceTableCollectionValidationConfig.externally_managed(),
         source_tables_by_address={
             source_table.address: source_table for source_table in cb_971_source_tables
         },
@@ -61,9 +62,7 @@ def collect_duplicative_us_mi_validation_oneoffs() -> list[SourceTableCollection
         update_groups=CALC_UPDATE_GROUPS,
         dataset_id=dataset_id,
         update_config=SourceTableCollectionUpdateConfig.externally_managed(),
-        validation_config=SourceTableCollectionValidationConfig(
-            only_check_required_columns=True
-        ),
+        validation_config=SourceTableCollectionValidationConfig.externally_managed(),
         source_tables_by_address={
             source_table.address: source_table
             for source_table in build_orc_report_schemas()

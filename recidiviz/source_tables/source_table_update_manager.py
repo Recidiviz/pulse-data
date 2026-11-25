@@ -860,15 +860,10 @@ class SourceTableUpdateManager:
                 deployed_table=None,
             )
 
-        only_check_required_columns = bool(
-            source_table_collection.validation_config
-            and source_table_collection.validation_config.only_check_required_columns
-        )
-
         return get_required_update_types_for_existing_table(
             deployed_table=current_table,
             source_table_config=source_table_config,
-            only_check_required_columns=only_check_required_columns,
+            only_check_required_columns=source_table_collection.validation_config.only_check_required_columns,
         )
 
     # TODO(#33293): Delete tables in `regenerable()` collection datasets that do not exist in code anymore. We

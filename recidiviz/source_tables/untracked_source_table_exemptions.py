@@ -20,26 +20,14 @@ was established.
 
 Any additions to this file should be reviewed by the Doppler team.
 """
-import functools
 
-from recidiviz.segment.segment_event_utils import (
-    ALL_SEGMENT_DATASETS,
-    get_all_segment_source_table_addresses,
-)
+import functools
 
 # Legacy tables that existed before we had source table management, or have other
 # valid exemption reasons.
 # These are grandfathered in and won't trigger validation failures
 _BASE_ALLOWED_TABLES: dict[str, set[str]] = {
-    # All billing data
-    "all_billing_data": {
-        "gcp_billing_export_raw",
-        "gcp_billing_export_resource_raw",
-    },
     # External data sources
-    "sendgrid_email_data": {
-        "raw_sendgrid_email_data",
-    },
     "vera_data": {
         "bridged_race_population_estimates",
         "incarceration_trends_rates_100k",
@@ -256,59 +244,6 @@ _BASE_ALLOWED_TABLES: dict[str, set[str]] = {
     # TODO(#57963): Delete this table from BigQuery and remove this exemption
     "us_tx_raw_data": {"ScheduledMeetings"},
     "us_tx_raw_data_secondary": {"ScheduledMeetings"},
-    # Legacy validation oneoff tables
-    "us_tn_validation_oneoffs": {
-        "TDPOP_20220314",
-        "tdpop_02_15_2022",
-    },
-    "us_ix_validation_oneoffs": {
-        "sentence_info_parole_and_incarceration",
-    },
-    "us_pa_validation_oneoffs": {
-        "2019_12_PA_reference_incarceration_population",
-        "2019_12_PA_reference_supervision_population",
-        "2019_12_PA_reference_supervision_termination",
-        "2020",
-        "2020 Dec Admissions",
-        "2020_01_PA_reference_incarceration_population",
-        "2020_01_PA_reference_supervision_population",
-        "2020_02_PA_reference_incarceration_population",
-        "2020_02_PA_reference_supervision_population",
-        "2020_03_PA_reference_incarceration_population",
-        "2020_03_PA_reference_supervision_population",
-        "2020_04_PA_reference_incarceration_population",
-        "2020_04_PA_reference_supervision_population",
-        "2020_05_PA_reference_incarceration_population",
-        "2020_05_PA_reference_supervision_population",
-        "2020_1_PA_reference_supervision_termination",
-        "2020_2_PA_reference_supervision_termination",
-        "2020_3_PA_reference_supervision_termination",
-        "2020_4_PA_reference_supervision_termination",
-        "2020_5_PA_reference_supervision_termination",
-        "PA_reference_Delaware_inmates_2019_12",
-        "PA_reference_Delaware_inmates_2020_01",
-        "PA_reference_Delaware_inmates_2020_02",
-        "PA_reference_Delaware_inmates_2020_03",
-        "PA_reference_Delaware_inmates_2020_04",
-        "PA_reference_Delaware_inmates_2020_05",
-        "incarceration_release_person_level_raw",
-    },
-    "us_nd_validation_oneoffs": {
-        "ParoleCount",
-        "ParoleCount_20210825",
-        "cohort_2015",
-        "cohort_2016",
-        "cohort_2017",
-        "cohort_2018",
-        "cohort_2018_exclusions",
-        "docr_recidivism",
-        "recidivism_people_2016",
-        "returns_2018",
-        "updated_cohort_2016",
-    },
-    "us_mi_validation_oneoffs": {
-        "person_race_20210730",
-    },
     # Legacy ingest view results tables
     "us_ar_ingest_view_results": {
         "incarceration_sentence",
@@ -406,46 +341,10 @@ _BASE_ALLOWED_TABLES: dict[str, set[str]] = {
 
 @functools.cache
 def get_allowed_tables_in_source_table_datasets_with_no_config() -> dict[str, set[str]]:
-    """Returns the set of tables allowed in source table datasets without configs.
-
-    This includes the base allowed tables plus dynamically generated Segment deduplication
-    views that are created automatically by Segment in production environments.
-
-    Returns:
-        Dictionary mapping dataset_id to set of allowed table names.
+    """Returns the set of tables allowed in source table datasets without configs,
+    keyed by dataset_id.
     """
-
-    # Start with a copy of the base allowed tables
-    allowed_tables = {
+    return {
         dataset_id: set(table_ids)
         for dataset_id, table_ids in _BASE_ALLOWED_TABLES.items()
     }
-
-    # Get all source table addresses from YAML configs across all Segment datasets
-    segment_source_addresses = get_all_segment_source_table_addresses()
-
-    # Add `{table_id}_view` deduplication views that are automatically created by Segment
-    for source_address in segment_source_addresses:
-        dataset_id = source_address.dataset_id
-        view_table_id = f"{source_address.table_id}_view"
-
-        if dataset_id not in allowed_tables:
-            allowed_tables[dataset_id] = set()
-        allowed_tables[dataset_id].add(view_table_id)
-
-    # Add Segment infrastructure views that exist in all Segment datasets
-    # These are created automatically by Segment and don't represent individual tracked events
-    segment_infrastructure_views = {
-        "identifies_view",
-        "users_view",
-        "pages_view",
-        "tracks_view",
-        "hello_view",
-    }
-
-    for dataset_id in ALL_SEGMENT_DATASETS:
-        if dataset_id not in allowed_tables:
-            allowed_tables[dataset_id] = set()
-        allowed_tables[dataset_id].update(segment_infrastructure_views)
-
-    return allowed_tables
