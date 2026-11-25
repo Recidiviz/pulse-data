@@ -136,4 +136,6 @@ INCARCERATION_SYSTEM_HEALTH_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[
     SEX_COLUMN_NAME: [],
     # Race groups are set per state from the data, so there is no fixed list.
     RACE_GROUP_COLUMN_NAME: [],
+    # Raw severity labels differ by state, so there is no fixed list.
+    "incident_severity_raw_text": [],
 }
