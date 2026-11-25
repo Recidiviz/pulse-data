@@ -113,6 +113,8 @@ If you find PII, return your findings as a JSON array where each object has the 
 - "file": name of the file.
 - "line": line number in the file.
 
+Never repeat the PII value, or any part of it, in "type", "rationale", or "context". Those fields are shown to people who must not see the value; only "content" may hold it.
+
 If you find NO PII, return exactly: "NO PII FOUND"
 
 Code Changes to Analyze:
@@ -161,15 +163,32 @@ def write_output(name: str, value: str) -> None:
 def generate_found_pii_table(
     findings: List[dict],
     *,
-    include_content: bool,
     include_links: bool = False,
     repo: str = "",
     head_sha: str = "",
 ) -> str:
     """
-    Generates a markdown-formatted table of PII findings.
-    If include_content is False, leaves out the Content column, which holds the found
-    values themselves. If include_links is True, adds GitHub file links to the table.
+    Returns a markdown table of PII findings that points to where each one is without
+    showing it. For example, this finding:
+
+        {"content": "jdoe@example.com", "type": "email address", "risk": "HIGH",
+         "rationale": "Looks like a real person's email.", "context": "in a SQL migration",
+         "file": "recidiviz/ingest/us_xx/migration.py", "line": 42}
+
+    becomes this row:
+
+        | email address | HIGH | in a SQL migration | recidiviz/ingest/us_xx/migration.py:42 |
+
+    The table leaves out the content and rationale keys. Content is the found value,
+    and the model's rationale often quotes it. The table goes to the PR conversation
+    and the Actions log, where the value would reach every reader of the repo, so
+    reviewers open the linked line to see it.
+
+    Args:
+        findings: The model's findings, each with the keys FIND_PII_PROMPT asks for.
+        include_links: Whether to make each file:line a link to that line at head_sha.
+        repo: The owner/name of the GitHub repo, used only for links.
+        head_sha: The commit to link to, used only for links.
     """
     table_data = []
     for item in findings:
@@ -182,18 +201,9 @@ def generate_found_pii_table(
             if file
             else ""
         )
-        row = [
-            item["type"],
-            item["risk"],
-            item["rationale"],
-            item["context"],
-            file_link,
-        ]
-        table_data.append([f"`{item['content']}`", *row] if include_content else row)
+        table_data.append([item["type"], item["risk"], item["context"], file_link])
 
-    headers = ["Type", "Risk", "Rationale", "Context", "File"]
-    if include_content:
-        headers = ["Content", *headers]
+    headers = ["Type", "Risk", "Context", "File"]
     return tabulate(table_data, headers=headers, tablefmt="github")
 
 
@@ -238,22 +248,19 @@ def downgrade_test_path_findings(findings: List[dict]) -> List[dict]:
 
 
 def print_table(findings: List[dict]) -> None:
-    """
-    Prints a table of PII findings to the console, without the found values, because
-    GitHub Actions keeps job logs and anyone with read access to the repo can open them.
-    """
-    table = generate_found_pii_table(findings, include_content=False)
-    print("\n\033[33m📋 PII findings (values are in the PR comment):\033[0m")
+    """Prints the locations of PII findings to the Actions log."""
+    table = generate_found_pii_table(findings)
+    print("\n\033[33m📋 PII findings (open each file:line to see the value):\033[0m")
     print(table)
 
 
 def build_markdown_comment(findings: List[dict], repo: str, head_sha: str) -> str:
     """
-    Builds a markdown comment summarizing the PII findings.
+    Returns the PR comment that links to the lines of each PII finding, without the
+    found values.
     """
     table_md = generate_found_pii_table(
         findings,
-        include_content=True,
         include_links=True,
         repo=repo,
         head_sha=head_sha,
@@ -262,7 +269,7 @@ def build_markdown_comment(findings: List[dict], repo: str, head_sha: str) -> st
     return f"""<!-- pii-bot-comment -->
 ### ⚠️ Potential PII detected
 
-The following items may contain Personally Identifiable Information (PII). Please review and take appropriate action.
+The lines below may contain Personally Identifiable Information (PII). This comment leaves out the values so it does not copy them into the PR conversation; open each link to review the line and take appropriate action.
 
 {table_md}
 

@@ -66,93 +66,63 @@ class TestPIICheck(unittest.TestCase):
             pii_check.MODEL_CONTEXT_TOKEN_LIMIT,
         )
 
-    def test_generate_found_pii_table(self) -> None:
-        findings = [
-            {
-                "content": "fake@fake.com",
-                "type": "email",
-                "risk": "LOW",
-                "rationale": "This is an email address.",
-                "context": "in a string literal",
-                "file": "example.py",
-                "line": 10,
-            },
-            {
-                "content": "555-555-5555",
-                "type": "phone number",
-                "risk": "MEDIUM",
-                "rationale": "This is a phone number.",
-                "context": "in a comment",
-                "file": "example.py",
-                "line": 20,
-            },
-        ]
-        table = generate_found_pii_table(findings, include_content=True)
+    _FINDINGS = [
+        {
+            "content": "fake@fake.com",
+            "type": "email",
+            "risk": "LOW",
+            "rationale": "fake@fake.com is an email address.",
+            "context": "in a string literal",
+            "file": "example.py",
+            "line": 10,
+        },
+        {
+            "content": "555-555-5555",
+            "type": "phone number",
+            "risk": "MEDIUM",
+            "rationale": "555-555-5555 is a phone number.",
+            "context": "in a comment",
+            "file": "example.py",
+            "line": 20,
+        },
+    ]
+
+    def test_generate_found_pii_table_leaves_out_content_and_rationale(self) -> None:
+        """The table goes to the PR conversation and the Actions log, so it must not
+        repeat found values, including the copies the model writes into its rationale."""
+        table = generate_found_pii_table(self._FINDINGS)
         expected_table = (
-            "| Content         | Type         | Risk   | Rationale                 | Context             | File          |\n"
-            "|-----------------|--------------|--------|---------------------------|---------------------|---------------|\n"
-            "| `fake@fake.com` | email        | LOW    | This is an email address. | in a string literal | example.py:10 |\n"
-            "| `555-555-5555`  | phone number | MEDIUM | This is a phone number.   | in a comment        | example.py:20 |"
+            "| Type         | Risk   | Context             | File          |\n"
+            "|--------------|--------|---------------------|---------------|\n"
+            "| email        | LOW    | in a string literal | example.py:10 |\n"
+            "| phone number | MEDIUM | in a comment        | example.py:20 |"
         )
         self.assertMultiLineEqual(table.strip(), expected_table.strip())
 
-    def test_generate_found_pii_table_without_content_leaves_out_values(self) -> None:
-        """The console table goes to the Actions log, so it must not repeat found values."""
-        findings = [
-            {
-                "content": "fake@fake.com",
-                "type": "email",
-                "risk": "LOW",
-                "rationale": "This is an email address.",
-                "context": "in a string literal",
-                "file": "example.py",
-                "line": 10,
-            },
-        ]
-        table = generate_found_pii_table(findings, include_content=False)
-        expected_table = (
-            "| Type   | Risk   | Rationale                 | Context             | File          |\n"
-            "|--------|--------|---------------------------|---------------------|---------------|\n"
-            "| email  | LOW    | This is an email address. | in a string literal | example.py:10 |"
+    def test_build_markdown_comment_links_lines_without_values(self) -> None:
+        markdown_comment = build_markdown_comment(
+            self._FINDINGS, "recidiviz/test-repo", "abc123"
         )
-        self.assertMultiLineEqual(table.strip(), expected_table.strip())
-
-    def test_build_markdown_comment(self) -> None:
-        findings = [
-            {
-                "content": "fake@fake.com",
-                "type": "email",
-                "risk": "LOW",
-                "rationale": "This is an email address.",
-                "context": "in a string literal",
-                "file": "example.py",
-                "line": 10,
-            },
-            {
-                "content": "555-555-5555",
-                "type": "phone number",
-                "risk": "MEDIUM",
-                "rationale": "This is a phone number.",
-                "context": "in a comment",
-                "file": "example.py",
-                "line": 20,
-            },
-        ]
-        repo = "recidiviz/test-repo"
-        head_sha = "abc123"
-        markdown_comment = build_markdown_comment(findings, repo, head_sha)
 
         expected_table = (
-            "| Content         | Type         | Risk   | Rationale                 | Context             | File                                                                               |\n"
-            "|-----------------|--------------|--------|---------------------------|---------------------|------------------------------------------------------------------------------------|\n"
-            "| `fake@fake.com` | email        | LOW    | This is an email address. | in a string literal | [example.py:10](https://github.com/recidiviz/test-repo/blob/abc123/example.py#L10) |\n"
-            "| `555-555-5555`  | phone number | MEDIUM | This is a phone number.   | in a comment        | [example.py:20](https://github.com/recidiviz/test-repo/blob/abc123/example.py#L20) |"
+            "| Type         | Risk   | Context             | File                                                                               |\n"
+            "|--------------|--------|---------------------|------------------------------------------------------------------------------------|\n"
+            "| email        | LOW    | in a string literal | [example.py:10](https://github.com/recidiviz/test-repo/blob/abc123/example.py#L10) |\n"
+            "| phone number | MEDIUM | in a comment        | [example.py:20](https://github.com/recidiviz/test-repo/blob/abc123/example.py#L20) |"
         )
         self.assertIn(expected_table, markdown_comment)
         self.assertIn("### ⚠️ Potential PII detected", markdown_comment)
         self.assertIn(
             "_This comment is automatically updated on new commits to this PR._",
             markdown_comment,
+        )
+        for finding in self._FINDINGS:
+            self.assertNotIn(finding["content"], markdown_comment)
+
+    def test_prompt_keeps_values_out_of_displayed_fields(self) -> None:
+        self.assertIn(
+            'Never repeat the PII value, or any part of it, in "type", "rationale", or "context".',
+            FIND_PII_PROMPT,
         )
 
     def test_generate_prompts_keeps_every_diff_when_batching(self) -> None:
