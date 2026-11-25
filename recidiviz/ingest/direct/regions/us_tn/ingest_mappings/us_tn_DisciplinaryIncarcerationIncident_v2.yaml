@@ -23,6 +23,7 @@ input_columns:
   VIOLENCE_CODE: STRING
   SR_DECISION_STATUS: STRING
   SR_DECISION: STRING
+  DISPOSITION_METADATA_CODE: STRING
   INCIDENTDESCRIPTION: STRING
   INVOLVEMENT_DESCRIPTION: STRING
   HEARING_SANCTION_ID: STRING
@@ -37,6 +38,7 @@ input_columns:
   VIOLENCE_LEVEL_DESCRIPTION: STRING
   INJURY_DESCRIPTION: STRING
   INJURY_CODE: STRING
+  INCIDENT_TYPE_CODE: STRING
   SentId: INTEGER
 # TODO(TN-1951): remove unused columns, pulled them through for debugging purposes for now
 unused_columns:
@@ -54,11 +56,11 @@ unused_columns:
   - EVENT_LOCATION_TYPE
   - UNIT_NAME
   - EVENT_SUMMARY
-  - INCIDENTDESCRIPTION
   - HR_DECISION
   - SANCTION_DESCRIPTION
   - SANCTION_COMMENT
   - INVOLVEMENT_DESCRIPTION
+  - SANCTION_START_DATE
 launch_env:
   $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
 output:
@@ -81,141 +83,287 @@ output:
           location_within_facility: SPECIFIC_LOCATION
           incident_type:
             $enum_mapping:
-              $raw_text: VIOLENCE_CODE
+              $raw_text: INCIDENT_TYPE_CODE
               $mappings:
                 StateIncarcerationIncidentType.CONTRABAND:
-                  - CON # Contraband
-                  - DPO # Drugs - Possession/Selling/Use
-                  - DRP # Drug Paraphernalia
-                  - DRS # **DRUGS-SELLING
+                  - CFM # CONFIS OF US CURRENCY FROM OFN
+                  - CIP # CELL PHONE INSIDE SECURE PERIMETER – NO POSS.
+                  - CIS # CAPTURED INSIDE SECURE PERIMETER – NO POSS.
+                  - COD # **CONFISCATION DRUGS/CONTROL SUB
+                  - CON # CONTRABAND
+                  - CTN # CONFIS OF US CURRENCY FROM OFN
+                  - DFO # DRUGS OUTSIDE SECURE PERIMETER
+                  - DPO # **DRUG POSSESSION
+                  - DRJ # **DRUGS-CONFIS-SIGNIF AMOUNT-OFN
+                  - DRK # DRUGS-CONFIS.-SIGNIF AMOUNT-STAFF
+                  - DRL # DRUGS-CONFIS.-SIGNIF AMOUNT-VISITOR
+                  - DRM # **DRUGS - CONFISCATION
+                  - DRN # DRUGS-CONFIS-STAFF
+                  - DRO # DRUGS-CONFIS-VISITOR
+                  - DRP # DRUGS PARAPHERNALIA
+                  - DRQ # **DRUGS - CONFIS. - OFFENDER
+                  - DRR # **DRUGS FOUND ON PROPERTY
+                  - DRS # DRUG SELLING/POSSESSION/USE
+                  - IAD # **INTOXICANTS-DRUGS
                   - IAL # **INTOXICANTS-ALCOHOL
+                  - IAP # INTOXICANTS-POSSESSION/SELLING/USE
+                  - IAS # **INTOXICANTS-SELLING
                   - IPO # **INTOXICANTS - POSSESSION
-                  - PCT # Possession/Use of Cellular Telephone/Communication Device
-                  - PDW # Possession of a Deadly Weapon
-                  - PFM # Possession of Free-World Money
+                  - PCO # POSS/FIND CELL PHN OUTSIDE PERIM FENCE
+                  - PCT # POSS/USE OF CELLULAR TELEPHONE
+                  - PDW # **POSSESSION OF A DEADLY WEAPON
+                  - PFM # **POSS. FREE WORLD MONEY
+                  - WAB # WEAPON-AMMUNITION
+                  - WAM # WEAPON-AMMUNITION-SIGNIF AMOUNT
+                  - WCF # WEAPON-COMMERCIAL FIREARM
+                  - WCK # WEAPON-COMMERCIAL KNIFE
+                  - WDA # WEAPON-DISCHARGE-NON TRAINING
+                  - WEB # WEAPON-EXPLOSIVES
+                  - WEX # WEAPON-EXPLOSIVES-SIGNIF AMOUNT
+                  - WFN # WEAPON-FOUND-NOT ON STATE PROPERTY
+                  - WHF # WEAPON-NONCOMMERCIAL FIREARM
+                  - WHK # WEAPON-NONCOMMERCIAL KNIFE
+                  - WOT # WEAPON-OTHER
+                  - WPC # WEAPON-CLUB
+                  - WRM # WEAPON-RAW MATERIALS
+                  - WTA # WEAPON-CLASS A TOOL
+                  - WTB # WEAPON-CLASS B TOOL
 
                 StateIncarcerationIncidentType.DISORDERLY_CONDUCT:
-                  - ARS # Arson
-                  - BUR # Burglary
-                  - DSP # Destruction of State Property
-                  - EXT # Extortion
-                  - FAL # Falsifying, Altering, or Forging an Official Document
-                  - IND # Indecent Exposure
-                  - PIR # Participating in a Riot
-                  - RAP # Rape
-                  - RIO # **RIOT
-                  - SAA # STRONG-ARMED ACTIVITY
-                  - SAR # Robbery
+                  - ARD # ARSON-INJ-PROP DAMG>$500-OPR DISRUP
+                  - ARE # ARSON-INJ-PROP DAMG<$500
+                  - ARF # ARSON-PROP DAMG<$500
+                  - ARI # ARSON-SER INJ-PROP DAMG>$500-OPR DISRUP
+                  - ARP # ARSON-PROP DAMG >$500- OPR DISRUP
+                  - ARS # **ARSON-PROP DAMG<$500
+                  - BTH # BOMB THREAT
+                  - BUR # BURGLARY
+                  - DSA # DRUG SCREEN-ATTEMPT TO ALTER
+                  - DSF # DRUG SCREEN-REFUSED
+                  - DSO # DRUG SCREEN - POSITIVE
+                  - DSP # DESTRUCTION OF STATE PROP
+                  - EXT # EXTORTION
+                  - FAL # FAL/ALT/FOR NAME OFF DOC
+                  - HOS # HOSTAGE SITUATION
+                  - IND # INDECENT EXPOSURE
+                  - PDA # PROP DAMAGE>$500
+                  - RAP # RAPE
+                  - RIO # RIOT
+                  - ROB # STRONG-ARMED ROBBERY
+                  - SAA # STRONG ARMED ACTIVITY
+                  - SAR # STRONG-ARMED ROBBERY
+                  - SBT # SABOTAGE-OPR DISRUP
                   - SIP # **STAFF/INMATE PROVOCATION
-                  - SXH # Sexual Harassment
-                  - SXM # Sexual Misconduct
-                  - TEM # Threatening Employee
-                  - TOF # Threatening Offender
-                  - TSD # Tampering with Security Device or Equipment
-                  - VPR # Violation of TDOC/Institutional Policies
-                  - VSL # Violation of State/Federal Law
+                  - SKI # STRIKE-INMATE-OPER. DISRUP.
+                  - SKS # STRIKE-STAFF-OPER. DISRUP.
+                  - SXH # SEXUAL HARASSMENT
+                  - SXM # SEXUAL MISCONDUCT
+                  - TEM # THREATENING EMPLOYEE
+                  - TOF # THREATENING OFFENDER
+                  - TSD # TAMPERING W/ SECURITY DEVICE/EQUIPMENT
+                  - VPR # VIOL OF TDOC/INS POLICIES
+                  - VSL # VIOL OF STATE LAW
 
                 StateIncarcerationIncidentType.ESCAPE:
-                  - ACM # Abscond
-                  - AES # Attempted Escape
-                  - ESC # Escape
+                  - ACA # ABSCOND CUSTODY – ATTEMPT
+                  - ACM # ABSCOND CUSTODY – MINIMUM SECURITY
+                  - AES # **ATTEMPTED ESCAPE-SUPERVISION
+                  - ESA # ESCAPE-SECURE SUPERVISION
+                  - ESB # **ESCAPE MIN SECURITY-VIOLENCE
+                  - ESC # ESCAPE-MIN SEC UNIT
+                  - ESE # **ESCAPE FURLOUGH/PASS
+                  - ESF # ESCAPE ATT-SECURE SUPER
+                  - ESH # **ESCAPE ATT. MIN. SECURITY-VIOL
+                  - ESI # ESCAPE ATT-MINIMUM SECURITY
+                  - ESP # **ESC MIN SEC WORK CREW/SUPER.
+                  - ESR # RETURN FROM ESCAPE PRIOR TO TOMIS
+                  - ESU # **ESC MIN SEC WORK CREW/UN SUPRV.
 
                 StateIncarcerationIncidentType.MINOR_OFFENSE:
                   - ADS # **ATTEMPT TO ALTER DRUG SCREEN
-                  - CVS # Conspiracy to Violate State/Federal Law
-                  - DFN # **DEFIANCE
-                  - DPP # Destruction of Personal Property
+                  - CVS # CONSPIRACY TO VIOLATE STATE LAW
+                  - DCV # DRESS CODE VIOLATION
+                  - DFN # DEFIANCE
+                  - DPP # DESTRUCTION OF PERSONAL PROPERTY
                   - DRI # **DRINKING
-                  - DRV # Dress Code Violation
-                  - DSR # Disrespect
+                  - DRV # **DRESS CODE VIOLATION
+                  - DSR # DISRESPECT
                   - FRG # **FORGERY
-                  - FRS # Failure to Report as Scheduled
-                  - FTE # Failure to Turn in Earnings
-                  - FTR # **FAIL TO RETURN FROM PASS/FUR
-                  - FVI # Furlough Violation
-                  - GAG # Gambling/Gaming
-                  - HOR # Horseplay
-                  - IDR # **INTOXICANTS-DRUGS
-                  - INH # **INHALANTS
-                  - ISE # **INTOXICANTS-SELLING
-                  - ITO # **INTRODUCTION OF TOBACCO
-                  - IUS # Intoxicants - Use, Sell, Exchange, Possess
-                  - LAR # Larceny
-                  - LIT # Littering
-                  - LRT # Late Returning
-                  - NID # No TDOC ID Card on Person
-                  - NOC # No TDOC ID on Clothing
-                  - OOP # Out of Place
-                  - OUV # Operating Unauthorized Vehicle
-                  - PDR # Positive Drug Screen
-                  - PGA # Participation in Security Threat Group Activities
-                  - PGM # Possession of Security Threat Group Materials
-                  - PPV # Personal Property Violation
-                  - PTO # Possession/Use/Introduction of Tobacco Products
-                  - RAA # Refusal of/or Attempt to Alter Test
-                  - RCA # Refusal of Cell Assignment
-                  - RDN # Refusing to Provide DNA Specimen
-                  - RDO # Refusal of a Direct Order
-                  - RDR # **REFUSE DRUG SCREEN
-                  - RTP # Refusal to Participate
-                  - SMK # **SMOKING IN PROHIBITED AREA
-                  - SOS # Solicitation of Staff
-                  - TAT # TATTOO NOT RECRD AT DIAG INTAK
-                  - TEL # Abuse of Telephone Privileges
-                  - TFT # Receiving Two Food Trays
-                  - TOS # **TOBACCO SELLING
+                  - FRS # FAILURE TO REPORT AS SCHEDULED
+                  - FTE # FAILURE TO TURN IN EARNINGS
+                  - FTR # **FAILURE TO RETURN PASS/FURLOUGH
+                  - FVI # FURLOUGH VIOLATION
+                  - GAG # GAMBLING/GAMING
+                  - HOR # HORSEPLAY
+                  - IAU # **INTOXICANTS-USE
+                  - IDR # **INTOXICATED - DRUGS
+                  - INH # INHALANTS
+                  - ISE # **INTOXICANTS - SELLING
+                  - IUS # **INTOXICANTS - USE
+                  - LAR # LARCENY
+                  - LIT # LITTERING
+                  - LRT # LATE RETURNING
+                  - NID # NO TDOC CARD ON PERSON
+                  - NOC # NO TDOC ON CLOTHING
+                  - OOP # OUT OF PLACE
+                  - OUV # OPERATING UNAUTHORIZED VEHICLE
+                  - PDB # PROP DAMAGE<$500
+                  - PDR # **POSITIVE DRUG SCREEN
+                  - PGA # PARTICIPATE SEC THREAT GRP ACTIVITY
+                  - PGM # POSS OF SECURITY THREAT GRP MATERIALS
+                  - PPR # PERSONAL PROPERTY VIOLATION
+                  - PPV # **POLICY VIOL. PERSONAL PROPERTY
+                  - PTE # POSS/USE/INTRODUCTION/SELLING OF TOBACCO PRODUCTS-EMPLOYEE
+                  - PTO # POSS/USE/INTRODUCTION/SELLING OF TOBACCO PRODUCTS-OFFENDER
+                  - RAA # DRUG SCREEN-REFUSAL OF/OR ATTEMPT TO ALTER TEST
+                  - RCA # REF CELL ASSIGNMENT
+                  - RDN # REF TO PROVIDE DNA SPECIMEN
+                  - RDO # REFUSE DIRECT ORDER
+                  - RDR # **REFUSAL OF A DRUG SCREEN
+                  - RTP # REF TO PARTICIPATE
+                  - SMK # **SMOKING IN A PROHIBITED AREA
+                  - SOS # SOLICITATION OF STAFF
+                  - TAT # TATTOO NOT RECRD AT DIAG INTAKE
+                  - TEL # TELEPHONE PRIVILEGES ABUSE
+                  - TFT # RECEIVING TWO FOOD TRAYS
 
                 StateIncarcerationIncidentType.REPORT:
-                  - ASU # ATTEMPTED SUICIDE
+                  - ASU # **ATTEMPTED SUICIDE
+                  - BCS # BODY CAVITY SEARCH
                   - BOT # **BREACH OF TRUST
-                  - DIS # Creating a Disturbance
-                  - FCM # **FAIL/COMPLETE MEDICAL APPT
-                  - FIR # **FIRE
-                  - FLD # Flooding
-                  - INT # Interference with Officer Duties
-                  - MUT # Mutilation
-                  - PIN # Pending Investigation
-                  - SUC # Attempted Suicide
-                  - ULO # **IN UNAUTHORIZED LOCATION
+                  - DEA # DEATH-OFN-NATURAL
+                  - DEC # DEATH-OFN-EXEC-ELEC CHR
+                  - DED # DEATH-STAFF-ACCIDENT (ON DUTY)
+                  - DEF # DEATH-STAFF-SUICIDE (ON DUTY)
+                  - DEG # DEATH-STAFF-HOMICIDE (ON DUTY) / DEATH-STAFF-SUICIDE (ON DUTY)  -- LOOKUPS has multiple EVENT_INCIDENT_TYPE rows for this code with different descriptions
+                  - DEH # DEATH-HOMICIDE
+                  - DEI # DEATH-OFN-EXEC-LETH INJ
+                  - DEP # DEATH-OFN- DEATH MANNER PENDING
+                  - DES # DEATH-OFN-SUICIDE
+                  - DET # DEATH-STAFF-NATURAL (ON DUTY)
+                  - DEU # DEATH-OFN-MANNER-UNDETERMINED
+                  - DFI # DRUGS INSIDE SECURE PERIMETER – NO POSSESSION
+                  - DIL # DISTURBANCE-TEMP CONTROL LOSS
+                  - DIR # DISTURBANCE-THREAT CONTROL LOSS
+                  - DIS # DISTURBANCE-MINOR
+                  - DOA # DEATH-OFN-ACCIDENT
+                  - DVA # DEATH - VISITOR - ACCIDENT
+                  - DVH # DEATH - VISITOR - HOMICIDE
+                  - DVN # DEATH - VISITOR - NATURAL
+                  - DVS # DEATH-VISITOR – SUICIDE
+                  - EHT # EPIDEMIC-PUBLIC HEALTH THREAT
+                  - EPA # EQUIP. PROBLEM-MAJOR DISRUPTION
+                  - EPB # EQUIP. PROBLEM-MINOR DISRUPTION
+                  - ESS # **EMPLOYEE STRIKE/WORK STOPPAGE
+                  - EUI # EMERG USE OF INM CREW BY OUTSIDE AGCY
+                  - EWH # ENTERING WAREHOUSE
+                  - FCM # **FAIL TO COMPLETE MEDICAL APPT.
+                  - FII # FIRE-SER INJ-PROP DMG>$500-OPR DISRUP
+                  - FIP # FIRE-INJ-PROP DMG>$500-OPR DISRUP
+                  - FIR # FIRE-PROP DMG<$500
+                  - FIS # FIRE-PROP DMG>$500-OPR DISRUP
+                  - FLD # FLOODING THE WALK/CELL
+                  - FLP # FACILITY LOCK PROBLEM
+                  - FTN # FIRE TRUCK-NON TDOC USE
+                  - HOT # Hostage Taking
+                  - IAO # INJURY ACCIDENT OFFENDER
+                  - IHA # **INJURY-ACCIDENT-OFN-SERIOUS
+                  - IHB # **INJURY-ACCIDENT-OFN
+                  - IHC # INJURY-ACCIDENT-OFN
+                  - IJA # **INJURY-ACCIDENT-STAFF-SERIOUS
+                  - IJB # INJURY-ACCIDENT-STAFF
+                  - ILA # **INJURY-ACCIDENT-VISITOR-SERIOUS
+                  - ILB # INJURY-ACCIDENT-VISITOR
+                  - ILP # INSTITUTIONAL LOCKDOWN-PARTIAL
+                  - ILT # INSTITUTIONAL LOCKDOWN-TOTAL
+                  - INB # **INJURY-SELF INFLICTED-SERIOUS
+                  - INC # INJURY-SELF INFLICTED
+                  - INS # INSTITUTIONAL SHAKEDOWN
+                  - INT # INTERFERENCE OF OFFICER DUTIES
+                  - IOF # ILLNESS OFFENDER
+                  - IOM # **ILLNESS - OFN
+                  - IOP # INTOXICANTS FOUND ON PROPERTY
+                  - IOT # ILLNESS-OFN-SERIOUS-HOSP
+                  - ISD # **ILLNESS-STAFF-(ON DUTY)
+                  - ISH # ILLNESS-STAFF-SERIOUS-HOSP (ON DUTY)
+                  - ISS # **INMATE STRIKE/WORK STOPPAGE
+                  - IVM # **ILLNESS-VISITOR
+                  - IVS # ILLNESS-VISITOR-SERIOUS-HOSP
+                  - MEC # **MEDIA
+                  - MEO # **MEDICAL EMERGENCY - OFFENDER
+                  - MES # **MEDICAL EMERGENCY - STAFF
+                  - MIO # **MEDICAL INJURY/OFFENDER
+                  - MIS # **MINOR INJURY - STAFF
+                  - MUT # **MULTILATION
+                  - NAT # NATURAL DISASTER
+                  - NEW # NEWS MEDIA
+                  - OMA # **OUTSIDE MEDICAL ATTENTION
+                  - PHT # **PUBLIC HEALTH THREAT-EPIDEMIC
+                  - PIN # PENDING INVESTIGATION
+                  - PTS # **PEND. TRANSFER SECURE FACILITY
+                  - PTV # POSS/USE/INTRODUCTION/SELLING OF TOBACCO PRODUCTS-VISITOR
+                  - STI # **SERIOUS LIFE THREATING INJURY
+                  - SUA # **SUICIDE-ATT-SERIOUS INJURY
+                  - SUB # **SUICIDE-ATT-INST SUI INTERV
+                  - SUC # SUICIDE-ATT
+                  - SUI # **SUICIDE
+                  - TEO # TEMPORARY ADDITION
+                  - TRM # TRANSFER-DEATH ROW/MAX INMATE
+                  - UFC # USE OF FORCE-CHEMICAL AGENTS
+                  - UFD # USE OF FORCE-DEADLY WEAPON
+                  - UFE # USE OF FORCE-ELEC RESTRAINTS
+                  - UFL # USE OF FORCE-LESS THAN LETHAL
+                  - UFM # USE OF FORCE-MEDICAL
+                  - UFN # **USE OF FORCE-NON MEDICAL
+                  - UFP # USE OF FORCE-PHYSICAL
+                  - UFS # USE OF FORCE-SECURITY RESTRAINTS
+                  - ULO # **UNAUTHORIZED LOCATION
+                  - UMI # **UTILITY/MAINTENANCE INTERRUPTION
                   - UNV # **UNAUTHORIZED VISITOR
+                  - UOD # USE OF CANINES, NON-ROUTINE
+                  - UOF # **USE OF FORCE-DISCHARGE FIREARM
                   - VAN # **VANDALISM
+                  - VES # VEHICLE SEARCH
+                  - VIA # **VISITOR ARREST
+                  - VSP # VISITOR PROBLEM
 
                 StateIncarcerationIncidentType.VIOLENCE:
-                  - AOO # Assault on Inmate without a Weapon
+                  - AOO # ASSAULT OFFENDER - WITHOUT WEAPON WHERE OUTSIDE MEDICAL ATTENTION IS WARRANTED
                   - AOS # **ASSAULT ON STAFF
-                  - AOW # Assault on Inmate with a Weapon
-                  - ASJ # **ASSAULT STAFF - NO INJURY
-                  - ASK # **ASSAULT OFFN-NO INJURY
+                  - AOW # ASSAULT OFFENDER – WEAPON
+                  - ASA # **ASSAULT-STAFF-SERIOUS INJURY
+                  - ASB # **ASSAULT-STAFF-INJURY
+                  - ASC # **ASSAULT-STAFF-MINOR INJURY
+                  - ASD # **ASSAULT-OFN-SERIOUS INJURY
+                  - ASE # **ASSAULT-OFN-INJURY
+                  - ASF # **ASSAULT-OFN-MINOR INJURY
+                  - ASG # **ASSAULT-VIS-SERIOUS INJURY
+                  - ASH # **ASSAULT-VIS-INJURY
+                  - ASI # **ASSAULT-VIS-MINOR INJURY
+                  - ASJ # **ASSAULT STAFF NO INJURY
+                  - ASK # **ASSAULT OFFENDER NO INJURY
                   - ASL # **ASSAULT
-                  - ASM # **ASSAULT VISITOR - NO INJURY
-                  - ASO # Assault on Staff without a Weapon
-                  - ASW # Assault on Staff with a Weapon
-                  - AVO # Assault on Visitor, Guest, or Volunteer without a Weapon
-                  - AVW # Assault on Visitor, Guest, or Volunteer with a Weapon
-                  - FIG # Fighting
-                  - HOM # Homicide
-                  - SXB # Sexual Battery
+                  - ASM # **ASSAULT VISITOR NO INJURY
+                  - ASO # ASSAULT STAFF –WITHOUT WEAPON
+                  - ASW # ASSAULT STAFF – WEAPON
+                  - AVO # ASSAULT VISITOR/GUEST – WITHOUT WEAPON
+                  - AVW # ASSAULT VISITOR/GUEST – WEAPON
+                  - FIG # FIGHTING
+                  - HOM # **HOMICIDE
+                  - SXB # SEXUAL BATTERY
 
                 StateIncarcerationIncidentType.INTERNAL_UNKNOWN:
-                  - AIE # **ATTEMPT TO INTIMIDATE EMPLOY
-                  - RPS # **REFSD TO ADEQ PARTICI - SAIU
-                  - UFT # Unauthorized Financial Obligations/Transaction
-                  # A handful of real MiCase VIOLENCE_CODE values are observed in real data
-                  # but have no description in LOOKUPS (the DESCRIPTION column just repeats
-                  # the code back). We can't tell what they mean, so they're mapped as
-                  # INTERNAL_UNKNOWN by their literal code rather than guessed at:
-                  - "101"
-                  - "103"
-                  - "107"
-                  - "110"
-                  - "115"
-                  - "119"
-                  - "120"
-                  - "121"
-                  # LOOKUPS also defines ~194 other undescribed VIOLENCE_CODE values (a numeric
-                  # 100-476 range and J1xx/J2xx/J3xx-prefixed codes, likely a newer or juvenile-
-                  # specific taxonomy) that have never appeared in real staff review data as of
-                  # 2026-09. Deliberately not enumerating those here.
+                  - ABM # ARREST-FURLOUGH/PASS-MISDEMEANOR
+                  - ABS # ARREST-FURLOUGH/PASS-FELONY
+                  - ABT # ARREST-FURL/PASS-VIOLENT CRIME
+                  - AFO # ARREST-FELONY-OFN
+                  - AFS # ARREST-FELONY-STAFF
+                  - AFV # ARREST-FELONY-VISITOR
+                  - AIE # **ATTEMPT TO INTIMIDATE EMPLOYEE
+                  - AMS # ARREST –MISDEMEANOR-STAFF
+                  - ANM # ARREST-PROBATIONER-NEWS MEDIA
+                  - RPS # REF TO ADEQUATELY PARTIC.- SAIU
+                  - UFT # UNAUTH FIN OBLIG/TRANS
 
           incident_severity:
             $enum_mapping:
@@ -231,17 +379,17 @@ output:
                   - D
                 StateIncarcerationIncidentSeverity.FIFTH_HIGHEST:
                   - E
-          incident_details: HEARING_COMMENT
           is_violent:
             $custom:
               $function: us_tn_custom_parsers.parse_incarceration_incident_is_violent
               $args:
                 infraction_code: VIOLENCE_CODE
                 offense_class: OFFENSE_CLASS
+          incident_details: INCIDENTDESCRIPTION
           incident_metadata:
             $normalized_values_json_dict:
               Class: OFFENSE_CLASS
-              Disposition: SR_DECISION
+              Disposition: DISPOSITION_METADATA_CODE
               InjuryLevel: INJURY_CODE
               InfractionType: VIOLENCE_CODE
               ViolenceLevel: VIOLENCE_LEVEL_DESCRIPTION
@@ -253,8 +401,9 @@ output:
                       - OffenderID
                       - INCIDENT_REPORT_NUMBER
                       - SentId
+                outcome_description: HEARING_COMMENT
                 hearing_date: DECISION_DATE
-                date_effective: SANCTION_START_DATE
+                date_effective: DECISION_DATE
                 report_date: EVENT_DATE
                 projected_end_date: SANCTION_END_DATE
                 outcome_type:
