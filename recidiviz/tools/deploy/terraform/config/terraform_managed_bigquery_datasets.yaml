@@ -767,6 +767,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nv_raw_data_secondary:
     description: Raw data tables from Nevada
+  us_nv_raw_data_up_to_date_views:
+    description: View-derived source tables materialized into [us_nv_raw_data_up_to_date_views].
   us_nv_secondary_raw_data_temp_load:
     description: Contains intermediate results of the raw data import process that will be queried during the raw data import DAG.
     default_table_expiration_ms: 86400000
