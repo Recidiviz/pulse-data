@@ -55,7 +55,9 @@ class TestDeployedViewSignatureMatchesLocalView(unittest.TestCase):
 
     @staticmethod
     def _build_view(
+        *,
         schema: list,
+        should_materialize: bool,
     ) -> BigQueryView:
         return SimpleBigQueryViewBuilder(
             dataset_id="view_dataset",
@@ -63,6 +65,7 @@ class TestDeployedViewSignatureMatchesLocalView(unittest.TestCase):
             description="my_view description",
             view_query_template="SELECT * FROM `{project_id}.some_dataset.table`",
             schema=schema,
+            should_materialize=should_materialize,
         ).build()
 
     def _signature_for(
@@ -70,6 +73,7 @@ class TestDeployedViewSignatureMatchesLocalView(unittest.TestCase):
         view: BigQueryView,
         *,
         schema_signature: str | None,
+        was_materialized: bool,
     ) -> DeployedViewSignature:
         return DeployedViewSignature(
             view_address=view.address,
@@ -78,23 +82,60 @@ class TestDeployedViewSignatureMatchesLocalView(unittest.TestCase):
             schema_signature=schema_signature,
             clustering_fields_string=view.clustering_fields_string,
             time_partitioning_string=view.time_partitioning_string,
+            was_materialized=was_materialized,
         )
 
     def test_matches_when_schemas_match(self) -> None:
         schema = [String(name="col1", description="Column 1", mode="NULLABLE")]
-        view = self._build_view(schema=schema)
-        signature = self._signature_for(view, schema_signature=view.schema_signature)
+        view = self._build_view(schema=schema, should_materialize=False)
+        signature = self._signature_for(
+            view, schema_signature=view.schema_signature, was_materialized=False
+        )
         self.assertTrue(signature.matches_local_view(view))
 
     def test_does_not_match_when_schema_changed(self) -> None:
         deployed_view = self._build_view(
-            schema=[String(name="col1", description="Column 1", mode="REQUIRED")]
+            schema=[String(name="col1", description="Column 1", mode="REQUIRED")],
+            should_materialize=False,
         )
         local_view = self._build_view(
-            schema=[String(name="col1", description="Column 1", mode="NULLABLE")]
+            schema=[String(name="col1", description="Column 1", mode="NULLABLE")],
+            should_materialize=False,
         )
         signature = self._signature_for(
-            deployed_view, schema_signature=deployed_view.schema_signature
+            deployed_view,
+            schema_signature=deployed_view.schema_signature,
+            was_materialized=False,
+        )
+        self.assertFalse(signature.matches_local_view(local_view))
+
+    def test_matches_when_both_materialized(self) -> None:
+        schema = [String(name="col1", description="Column 1", mode="NULLABLE")]
+        view = self._build_view(schema=schema, should_materialize=True)
+        signature = self._signature_for(
+            view, schema_signature=view.schema_signature, was_materialized=True
+        )
+        self.assertTrue(signature.matches_local_view(view))
+
+    def test_does_not_match_when_local_view_newly_materialized(self) -> None:
+        # Mirrors adding a LATEST variant to raw_data_reference_reasons.yaml: the
+        # raw latest view query is unchanged but it gains a materialized table.
+        schema = [String(name="col1", description="Column 1", mode="NULLABLE")]
+        local_view = self._build_view(schema=schema, should_materialize=True)
+        signature = self._signature_for(
+            local_view,
+            schema_signature=local_view.schema_signature,
+            was_materialized=False,
+        )
+        self.assertFalse(signature.matches_local_view(local_view))
+
+    def test_does_not_match_when_local_view_no_longer_materialized(self) -> None:
+        schema = [String(name="col1", description="Column 1", mode="NULLABLE")]
+        local_view = self._build_view(schema=schema, should_materialize=False)
+        signature = self._signature_for(
+            local_view,
+            schema_signature=local_view.schema_signature,
+            was_materialized=True,
         )
         self.assertFalse(signature.matches_local_view(local_view))
 
@@ -113,6 +154,7 @@ class TestResolveSignaturesByAddress(unittest.TestCase):
             schema_signature="schema_signature",
             clustering_fields_string=None,
             time_partitioning_string=None,
+            was_materialized=False,
         )
 
     def test_single_signature_for_address(self) -> None:

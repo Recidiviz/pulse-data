@@ -415,6 +415,10 @@ class DeployedViewSignature:
     schema_signature: str | None = attr.ib(validator=attr_validators.is_opt_str)
     clustering_fields_string: str | None = attr.ib(validator=attr_validators.is_opt_str)
     time_partitioning_string: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    was_materialized: bool = attr.ib(validator=attr_validators.is_bool)
+    """True if the deployed view update materialized this view to a table. The
+    deployed view update materializes every view that has a materialized_address, so
+    this tells us whether the deployed materialized table exists."""
 
     def matches_local_view(self, local_view: BigQueryView) -> bool:
         if local_view.address != self.view_address:
@@ -428,6 +432,7 @@ class DeployedViewSignature:
             and local_view.schema_signature == self.schema_signature
             and local_view.clustering_fields_string == self.clustering_fields_string
             and local_view.time_partitioning_string == self.time_partitioning_string
+            and (local_view.materialized_address is not None) == self.was_materialized
         )
 
 
@@ -488,7 +493,8 @@ def _get_deployed_view_signatures_by_address() -> (
         view_query_signature,
         schema_signature,
         clustering_fields_string,
-        time_partitioning_string
+        time_partitioning_string,
+        was_materialized
     FROM {update_stats_address.format_address_for_query()}
     QUALIFY RANK() OVER (
         PARTITION BY view_graph_name ORDER BY success_timestamp DESC
@@ -509,6 +515,7 @@ def _get_deployed_view_signatures_by_address() -> (
             schema_signature=row["schema_signature"],
             clustering_fields_string=row["clustering_fields_string"],
             time_partitioning_string=row["time_partitioning_string"],
+            was_materialized=row["was_materialized"],
         )
         for row in results
     ]
