@@ -19,7 +19,7 @@ components:
       vars:
         name: "{{ .settings.context.project_id }}"
         org_id: "{{ .settings.context.organization_id }}"
-        folder_id: "{{ .settings.context.hipaa_folder_id }}"
+        folder_id: "{{ .settings.context.web_apps_cjis_folder_id }}"
         billing_account: "{{ .settings.context.billing_account }}"
         # Grant the owner security group owner access (can be gained with go/jit)
         group_name: "s-{{ .settings.context.project_id }}-owner"
