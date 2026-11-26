@@ -25,6 +25,7 @@ from recidiviz.task_eligibility.criteria.general import custody_level_is_not_max
 from recidiviz.task_eligibility.criteria.state_specific.us_az import (
     meets_functional_literacy_tpr,
     no_program_refusals_within_12_months,
+    not_active_stg_status,
     within_3_months_of_earliest_release_date,
     within_5_years_of_earliest_release_date,
 )
@@ -48,6 +49,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     candidate_population_view_builder=incarceration_population.VIEW_BUILDER,
     criteria_spans_view_builders=[
         # NOT Active STG Status
+        not_active_stg_status.VIEW_BUILDER,
         # NOT on Maximum Custody
         custody_level_is_not_max.VIEW_BUILDER,
         # No Failure to Meet Literacy Standards
