@@ -1,0 +1,48 @@
+address:
+  dataset_id: google_sheet_backed_tables
+  table_id: us_ar_edovo_writeback_referrals_without_credit_exemptions
+description: |-
+  Edovo referrals that the us_ar_edovo_writeback_referrals_without_credit validation
+  skips. Each row exempts one referral, identified by its OFFENDERID,
+  PROGRAMAPPLICATIONDATE, and PROGRAMREFERRALSEQNBR, that we have investigated and know
+  will never receive a case plan adherence credit in eOMIS, so the validation stops
+  flagging it. Other referrals for the same resident are still checked.
+schema:
+  - name: offender_id
+    type: STRING
+    mode: NULLABLE
+    description: Arkansas eOMIS OFFENDERID of the resident the exempted referral belongs to.
+  - name: referral_date
+    type: STRING
+    mode: NULLABLE
+    description: |-
+      PROGRAMAPPLICATIONDATE of the exempted referral, written as YYYY-MM-DD, as the
+      validation's referral_date column shows it. Sequence numbers restart for each
+      date, so this is needed to tell apart referrals that share a sequence number.
+  - name: referral_seq_nbr
+    type: STRING
+    mode: NULLABLE
+    description: PROGRAMREFERRALSEQNBR of the exempted referral.
+  - name: exemption_reason
+    type: STRING
+    mode: NULLABLE
+    description: Why the referral is exempted from the validation.
+  - name: added_by
+    type: STRING
+    mode: NULLABLE
+    description: The Recidiviz staff member who added the exemption.
+  - name: date_added
+    type: STRING
+    mode: NULLABLE
+    description: The date the exemption was added.
+clustering_fields: null
+external_data_configuration:
+  sourceUris:
+    - https://docs.google.com/spreadsheets/d/1b1zWcYMKmSLgpNTe2Ti787VwqqKDX8IVF4vPZORCJp0/edit?usp=sharing
+  sourceFormat: GOOGLE_SHEETS
+  autodetect: false
+  # Google Sheets external tables don't honor ignoreUnknownValues: false, so we explicitly set this to true for clarity.
+  ignoreUnknownValues: true
+  googleSheetsOptions:
+    skipLeadingRows: "1"
+    range: Sheet1
