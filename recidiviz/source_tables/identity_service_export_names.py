@@ -14,8 +14,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""BigQuery names for the identity_service_export dataset: the dataset id and
-the computed legacy id columns on its identities table.
+"""BigQuery names for the per-tenant identity service export datasets: the
+dataset id for each tenant and the computed legacy id columns on the identities
+table.
 
 These live apart from identity_service_export_source_tables.py, which defines
 the full table schemas, so that readers of the export that only need its names
@@ -23,7 +24,21 @@ the full table schemas, so that readers of the export that only need its names
 imports) can reference them without depending on the source-table framework.
 """
 
+from recidiviz.common.constants.tenants import Tenant
+
+# TODO(OBT-57755): Remove the shared dataset and this constant once every
+# consumer reads the per-tenant datasets and the shared dataset's data has been
+# migrated.
 IDENTITY_SERVICE_EXPORT_DATASET_ID = "identity_service_export"
+
+_IDENTITY_SERVICE_EXPORT_DATASET_SUFFIX = "identity_service_export"
+
+
+def identity_service_export_dataset_for_tenant(tenant: Tenant) -> str:
+    """Returns the id of the identity service export dataset holding the given
+    tenant's identity data, e.g. us_nd_identity_service_export for US_ND."""
+    return f"{tenant.value.lower()}_{_IDENTITY_SERVICE_EXPORT_DATASET_SUFFIX}"
+
 
 LEGACY_PERSON_ID_COLUMN = "legacy_person_id"
 LEGACY_STAFF_ID_COLUMN = "legacy_staff_id"
