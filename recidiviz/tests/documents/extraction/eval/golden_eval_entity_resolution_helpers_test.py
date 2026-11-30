@@ -22,6 +22,9 @@ from unittest import TestCase
 import attr
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.documents.extraction.document_text_source import (
+    InMemoryDocumentTextSource,
+)
 from recidiviz.documents.extraction.entity_resolution.entity_resolution_document_collection_config import (
     EntityResolutionDocumentCollectionConfig,
 )
@@ -35,6 +38,7 @@ from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers i
     golden_eval_document_store_sandbox_context,
     load_golden_eval_documents,
     normalize_golden_eval_documents,
+    read_golden_eval_composite_documents,
     seed_entity_resolution_golden_eval_tables,
     seed_golden_eval_document_contents,
     seed_golden_eval_pre_resolution_tables,
@@ -1041,6 +1045,102 @@ class GoldenEvalDocumentStoreSandboxContextTest(TestCase):
             "my_prefix",
             context.output_prefix_for_writing(er_config.input_document_collection.name),
         )
+
+
+class ReadGoldenEvalCompositeDocumentsTest(
+    GoldenEvalEntityResolutionHelpersEmulatorTestCase
+):
+    """Tests for read_golden_eval_composite_documents."""
+
+    def _read(self) -> list[InMemoryDocumentTextSource]:
+        return read_golden_eval_composite_documents(
+            bq_client=self.bq_client,
+            sandbox_prefix=_SANDBOX_PREFIX,
+            config=self.er_config,
+        )
+
+    def test_one_source_per_composite_row(self) -> None:
+        self.load_rows_into_table(
+            self.composites_address,
+            [
+                _composite_row(
+                    test_group_id=2,
+                    document_contents_id="comp_2",
+                    entries=[
+                        _entry(
+                            entry_num=1,
+                            source_document_contents_id="ghi",
+                            source_document_update_datetime=datetime.datetime(
+                                2026, 4, 1, tzinfo=datetime.UTC
+                            ),
+                        )
+                    ],
+                ),
+                _composite_row(
+                    test_group_id=1,
+                    document_contents_id="comp_1",
+                    entries=[
+                        _entry(
+                            entry_num=1,
+                            source_document_contents_id="abc",
+                            source_document_update_datetime=datetime.datetime(
+                                2026, 3, 1, tzinfo=datetime.UTC
+                            ),
+                        )
+                    ],
+                ),
+            ],
+        )
+
+        self.assertEqual(
+            [
+                InMemoryDocumentTextSource(
+                    document_contents_id="comp_1",
+                    document_text="composite for person_id 1 (comp_1)",
+                ),
+                InMemoryDocumentTextSource(
+                    document_contents_id="comp_2",
+                    document_text="composite for person_id 2 (comp_2)",
+                ),
+            ],
+            self._read(),
+        )
+
+    def test_identical_composites_raise(self) -> None:
+        self.load_rows_into_table(
+            self.composites_address,
+            [
+                _composite_row(
+                    test_group_id=1,
+                    document_contents_id="comp_same",
+                    entries=[
+                        _entry(
+                            entry_num=1,
+                            source_document_contents_id="abc",
+                            source_document_update_datetime=datetime.datetime(
+                                2026, 3, 1, tzinfo=datetime.UTC
+                            ),
+                        )
+                    ],
+                ),
+                _composite_row(
+                    test_group_id=2,
+                    document_contents_id="comp_same",
+                    entries=[
+                        _entry(
+                            entry_num=1,
+                            source_document_contents_id="abc",
+                            source_document_update_datetime=datetime.datetime(
+                                2026, 3, 1, tzinfo=datetime.UTC
+                            ),
+                        )
+                    ],
+                ),
+            ],
+        )
+
+        with self.assertRaisesRegex(ValueError, r"identical composite"):
+            self._read()
 
 
 class SeedEntityResolutionGoldenEvalTablesTest(

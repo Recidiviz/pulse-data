@@ -30,6 +30,9 @@ from recidiviz.cloud_resources.platform_resource_labels import (
     StateCodeResourceLabel,
 )
 from recidiviz.cloud_resources.resource_label import ResourceLabel
+from recidiviz.documents.extraction.document_extraction_processor import (
+    read_expected_entry_nums_by_document,
+)
 from recidiviz.documents.extraction.eval.golden_eval_document import (
     GoldenEvalDocument,
     GoldenEvalEntityResolutionDocument,
@@ -39,6 +42,8 @@ from recidiviz.documents.extraction.eval.golden_eval_document_reader import (
 )
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers import (
     first_order_config_for,
+    golden_eval_document_store_sandbox_context,
+    read_golden_eval_composite_documents,
     seed_entity_resolution_golden_eval_tables,
 )
 from recidiviz.documents.extraction.eval.golden_eval_result import (
@@ -50,6 +55,10 @@ from recidiviz.documents.extraction.eval.golden_eval_results_table import (
 )
 from recidiviz.documents.extraction.eval.golden_eval_scorer import (
     LLMDocumentExtractionGoldenEvalScorer,
+)
+from recidiviz.documents.extraction.expected_entry_nums_source import (
+    ExpectedEntryNumsSource,
+    InMemoryExpectedEntryNumsSource,
 )
 from recidiviz.documents.extraction.extraction_resource_labels import (
     ExtractionModelResourceLabel,
@@ -82,6 +91,7 @@ from recidiviz.documents.extraction.sync_llm_document_extraction_session import 
     SyncLLMDocumentExtractionSession,
 )
 from recidiviz.utils.google_sheets_reader import GoogleSheetReader
+from recidiviz.utils.types import assert_type
 
 GOLDEN_EVAL_JOB_ID_PREFIX = "golden_eval"
 """Prefix for the job id of a golden eval run."""
@@ -189,7 +199,13 @@ class GoldenEvalRunner:
         run_datetime_utc = datetime.datetime.now(tz=datetime.UTC)
         job_id = self.build_run_job_id(config=config, run_datetime_utc=run_datetime_utc)
 
-        if config.extraction_stage == LLMExtractionViewGraphStage.ENTITY_RESOLUTION:
+        is_entity_resolution = (
+            config.extraction_stage == LLMExtractionViewGraphStage.ENTITY_RESOLUTION
+        )
+        if is_entity_resolution:
+            # The sheet's documents and golden first-order values become the
+            # sandbox tables the production composite SQL reads; the composites
+            # it builds from them are what the session extracts.
             seed_entity_resolution_golden_eval_tables(
                 bq_client=self.bq_client,
                 sandbox_prefix=self.sandbox_prefix,
@@ -199,14 +215,30 @@ class GoldenEvalRunner:
                 ),
                 validation_datetime_utc=run_datetime_utc,
             )
-            # TODO(OBT-53823): Build the composite documents and run them through
-            # the extraction session.
-            raise ValueError(
-                f"Entity-resolution golden eval is not supported yet, so extractor "
-                f"[{config.extractor_id}] cannot be golden eval'd."
+            expected_entry_nums_source: ExpectedEntryNumsSource | None = InMemoryExpectedEntryNumsSource(
+                entry_nums_by_document=assert_type(
+                    read_expected_entry_nums_by_document(
+                        config=config,
+                        document_store_sandbox=golden_eval_document_store_sandbox_context(
+                            config=config, sandbox_prefix=self.sandbox_prefix
+                        ),
+                        bq_client=self.bq_client,
+                    ),
+                    dict,
+                )
             )
-
-        documents = self._read_golden_eval_documents(config=config)
+            document_text_sources = read_golden_eval_composite_documents(
+                bq_client=self.bq_client,
+                sandbox_prefix=self.sandbox_prefix,
+                config=config,
+            )
+        else:
+            golden_eval_documents = self._read_golden_eval_documents(config=config)
+            document_text_sources = [
+                document.as_document_text_source() for document in golden_eval_documents
+            ]
+            # First-order golden eval documents have no numbered entries to check.
+            expected_entry_nums_source = None
 
         session = SyncLLMDocumentExtractionSession(
             config=config,
@@ -214,8 +246,7 @@ class GoldenEvalRunner:
             billing_labels=self.billing_labels(config=config),
             sync_client=self.sync_llm_client_factory(config.model_config),
             delegate=_StrictGoldenEvalSessionDelegate(),
-            # Golden eval documents have no numbered entries to check.
-            expected_entry_nums_source=None,
+            expected_entry_nums_source=expected_entry_nums_source,
             request_build_concurrency=_REQUEST_BUILD_CONCURRENCY,
         )
         # TODO(OBT-45749): Add an optional max-retries flag (default 0; never
@@ -228,7 +259,7 @@ class GoldenEvalRunner:
         # retries those in-run.
         processed_results_by_document_id = {
             result.document_contents_id: result
-            for result in session.extract(documents=documents)
+            for result in session.extract(documents=document_text_sources)
         }
         session_summary = session.finish_session()
 
@@ -239,9 +270,18 @@ class GoldenEvalRunner:
                 config=config, results=list(processed_results_by_document_id.values())
             )
 
+        if is_entity_resolution:
+            # TODO(OBT-53824): Score each sheet row's enriched rows against its
+            # resolved expected values.
+            raise ValueError(
+                f"Entity-resolution extractor [{config.extractor_id}] ran over its "
+                f"golden eval composites, but scoring entity-resolution results is "
+                f"not supported yet."
+            )
+
         field_scores = self.scorer.score(
             output_schema=config.extractor_collection.output_schema,
-            documents=documents,
+            documents=golden_eval_documents,
             actual_output_values_by_document_id={
                 document_id: self._actual_output_values(result=result)
                 for document_id, result in processed_results_by_document_id.items()

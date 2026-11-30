@@ -29,6 +29,9 @@ from recidiviz.big_query.big_query_address import (
     ProjectSpecificBigQueryAddress,
 )
 from recidiviz.big_query.big_query_client import BigQueryClient
+from recidiviz.documents.extraction.document_text_source import (
+    InMemoryDocumentTextSource,
+)
 from recidiviz.documents.extraction.entity_resolution.entity_resolution_document_collection_config import (
     EntityResolutionDocumentCollectionConfig,
 )
@@ -181,6 +184,50 @@ def materialize_golden_eval_composite_documents(
         ),
     ).materialize(output_address=composites_address)
     return composites_address
+
+
+def read_golden_eval_composite_documents(
+    *, bq_client: BigQueryClient, sandbox_prefix: str, config: LLMExtractorConfig
+) -> list[InMemoryDocumentTextSource]:
+    """Returns the composite documents in |config|'s sandbox composite documents
+    table, in test group order, for the extraction session to process.
+    """
+    er_collection = entity_resolution_collection_for(config)
+    root_entity_id_column_name = er_collection.root_entity_id_column_name
+    composites_address = GoldenEvalCompositeDocumentsBQTable.address(
+        er_collection=er_collection, sandbox_prefix=sandbox_prefix
+    ).to_project_specific_address(bq_client.project_id)
+    rows = bq_client.run_query_async(
+        query_str=(
+            f"SELECT {root_entity_id_column_name}, {DOCUMENT_CONTENTS_ID_COLUMN_NAME}, "
+            f"{DOCUMENT_TEXT_COLUMN_NAME} "
+            f"FROM {composites_address.format_address_for_query()} "
+            f"ORDER BY {root_entity_id_column_name}"
+        ),
+        use_query_cache=False,
+    ).result()
+
+    composites: list[InMemoryDocumentTextSource] = []
+    test_group_id_by_document_contents_id: dict[str, int] = {}
+    for row in rows:
+        test_group_id = row[root_entity_id_column_name]
+        document_contents_id = row[DOCUMENT_CONTENTS_ID_COLUMN_NAME]
+        if document_contents_id in test_group_id_by_document_contents_id:
+            raise ValueError(
+                f"Test groups "
+                f"[{test_group_id_by_document_contents_id[document_contents_id]}] "
+                f"and [{test_group_id}] produced identical composite documents, so "
+                f"their results could not be told apart. Change the documents or "
+                f"document dates of one group in the eval sheet."
+            )
+        test_group_id_by_document_contents_id[document_contents_id] = test_group_id
+        composites.append(
+            InMemoryDocumentTextSource(
+                document_contents_id=document_contents_id,
+                document_text=row[DOCUMENT_TEXT_COLUMN_NAME],
+            )
+        )
+    return composites
 
 
 def seed_golden_eval_document_contents(

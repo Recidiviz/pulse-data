@@ -26,6 +26,9 @@ import attr
 
 from recidiviz.common import attr_validators
 from recidiviz.common.constants.states import StateCode
+from recidiviz.documents.extraction.document_text_source import (
+    InMemoryDocumentTextSource,
+)
 from recidiviz.documents.extraction.models.llm_document_extraction_golden_eval_config import (
     GoldenEvalTestType,
 )
@@ -71,18 +74,14 @@ class GoldenEvalDocument:
     present.
     """
 
-    @property
-    def document_contents_id(self) -> str:
-        """Returns the golden document id, under the name the request builder's
-        `DocumentTextSource` interface expects.
+    def as_document_text_source(self) -> InMemoryDocumentTextSource:
+        """Returns the document as the extraction session reads it, with
+        golden_document_id as its document_contents_id.
         """
-        return self.golden_document_id
-
-    def fetch_document_text(self) -> str:
-        """Returns the document text this instance already holds, satisfying the
-        request builder's `DocumentTextSource` interface.
-        """
-        return self.document_text
+        return InMemoryDocumentTextSource(
+            document_contents_id=self.golden_document_id,
+            document_text=self.document_text,
+        )
 
     def expected_scalar_value(self, field_name: str) -> Any:
         """Returns the expected value of scalar-valued field |field_name|;

@@ -119,6 +119,8 @@ from recidiviz.tests.documents.extraction.entity_resolution.entity_resolution_te
     patch_fake_entity_resolution_model_config_name,
 )
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
+    build_fake_entity_resolution_entity_result_json,
+    build_fake_entity_resolution_result_content,
     build_fake_extractor_assignment_result_json,
     build_fake_extractor_result_content,
     ground_citations_in_fake_source_text,
@@ -968,8 +970,8 @@ class GoldenEvalRunnerEmulatorTest(BigQueryEmulatorTestCase):
 
 class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
     """Tests the part of an entity-resolution golden eval run that exists so far:
-    seeding the sandbox tables the composite SQL reads and building the composites
-    and the entry→source map from them.
+    seeding the sandbox tables the composite SQL reads, building the composites,
+    and running them through the extraction session.
     """
 
     # The seeded tables are created once in setUpClass; keep them across tests and
@@ -991,6 +993,16 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
                     sandbox_prefix=_SANDBOX_PREFIX,
                     table_expiration_ms=_ONE_HOUR_MS,
                 ),
+                *[
+                    collection.as_sandbox_collection(_SANDBOX_PREFIX)
+                    for collection in collect_extraction_results_source_table_collections(
+                        configs={
+                            _STATE_CODE: {
+                                er_config.extractor_collection.name: er_config
+                            }
+                        }
+                    )
+                ],
             ]
         return [
             collect_golden_eval_documents_source_table_collection(
@@ -1042,25 +1054,66 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
                 ),
             )
         )
+        self.fake_client = _fake_client(config=self.config, result_fn=self._result_fn)
+        # The entry numbers the fake model clusters; a test adds an invented entry
+        # to make the entry-partition check fail.
+        self.clustered_entry_nums = [1]
 
     def tearDown(self) -> None:
         self.bq_client.delete_table(self.composites_address, not_found_ok=True)
         self._clear_emulator_table_data()
         super().tearDown()
 
-    def test_run_eval_seeds_tables_and_builds_composites_then_raises(
-        self,
-    ) -> None:
+    def _result_fn(
+        self, request: LLMDocumentExtractionRequest
+    ) -> LLMClientDocumentExtractionResult:
+        """Returns one resolved entity clustering the composite's configured
+        entry numbers.
+        """
+        return _success(
+            request=request,
+            result_json=build_fake_entity_resolution_result_content(
+                [
+                    build_fake_entity_resolution_entity_result_json(
+                        1,
+                        entry_nums=self.clustered_entry_nums,
+                        location="Main Kitchen",
+                    )
+                ]
+            ),
+        )
+
+    def _run_eval(self, *, persist_processed_results: bool) -> None:
         runner = GoldenEvalRunner(
             sandbox_prefix=_SANDBOX_PREFIX,
             requester=_REQUESTER,
-            persist_processed_results=False,
+            persist_processed_results=persist_processed_results,
             sheets_service=create_autospec(Resource, instance=True),
+            sync_llm_client_factory=_client_factory(self.fake_client),
             bq_client=self.bq_client,
         )
+        with freeze_time(_RUN_DATETIME_STR):
+            with self.assertRaisesRegex(ValueError, r"not supported yet"):
+                runner.run_eval(config=self.config)
 
-        with self.assertRaisesRegex(ValueError, r"not supported yet"):
-            runner.run_eval(config=self.config)
+    def _document_ids_and_job_ids(
+        self, address: BigQueryAddress
+    ) -> list[tuple[str, str]]:
+        results = self.query(
+            address.to_project_specific_address(metadata.project_id()).select_query(
+                select_statement=f"SELECT {DOCUMENT_CONTENTS_ID_COLUMN_NAME}, "
+                f"{EXTRACTION_JOB_ID_COLUMN_NAME}"
+            )
+        ).to_dict(orient="records")
+        return sorted(
+            (row[DOCUMENT_CONTENTS_ID_COLUMN_NAME], row[EXTRACTION_JOB_ID_COLUMN_NAME])
+            for row in results
+        )
+
+    def test_run_eval_seeds_tables_and_extracts_composites_then_raises(
+        self,
+    ) -> None:
+        self._run_eval(persist_processed_results=False)
 
         documents_address = GoldenEvalDocumentsBQTable.address(
             collection_name=_config().extractor_collection.name,
@@ -1148,6 +1201,73 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
             f"SELECT document_contents_id, entry_num "
             f"FROM `{self.project_id}.{map_address.to_str()}`",
             [{"document_contents_id": _COMPOSITE_ID, "entry_num": 1}],
+        )
+        self.assertEqual(
+            [(_COMPOSITE_ID, _COMPOSITE_TEXT)],
+            sorted(
+                (request.document_contents_id, request.document_text)
+                for request in self.fake_client.requests
+            ),
+        )
+
+    def test_persist_processed_results_writes_entity_resolution_result_rows(
+        self,
+    ) -> None:
+        self._run_eval(persist_processed_results=True)
+
+        expected_job_id = GoldenEvalRunner.build_run_job_id(
+            config=self.config, run_datetime_utc=_RUN_DATETIME
+        )
+        self.assertEqual(
+            [(_COMPOSITE_ID, expected_job_id)],
+            self._document_ids_and_job_ids(
+                ExtractionRawResultsBQTable.address(
+                    state_code=_STATE_CODE,
+                    collection_name=self.config.extractor_collection.name,
+                    sandbox_prefix=_SANDBOX_PREFIX,
+                )
+            ),
+        )
+        self.assertEqual(
+            [(_COMPOSITE_ID, expected_job_id)],
+            self._document_ids_and_job_ids(
+                ExtractionValidatedResultsBQTable.address(
+                    state_code=_STATE_CODE,
+                    collection_name=self.config.extractor_collection.name,
+                    sandbox_prefix=_SANDBOX_PREFIX,
+                )
+            ),
+        )
+
+    def test_entry_partition_check_reads_the_hydrated_map(self) -> None:
+        # The model clusters an entry 2 the composite does not have, which the
+        # entry-partition check rejects against the map the run hydrated.
+        self.clustered_entry_nums = [1, 2]
+
+        self._run_eval(persist_processed_results=True)
+
+        expected_job_id = GoldenEvalRunner.build_run_job_id(
+            config=self.config, run_datetime_utc=_RUN_DATETIME
+        )
+        self.assertEqual(
+            [(_COMPOSITE_ID, expected_job_id)],
+            self._document_ids_and_job_ids(
+                ExtractionRawResultsBQTable.address(
+                    state_code=_STATE_CODE,
+                    collection_name=self.config.extractor_collection.name,
+                    sandbox_prefix=_SANDBOX_PREFIX,
+                )
+            ),
+        )
+        self.assertEqual(
+            [],
+            self._document_ids_and_job_ids(
+                ExtractionValidatedResultsBQTable.address(
+                    state_code=_STATE_CODE,
+                    collection_name=self.config.extractor_collection.name,
+                    sandbox_prefix=_SANDBOX_PREFIX,
+                )
+            ),
         )
 
 

@@ -19,11 +19,15 @@ plus a way to fetch the document's text.
 """
 from typing import Protocol
 
+import attr
+
+from recidiviz.common import attr_validators
+
 
 class DocumentTextSource(Protocol):
     """A document the extraction request builder can assemble a request for.
     Implemented by `GCSDocumentTextSource` (the pipeline path) and by
-    `GoldenEvalDocument` (the golden eval path), which already holds its text.
+    `InMemoryDocumentTextSource` for any document already read into memory.
     """
 
     @property
@@ -37,3 +41,18 @@ class DocumentTextSource(Protocol):
 
         Raises `LLMDocumentExtractionRequestError` when the text cannot be fetched.
         """
+
+
+@attr.define(frozen=True, kw_only=True)
+class InMemoryDocumentTextSource:
+    """A DocumentTextSource that already holds the document's text."""
+
+    document_contents_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier of the document, carried onto the extraction request."""
+
+    document_text: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The document's full text."""
+
+    def fetch_document_text(self) -> str:
+        """Returns the document text this instance holds."""
+        return self.document_text
