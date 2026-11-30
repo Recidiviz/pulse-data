@@ -1,0 +1,36 @@
+version: 1
+mode: observe
+locals:
+  # GitHub logins of the AI enablement crew, whose pull requests get a Claude
+  # Code Review automatically.
+  ai_enablement_crew:
+    - agaidus
+    - BOGLE1
+    - bpacker
+    - colincadams
+    - hugosr-r
+    - incidentist
+    - jkgerig
+    - jovergaag
+    - karuffin1992
+    - klickyfan
+    - matthewroot
+    - not-a-doctor-stromberg
+    - phenggeler
+    - tylerparyz
+rules:
+  - purpose: "A change takes the author and one more person. Claude only comments and reviews on request."
+    paths: ["**"]
+    verdict: { claude: comments, seats: 2 }
+    advisory: ["claude/code_review"] # keeps Code Review's own setting (manual, via @claude review) for everyone
+  - purpose: "Pull requests from the AI enablement crew get a Claude Code Review automatically. Claude only comments."
+    paths: ["**"]
+    if: "ANY pr/authors = @ai_enablement_crew"
+    verdict: { claude: comments, seats: 2 }
+    override:
+      # Reading the review's result makes Claude Approvals request a review on
+      # these pull requests. The verdict is the same either way.
+      - {
+          if: "claude/code_review = pass",
+          verdict: { claude: comments, seats: 2 },
+        }
