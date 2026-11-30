@@ -21,10 +21,15 @@
 # recidiviz/tools/claude_workflows/pg_ticket_diagnosis/setup_gcp.sh.
 
 locals {
-  # TODO(#70351): Enable in recidiviz-123 after getting prod SA permissions.
+  # The pipeline runs only in staging. It reads prod BigQuery data through
+  # pg_diagnosis_prod_bq_reader, which recidiviz-123's apply creates.
   pg_diagnosis_enabled = var.project_id == "recidiviz-staging"
 
   pg_diagnosis_sa_email = google_service_account.pg_diagnosis.email
+
+  # Hardcoded because recidiviz-123's apply needs it, and there
+  # google_service_account.pg_diagnosis is the bare prod SA.
+  pg_diagnosis_staging_sa_email = "diagnosis-for-pg-ticket@recidiviz-staging.iam.gserviceaccount.com"
 
   # Runtime roles for the trigger's build, which runs as the PG diagnosis SA.
   pg_diagnosis_runtime_roles = [
@@ -42,8 +47,19 @@ locals {
   # have row-access policies that filter by state_code. Project-level
   # `bigquery.dataViewer` alone is not enough — the SA must also be a member
   # of the per-state grantee groups, otherwise queries silently return 0 rows.
+  # The groups are Workspace-wide, so these memberships apply to
+  # recidiviz-123 tables too. They only filter tables with row-access
+  # policies, and only for states in restricted_access_state_groups.yaml.
+  # US_CA is not in that file, so its rows in multi-state tables stay
+  # readable to any dataViewer.
   # US_ME and US_CA are intentionally excluded; we do not access their data.
   pg_diagnosis_data_access_states = ["US_AZ", "US_ID", "US_IX", "US_MI", "US_NC", "US_PA", "US_UT"]
+
+  # Lowercase codes of the states whose prod datasets the agent may not read.
+  # State-specific datasets are named us_xx_* or *_us_xx (for example
+  # task_eligibility_spans_us_ca).
+  pg_diagnosis_prod_excluded_dataset_states = ["us_ca", "us_me"]
+  pg_diagnosis_prod_dataset_id_expr         = "resource.name.extract(\"/datasets/{dataset_id}/\")"
   pg_diagnosis_data_access_groups = merge(
     {
       for state in local.pg_diagnosis_data_access_states :
@@ -74,6 +90,27 @@ resource "google_project_iam_member" "pg_diagnosis_runtime_iam" {
   project  = var.project_id
   role     = each.key
   member   = "serviceAccount:${local.pg_diagnosis_sa_email}"
+}
+
+# Lets the staging agent read prod tables, the data behind what users see,
+# except tables in US_CA and US_ME datasets. Its query jobs still run and bill
+# in recidiviz-staging, under the staging bigquery.jobUser grant above.
+resource "google_project_iam_member" "pg_diagnosis_prod_bq_reader" {
+  count   = var.project_id == "recidiviz-123" ? 1 : 0
+  project = var.project_id
+  role    = "roles/bigquery.dataViewer"
+  member  = "serviceAccount:${local.pg_diagnosis_staging_sa_email}"
+
+  condition {
+    title       = "exclude_us_ca_us_me_datasets"
+    description = "Denies tables in us_ca_*, us_me_*, *_us_ca and *_us_me datasets."
+    expression = join(" && ", flatten([
+      for state in local.pg_diagnosis_prod_excluded_dataset_states : [
+        "!${local.pg_diagnosis_prod_dataset_id_expr}.startsWith(\"${state}_\")",
+        "!${local.pg_diagnosis_prod_dataset_id_expr}.endsWith(\"_${state}\")",
+      ]
+    ]))
+  }
 }
 
 # The agent's PII-doc fetch self-impersonates to get a token scoped to
@@ -254,7 +291,7 @@ resource "google_cloudbuild_trigger" "pg_diagnosis" {
 # successful apply in both environments.
 
 # The Docs API is enabled and the SA exists in both staging and prod (the prod
-# SA is bare — no roles, secrets, or group memberships yet; see TODO(#70351)).
+# SA is bare and unused; the staging SA runs the agent).
 # Gated so plans against dev/sandbox projects don't try to import resources
 # that don't exist there.
 import {
