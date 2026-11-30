@@ -1,13 +1,23 @@
 # This Dockerfile is for the image associated with deploying a single pipeline with flex dataflow templates.
 
-FROM gcr.io/dataflow-templates-base/python311-template-launcher-base
+# Google's flex template base image. Only the launcher binary is taken from it, so its
+# system packages and preinstalled Python packages stay out of the final image.
+FROM gcr.io/dataflow-templates-base/python311-template-launcher-base:20261118-rc00@sha256:f3ac9d01d6772b8918c2b862a0bcfeaa6dcf6ba9baad8e03448de0e86ec0751d AS template_launcher
+
+# Beam picks the SDK container that Dataflow workers run from the Python minor version
+# that submits the job, so moving this image off 3.11 also moves every worker off it.
+FROM python:3.11-slim-trixie@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
 
 # Patch system-level packages (e.g. openssl, libssh) to address any security
 # vulnerabilities in the base image with recently released patches.
 # NOTE: This makes builds less reproducible since the patches depend on what's available
-# at build time, but ensures we pick up security fixes without waiting for Google to
-# update the base image.
+# at build time, but ensures we pick up security fixes without waiting for a new
+# digest of the base image to be pinned above.
 RUN apt-get update -y && apt-get upgrade -y
+
+# Dataflow starts this binary on the launcher VM, which then runs
+# FLEX_TEMPLATE_PYTHON_PY_FILE with this image's Python to submit the job.
+COPY --from=template_launcher /opt/google/dataflow/python_template_launcher /opt/google/dataflow/python_template_launcher
 
 ARG WORKDIR=/dataflow/template
 ARG GOOGLE_CLOUD_PROJECT
@@ -30,7 +40,18 @@ COPY ./recidiviz/pipelines/dataflow_flex_MANIFEST.in ${WORKDIR}/MANIFEST.in
 # --no-cache-dir means the pip cache won't be used. Using the pip cache makes the image unnecessarily larger,
 # when the docker cache can be used instead. this flag is needed to prevent worker memory/start up issues
 # we increase the timeout from the default (15s) to avoid 'Connection reset by peer' errors that may be due to a timeout
-RUN pip install --no-cache-dir --timeout=150 apache-beam[gcp]==2.77.0
+#
+# Pipeline code imports pandas and nltk without listing them in
+# dataflow_flex_requirements.txt, because the Beam SDK container that Dataflow workers
+# run already has both. This image must install them itself: without pandas the
+# pipeline modules fail to import, and collect_all_pipeline_classes() skips a module
+# that fails to import instead of raising. The constraints file is the package list of
+# that worker container, so this step installs the versions the workers run. Beam uses
+# the build package to build the sdist it stages to workers.
+ARG BEAM_VERSION=2.77.0
+RUN pip install --no-cache-dir --timeout=150 \
+    --constraint https://raw.githubusercontent.com/apache/beam/v${BEAM_VERSION}/sdks/python/container/py311/base_image_requirements.txt \
+    apache-beam[gcp]==${BEAM_VERSION} pandas nltk build
 RUN pip install --no-cache-dir ${WORKDIR}/.
 
 COPY . ${WORKDIR}
@@ -53,3 +74,5 @@ ENV FLEX_TEMPLATE_PYTHON_PY_FILE="${WORKDIR}/pipeline_runner.py"
 # PIP_NO_DEPS needs to be set to True to prevent the dependencies from being installed again,
 # this is needed to prevent worker memory/start up issues
 ENV PIP_NO_DEPS=True
+
+ENTRYPOINT ["/opt/google/dataflow/python_template_launcher"]
