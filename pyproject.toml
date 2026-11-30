@@ -27,7 +27,6 @@ dependencies = [
     "opentelemetry-instrumentation-requests",
     "opentelemetry-instrumentation-sqlalchemy",
     "opentelemetry-semantic-conventions",
-    "opentelemetry-propagator-gcp",
     # TODO(#18145): Remove pin once migration 94563473c612 is fixed to not
     # pass primary_key=True to op.add_column(). Alembic 1.18.2+ emits
     # PRIMARY KEY inline in ADD COLUMN, breaking tables with existing PKs.
@@ -42,7 +41,6 @@ dependencies = [
     # values generated for every record.
     "Faker==40.43.0",
     "Flask-Limiter",
-    "Flask-SQLAlchemy-Session",
     "Flask-WTF",
     "flask-smorest",
     "pyyaml",
@@ -61,7 +59,6 @@ dependencies = [
     "google-cloud-build",
     "google-cloud-dataflow-client",
     "google-cloud-datastore",
-    "google-cloud-discoveryengine",
     "google-cloud-firestore",
     "google-cloud-logging",
     "google-cloud-monitoring",
@@ -72,7 +69,6 @@ dependencies = [
     "google-cloud-secret-manager",
     # Version must be at least 2.18.2 to mitigate apache-beam issue
     "google-cloud-storage>=2.18.2",
-    "google-cloud-trace",
     "attrs",
     "requests",
     "pytz",
@@ -85,7 +81,6 @@ dependencies = [
     "progress",
     "pandas-gbq",
     "sendgrid",
-    "psutil",
     "psycogreen",
     "marshmallow",
     "pydantic",
@@ -97,7 +92,6 @@ dependencies = [
     "openpyxl",
     "analytics-python",
     "redis",
-    "pyarrow",
     # TODO(#59007): Upgrade to auth0-python>=5 - requires fixing breaking API
     # changes (auth0.exceptions and auth0.rest module paths have changed).
     "auth0-python<5",
@@ -107,7 +101,6 @@ dependencies = [
     "paramiko==3.5.1",
     "tqdm",
     "aiolimiter",
-    "linearmodels",
     "jsonschema",
     "proto-plus",
     "nltk",
@@ -120,14 +113,12 @@ dependencies = [
     "PyGithub",
     "xlsxwriter",
     "twilio",
-    "urllib3",
+    # TODO(#21447) Unpin urllib3 when worker signal 11 failure is fixed
+    "urllib3==2.8.0",
     "xlrd",
     "snapshottest",
-    "cachetools",
     "functions-framework",
     "cloudevents",
-    "quart",
-    "hypercorn",
     "vertexai",
     "asyncpg",
     "pygit2",
@@ -140,9 +131,6 @@ dependencies = [
     "regex==2024.11.6",
     "pymssql",
     "anthropic[vertex]",
-    # llama_index and openai are tightly coupled, so we pin them together
-    "llama_index>=0.13.1",
-    "openai>=1.99.8",
     # litellm PyPI package was compromised in v1.82.7-1.82.8 (see
     # https://www.stepsecurity.io/blog/litellm-credential-stealer-hidden-in-pypi-wheel).
     # litellm's security team has since confirmed v1.83.0+ (rebuilt CI/CD
@@ -159,7 +147,6 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "mypy-protobuf",
-    "autopep8",
     "mock",
     "pytest",
     "pytest-xdist",
@@ -168,7 +155,6 @@ dev = [
     # addressed or we migrate to ty.
     "mypy==2.3.1",
     "bandit",
-    "coveralls",
     # This should always be pinned to the latest version officially supported by Dataflow
     "apache-beam[gcp]==2.77.0",
     # Pinned in dataflow_flex_requirements.txt for Dataflow workers; declared here so
@@ -185,20 +171,15 @@ dev = [
     "deepdiff",
     "fakeredis",
     "freezegun",
-    "ipdb",
     "jupyter",
-    "orjson",
     "pytest-alembic",
     "parameterized",
-    "google-api-python-client",
-    "google-auth-httplib2",
     "google-auth-oauthlib",
     "google-genai",
     "gspread",
     # Note: Update the `black` version in `.pre-commit-config.yaml` whenever this is updated
     "black[jupyter]==22.3.0",
     "pre-commit",
-    "proto-plus",
     # Used by attended state tooling that has to drive a browser. A dev extra on
     # purpose, and permanently so: it pulls a Chromium build that has no place in
     # the deployed image. Needs `uv run playwright install chromium`.
@@ -208,18 +189,12 @@ dev = [
     # its own requirements.txt, not this file. A dev extra so tests and type checking
     # can reach it without shipping it in the deployed app image.
     "py7zr",
-    "rope",
-    "tabula-py",
     "types-beautifulsoup4",
-    "types-cachetools",
     "types-defusedxml",
     # TODO(#60465): Un-pin when airflow environment is upgraded to a compatible version
     "types-dateparser==1.2.2.20250809",
-    "types-freezegun",
     "types-grpcio",
-    "types-html5lib",
     "types-httplib2",
-    "types-itsdangerous",
     "types-jsonschema",
     "types-mock",
     "types-networkx",
@@ -238,50 +213,33 @@ dev = [
     "types-pysftp",
     # TODO(https://github.com/getsentry/responses/issues/556): Unpin once responses package ships a version that doesn't break mypy
     "responses==0.20.0",
-    "shellcheck-py",
     # appnope is Mac specific, included to prevent it from being dropped from lock file
     "appnope==0.1.3; sys_platform == 'darwin'",
     # recidiviz-research dependencies
     "censusdata",
     "censusgeocode",
-    "Cycler",
     "fuzzywuzzy",
     "geopandas>=1.1.2",
     "geopy",
-    "h2o",
-    "jupyter-client",
-    "jupyter-console",
-    "jupyter-core",
-    "jupyterlab",
     "ipython",
     "lifelines",
     "linearmodels",
     "looker-sdk",
-    "nbautoexport",
-    "notebook",
     # TODO(#94286): Remove the <2.0.0 pin once recidiviz/tools/mcp/data_lineage/server.py
     # is migrated to the mcp>=2.0.0 API.
     "mcp<2.0.0",
-    "pandasql",
     "pgeocode",
     "plotly",
     "plotnine",
-    "pymssql",
-    "pytest_asyncio",
     "scikit-learn",
     "sentry-cli",
     "shapely>=2.0.0",
-    "SyntheticControlMethods",
-    "ydata-profiling",
-    # TODO(#21447) Unpin urllib3 when worker signal 11 failure is fixed
-    "urllib3==2.8.0",
     "docker",
     "docker-stubs",
     "types-tabulate",
     "types-openpyxl",
     "ndjson",
     "nbconvert>=6.5.1",
-    "xlsxwriter",
 ]
 
 # Build backend for PEP 517 compliance. Hatchling is a modern, lightweight build

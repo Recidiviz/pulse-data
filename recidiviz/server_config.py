@@ -131,7 +131,7 @@ def initialize_scoped_sessions(app: Flask) -> None:
     try:
         # Note: this only sets up scoped sessions for the Case Triage schema. If endpoints using other
         # schemas end up deciding to use scoped sessions, setup_scoped_sessions can be modified to
-        # accept+bind more schemas: https://github.com/dtheodor/flask-sqlalchemy-session/issues/4
+        # accept+bind more schemas.
         setup_scoped_sessions(app, SchemaType.CASE_TRIAGE)
     except BaseException as e:
         logging.error(e)

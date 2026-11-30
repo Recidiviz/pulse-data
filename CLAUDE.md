@@ -84,7 +84,7 @@ See the **Data privacy** rule above — never query ME or CA data.
 
 - SQLAlchemy for database ORM (version pinned <2.0.0)
 - Apache Beam for data processing pipelines
-- Flask for web applications with Flask-SQLAlchemy-Session
+- Flask for web applications
 - Google Cloud Platform integration throughout
 - State-specific ingest configurations in `recidiviz/ingest/direct/regions/`
 
