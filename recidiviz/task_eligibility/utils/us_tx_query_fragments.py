@@ -827,8 +827,8 @@ END AS contact_type,"""
 def _us_tx_no_records_fallback_select(
     *, criteria: str, fallback_population_cte: str
 ) -> str:
-    """Returns a SQL SELECT ... FROM producing a "No records found" fallback row
-    for every person in fallback_population_cte.
+    """Returns a SQL SELECT ... FROM producing a "No records found" fallback row,
+    with a NULL event_date, for every person in fallback_population_cte.
 
     Caller is responsible for appending the LEFT JOIN/WHERE that excludes clients
     with real data for that case notes section, to complete the UNION ALL block.
@@ -848,30 +848,37 @@ def _us_tx_no_records_fallback_select(
         "{criteria}"                                                    AS criteria,
         "No records found"                                              AS note_title,
         "If this is inconsistent with OIMS, please let us know via feedback@recidiviz.org or the browser's chat feature."                          AS note_body,
-        CAST(CURRENT_DATE('US/Eastern') AS DATE)                        AS event_date,
+        CAST(NULL AS DATE)                                              AS event_date,
     FROM (SELECT DISTINCT person_id FROM {fallback_population_cte}) fallback_clients"""
+
+
+_US_TX_CURRENT_FEES_CRITERIA = "Current Fees"
 
 
 def us_tx_fines_fees_balances_case_notes(*, fallback_population_cte: str) -> str:
     """Returns a SQL fragment selecting active fines/fees balances as case notes.
 
-    Produces one row per active fee type with a non-zero assessed amount, plus a
-    "No records found" fallback row for every person in fallback_population_cte
-    with no qualifying fee records.
-    Columns: person_id, criteria ("Current Fees"), note_title (fee type), note_body (assessed amount and remaining balance), event_date (date of last fee-related interaction).
+    Produces one row per active fee type with a non-zero assessed amount. A person
+    whose fee records all show $0 assessed gets a single "No balance due" row
+    instead, and a person in fallback_population_cte with no fee records at all
+    gets a "No records found" row.
+    Columns: person_id, criteria ("Current Fees"), note_title (fee type), note_body (assessed amount and remaining balance), event_date (always NULL).
+
+    The fee data has no date for when a balance last changed, so every row leaves
+    event_date NULL. The Workflows sidebar shows a NULL date as "Unknown" unless the
+    opportunity sets hideUnknownCaseNoteDates in recidiviz-dashboards.
 
     Args:
         fallback_population_cte: Name of a CTE that covers eligible clients for an
             opportunity, or all clients with a task eligibility span, depending on
-            the caller. Only people in this population who lack matching fee
-            records get the "No records found" fallback row. Should be the same
-            CTE name passed as filtered_tes_cte to array_agg_case_notes_by_person_id
-            for this view.
+            the caller. Only people in this population who have no fee records get
+            the "No records found" fallback row. Should be the same CTE name passed
+            as filtered_tes_cte to array_agg_case_notes_by_person_id for this view.
     """
     return f"""
     SELECT
         person_id,
-        "Current Fees"                                                  AS criteria,
+        "{_US_TX_CURRENT_FEES_CRITERIA}"                                AS criteria,
         -- Ex: 'CRIME VICTIM FUND' --> 'Crime victim fund'
         INITCAP(fee_type)                                               AS note_title,
         -- Ex: 'Amount assessed: $600.00 | Balance remaining: $20.00'
@@ -879,44 +886,41 @@ def us_tx_fines_fees_balances_case_notes(*, fallback_population_cte: str) -> str
             "Amount assessed: ", FORMAT("$%.2f", assessed_amount),
             " | Balance remaining: ", FORMAT("$%.2f", unpaid_balance)
         )                                                               AS note_body,
-        -- fees.start_date surfaces the current date for the time being, but when fees sessions are hydrated with real spans, the start_date will represent the start of the current span, basically indicating the last time a fee was assessed, changed, or paid.
-        -- TODO(#78182): Hydrate fees sessions data with real spans and remove above comment.
-        fees.start_date                                                 AS event_date,
+        CAST(NULL AS DATE)                                              AS event_date,
     FROM `{{project_id}}.analyst_data.us_tx_fines_fees_sessions_preprocessed` fees
     WHERE state_code = "US_TX"
         AND CURRENT_DATE('US/Eastern') BETWEEN start_date AND {nonnull_end_date_clause('end_date')}
-        AND fee_type NOT IN ("ALL", "ALL_NON_RESTITUTION")
         AND assessed_amount != 0
+
+    -- A TX client whose fee records all show $0 assessed gets one note saying so,
+    -- rather than "No records found", which is reserved for clients with no fee records.
+    UNION ALL
+
+    SELECT
+        person_id,
+        "{_US_TX_CURRENT_FEES_CRITERIA}"                                AS criteria,
+        "No balance due"                                                AS note_title,
+        "$0.00 owed across all fees"                                    AS note_body,
+        CAST(NULL AS DATE)                                              AS event_date,
+    FROM `{{project_id}}.analyst_data.us_tx_fines_fees_sessions_preprocessed` fees
+    WHERE state_code = "US_TX"
+        AND CURRENT_DATE('US/Eastern') BETWEEN start_date AND {nonnull_end_date_clause('end_date')}
+    GROUP BY person_id
+    HAVING LOGICAL_AND(assessed_amount = 0)
 
     -- If a TX client does not have fee balances data, then we implement the no-records fallback JSON.
     UNION ALL
 
     {_us_tx_no_records_fallback_select(
-        criteria="Current Fees", fallback_population_cte=fallback_population_cte
+        criteria=_US_TX_CURRENT_FEES_CRITERIA, fallback_population_cte=fallback_population_cte
     )}
     LEFT JOIN (
         SELECT DISTINCT person_id
         FROM `{{project_id}}.analyst_data.us_tx_fines_fees_sessions_preprocessed`
         WHERE state_code = "US_TX"
             AND CURRENT_DATE('US/Eastern') BETWEEN start_date AND {nonnull_end_date_clause('end_date')}
-            AND fee_type NOT IN ("ALL", "ALL_NON_RESTITUTION")
-            AND assessed_amount != 0
     ) has_fees USING (person_id)
     WHERE has_fees.person_id IS NULL"""
-
-
-def us_tx_fee_type_case_sql(*, column: str) -> str:
-    """Returns a CASE expression mapping FTRN_TRANS_TYPE single-letter codes to full fee type names, for use in us_tx_fines_fees_recent_payments_case_notes().
-    Used specifically for the TARCDZ_TPFEES_TRANS table, which stores all fee transactions for parole clients.
-    """
-    return f"""CASE {column}
-        WHEN 'C' THEN 'Crime Victim Fund'
-        WHEN 'S' THEN 'Supervision'
-        WHEN 'E' THEN 'Post Secondary Education Reimbursement'
-        WHEN 'P' THEN 'Sexual Assault Program'
-        WHEN 'R' THEN 'Restitution'
-        ELSE NULL
-    END"""
 
 
 # Acronyms in US_TX employer names that INITCAP would otherwise turn into ordinary
