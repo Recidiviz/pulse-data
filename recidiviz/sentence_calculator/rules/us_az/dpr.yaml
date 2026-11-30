@@ -41,6 +41,17 @@ credit_rates:
       min_term: always
     statute: ARS 41-1604.07
 
+# Sanctions the credit ledger accepts: Parole Class III stops release credits
+# for its days, counted as real calendar days from the hearing date, and
+# sanctions with overlapping hearing dates stack end to end as the training
+# teaches. Each forfeiture takes at most the credits held on the day of its
+# violation, as ADCRR's electronic calculation does.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether sanctions
+# ACIS marks concurrent overlap instead of stacking, and whether the mandatory
+# five-day forfeiture's shortfall comes out of later credits.
+earning_stops:
+  kinds: [PAROLE_CLASS_III]
+
 # The dates follow the Truth in Sentencing steps with the faster rate, and
 # carry the DP prefix ADCRR gives them. The community supervision term is
 # computed as for Truth in Sentencing.

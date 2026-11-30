@@ -37,6 +37,7 @@
       "type": "array",
       "items": { "$ref": "#/$defs/earned_credit" }
     },
+    "earning_stops": { "$ref": "#/$defs/earning_stops" },
     "projected_dates": {
       "type": "object",
       "additionalProperties": {
@@ -105,6 +106,18 @@
         "unit": { "enum": ["DAY", "MONTH"] },
         "applies_to": { "$ref": "#/$defs/applies_to" },
         "statute": { "type": "string" }
+      }
+    },
+    "earning_stops": {
+      "type": "object",
+      "required": ["kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        }
       }
     },
     "credit_cap": {

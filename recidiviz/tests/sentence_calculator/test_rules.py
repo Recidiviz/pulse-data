@@ -45,6 +45,7 @@ from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
+    EarningStopsRule,
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
@@ -52,7 +53,10 @@ from recidiviz.sentence_calculator.models.rules import (
     expression_variable_names,
     parse_state_conditions,
 )
-from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaEarningStopKind,
+    ArizonaPerson,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaCreditType,
     NevadaOffenseCategory,
@@ -109,6 +113,7 @@ def _law_regime(
         credit_rates=credit_rates,
         credit_caps=credit_caps,
         earned_credits=[],
+        earning_stops=None,
         projected_dates=projected_dates,
     )
 
@@ -138,6 +143,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions=shared_conditions,
         )
 
@@ -217,6 +223,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 credit_rates=[],
                 credit_caps=[],
                 earned_credits=[],
+                earning_stops=None,
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -264,6 +271,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions=shared_conditions,
         )
 
@@ -354,6 +362,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     )
                 ],
                 earned_credits=[],
+                earning_stops=None,
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -415,6 +424,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -458,6 +468,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -489,6 +500,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=ArizonaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -517,6 +529,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -531,6 +544,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=_PersonNamedLikeAValue,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -543,6 +557,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -552,6 +567,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -560,6 +576,38 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             regime.months_to_days,
         )
 
+    def test_parse_earning_stops(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_earning_stops.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            EarningStopsRule(
+                kinds=frozenset({ArizonaEarningStopKind.PAROLE_CLASS_III})
+            ),
+            regime.earning_stops,
+        )
+
+    def test_parse_unknown_stop_kind_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^earning_stops names kind \[LOCKDOWN\], but the state's kinds are "
+            r"\['PAROLE_CLASS_III'\]\.$",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_unknown_stop_kind.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
+                shared_conditions={},
+            )
+
     def test_parse_short_months_to_days_table_fails_schema(self) -> None:
         with self.assertRaisesRegex(ValidationError, r"is too short"):
             LawRegime.from_yaml(
@@ -567,6 +615,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -576,6 +625,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -636,6 +686,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -657,6 +708,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -671,6 +723,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -687,6 +740,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -701,6 +755,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -742,6 +797,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -763,6 +819,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -775,6 +832,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -790,6 +848,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -806,6 +865,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -818,6 +878,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -836,6 +897,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -854,6 +916,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -872,6 +935,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -914,6 +978,7 @@ term_multipliers:
                     sentence_class=NevadaSentence,
                     person_class=NevadaPerson,
                     credit_type_class=NevadaCreditType,
+                    earning_stop_kind_class=ArizonaEarningStopKind,
                     shared_conditions={},
                 )
 
@@ -931,6 +996,7 @@ term_multipliers:
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -946,6 +1012,7 @@ term_multipliers:
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -961,6 +1028,7 @@ term_multipliers:
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={"not_violent_or_sex": _CATEGORY_E},
             )
 
@@ -970,6 +1038,7 @@ term_multipliers:
             sentence_class=NevadaSentence,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -983,6 +1052,7 @@ term_multipliers:
             sentence_class=_SentenceWithOffenseDate,
             person_class=NevadaPerson,
             credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
             shared_conditions={},
         )
 
@@ -1014,6 +1084,7 @@ term_multipliers:
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -1046,6 +1117,7 @@ term_multipliers:
                 sentence_class=NevadaSentence,
                 person_class=NevadaPerson,
                 credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
 
@@ -2103,8 +2175,31 @@ class TestMonthsToDays(unittest.TestCase):
             credit_rates=[],
             credit_caps=[],
             earned_credits=[],
+            earning_stops=None,
             projected_dates={},
         )
+
+    def test_earning_stops_without_credit_rates_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has earning_stops but no credit_rates, so "
+            r"there are no credits to stop\. Add credit_rates or remove "
+            r"earning_stops\.$",
+        ):
+            attr.evolve(
+                self._regime(months_to_days=None, use_calendar_term_conversion=True),
+                earning_stops=EarningStopsRule(
+                    kinds=frozenset({ArizonaEarningStopKind.PAROLE_CLASS_III})
+                ),
+            )
+
+    def test_earning_stops_with_no_kinds_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^earning_stops lists no kinds of stops\. List one or more in its kinds "
+            r"field in the YAML\.$",
+        ):
+            EarningStopsRule(kinds=frozenset())
 
     def test_table_with_flat_conversion(self) -> None:
         regime = self._regime(

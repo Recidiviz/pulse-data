@@ -80,6 +80,7 @@ from recidiviz.sentence_calculator.models.conditions import (
 )
 from recidiviz.sentence_calculator.models.inputs import (
     CreditType,
+    EarningStopKind,
     Person,
     Sentence,
     TermType,
@@ -734,6 +735,44 @@ class CreditRateRule:
 
 
 @attr.define(frozen=True, kw_only=True)
+class EarningStopsRule:
+    """Which sanctions stop a sentence's release credits under a regime. A
+    regime without this block accepts no earning stops at all."""
+
+    kinds: frozenset[EarningStopKind] = attr.ib(
+        validator=attr_validators.is_frozenset_of(EarningStopKind)
+    )
+    """The kinds of sanction that stop earning. A stop of any other kind is
+    rejected."""
+
+    def __attrs_post_init__(self) -> None:
+        if not self.kinds:
+            raise ValueError(
+                "earning_stops lists no kinds of stops. List one or more in its "
+                "kinds field in the YAML."
+            )
+
+    @classmethod
+    def from_yaml_dict(
+        cls, yaml_dict: YAMLDict, *, kind_class: type[EarningStopKind]
+    ) -> "EarningStopsRule":
+        """Returns the EarningStopsRule defined by a regime's earning_stops, with
+        each kind parsed as the state's kind_class."""
+        kinds = set()
+        for kind in yaml_dict.pop_list("kinds", str):
+            try:
+                kinds.add(kind_class(kind))
+            except ValueError as e:
+                raise ValueError(
+                    f"earning_stops names kind [{kind}], but the state's kinds are "
+                    f"{[k.value for k in kind_class]}."
+                ) from e
+        rule = EarningStopsRule(kinds=frozenset(kinds))
+        _check_no_unexpected_keys(yaml_dict, location="earning_stops")
+        return rule
+
+
+@attr.define(frozen=True, kw_only=True)
 class CreditCapRule:
     """A ceiling on the credits a sentence can earn against its terms."""
 
@@ -1193,6 +1232,13 @@ class LawRegime:
     """Rules for the credits the state has recorded. For each sentence and credit,
     the first rule that covers the credit's type and whose conditions the sentence
     meets decides whether and how the credit reduces the sentence."""
+    earning_stops: EarningStopsRule | None = attr.ib(
+        validator=attr.validators.optional(
+            attr.validators.instance_of(EarningStopsRule)
+        )
+    )
+    """The sanctions that stop the credits from credit_rates for a number of
+    days, or None for a regime that accepts no earning stops."""
 
     projected_dates: dict[str, list[DateFormulaRule]] = attr.ib(
         validator=attr_validators.is_dict_where_each(
@@ -1336,6 +1382,12 @@ class LawRegime:
                 f"there are no credits to cap. Add credit_rates or remove "
                 f"credit_caps."
             )
+        if self.earning_stops is not None and not self.credit_rates:
+            raise ValueError(
+                f"Law regime [{self.name}] has earning_stops but no credit_rates, "
+                f"so there are no credits to stop. Add credit_rates or remove "
+                f"earning_stops."
+            )
         _check_rule_order(
             regime_name=self.name,
             section="term_multipliers",
@@ -1431,6 +1483,7 @@ class LawRegime:
         sentence_class: type[Sentence],
         person_class: type[Person],
         credit_type_class: type[CreditType],
+        earning_stop_kind_class: type[EarningStopKind],
         shared_conditions: Mapping[str, Condition],
     ) -> "LawRegime":
         """Returns the LawRegime defined in the YAML file at yaml_path, after
@@ -1445,6 +1498,8 @@ class LawRegime:
                 fields a projected date's conditions can compare.
             credit_type_class: The enum of the regime's state's earned credit
                 types, which the earned_credits rules name.
+            earning_stop_kind_class: The EarningStopKind subclass for the
+                regime's state, whose members earning_stops can name.
             shared_conditions: The state's named conditions, which the regime's
                 conditions can refer to.
         """
@@ -1501,6 +1556,14 @@ class LawRegime:
                 )
                 for rule_dict in yaml_dict.pop_dicts_optional("earned_credits") or []
             ],
+            earning_stops=(
+                EarningStopsRule.from_yaml_dict(
+                    earning_stops_dict, kind_class=earning_stop_kind_class
+                )
+                if (earning_stops_dict := yaml_dict.pop_dict_optional("earning_stops"))
+                is not None
+                else None
+            ),
             projected_dates=_parse_projected_dates(
                 yaml_dict.pop_dict_optional("projected_dates") or YAMLDict({}),
                 values_parser=values_parser,

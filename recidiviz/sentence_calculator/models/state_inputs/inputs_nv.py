@@ -25,12 +25,18 @@ from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
     NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY,
     CreditType,
+    EarningStopKind,
     OffenseCategory,
     OffenseGroup,
     Person,
     Sentence,
 )
 from recidiviz.utils.types import assert_type
+
+
+class NevadaEarningStopKind(EarningStopKind):
+    """The sanctions during which a Nevada sentence earns no credits. Nevada's
+    regimes record none yet, so this enum has no members."""
 
 
 class NevadaOffenseCategory(OffenseCategory):

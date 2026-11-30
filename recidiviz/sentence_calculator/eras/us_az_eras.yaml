@@ -28,8 +28,9 @@ eras:
     regime: NEW_CODE_A_B
 
   # TODO(OBT-56089): The New Code training slides give offenses before 1986-08-13
-  # mandatory release, while ADCRR's electronic calculation and the exception
-  # statutes switch to provisional release here. Confirm with TCU.
+  # mandatory release. ADCRR's electronic calculation, the exception statutes,
+  # and the PRD all switch to provisional release here, so provisional is the
+  # likely answer. The regime keeps mandatory release until TCU confirms.
   - name: NEW_CODE_B
     description: >-
       Provisional release replaced mandatory release under the exception

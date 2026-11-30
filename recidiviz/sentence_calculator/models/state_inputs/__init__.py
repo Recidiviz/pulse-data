@@ -26,6 +26,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     CreditTarget,
     CreditType,
     EarnedCredit,
+    EarningStopKind,
     OffenseCategory,
     OffenseGroup,
     Person,
@@ -36,6 +37,7 @@ from recidiviz.sentence_calculator.models.inputs import (
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaCreditType,
+    ArizonaEarningStopKind,
     ArizonaOffenseCategory,
     ArizonaOffenseGroup,
     ArizonaPerson,
@@ -43,6 +45,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaCreditType,
+    NevadaEarningStopKind,
     NevadaOffenseCategory,
     NevadaOffenseGroup,
     NevadaPerson,
@@ -71,6 +74,8 @@ class _StateInputTypes:
 
     credit_type_type: type[CreditType]
     """The enum for the credit_type of the state's earned credits."""
+    earning_stop_kind_type: type[EarningStopKind]
+    """The enum for the kinds of sanction that stop a sentence's credits."""
 
 
 # Supporting a new state means adding its types here.
@@ -81,6 +86,7 @@ _STATE_INPUT_TYPES: dict[StateCode, _StateInputTypes] = {
         offense_group_type=ArizonaOffenseGroup,
         person_class=ArizonaPerson,
         credit_type_type=ArizonaCreditType,
+        earning_stop_kind_type=ArizonaEarningStopKind,
     ),
     StateCode.US_NV: _StateInputTypes(
         sentence_class=NevadaSentence,
@@ -88,6 +94,7 @@ _STATE_INPUT_TYPES: dict[StateCode, _StateInputTypes] = {
         offense_group_type=NevadaOffenseGroup,
         person_class=NevadaPerson,
         credit_type_type=NevadaCreditType,
+        earning_stop_kind_type=NevadaEarningStopKind,
     ),
 }
 
@@ -201,3 +208,8 @@ def create_earned_credit(
         date_range_end_date=date_range_end_date,
         specified_terms=specified_terms,
     )
+
+
+def earning_stop_kind_class(state_code: StateCode) -> type[EarningStopKind]:
+    """Returns the EarningStopKind subclass state_code's earning stops use."""
+    return _state_input_types(state_code).earning_stop_kind_type

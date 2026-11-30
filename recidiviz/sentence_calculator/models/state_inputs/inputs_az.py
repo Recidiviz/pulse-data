@@ -23,6 +23,7 @@ import attr
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
     CreditType,
+    EarningStopKind,
     OffenseCategory,
     OffenseGroup,
     Person,
@@ -62,6 +63,15 @@ class ArizonaOffenseGroup(OffenseGroup):
 class ArizonaCreditType(CreditType):
     """Arizona's earned credit types. Arizona's law regimes don't use recorded
     credits yet, so this has no members and building an Arizona credit raises."""
+
+
+class ArizonaEarningStopKind(EarningStopKind):
+    """The sanctions during which an Arizona sentence earns no release
+    credits."""
+
+    PAROLE_CLASS_III = "PAROLE_CLASS_III"
+    """Placement in Parole Class III for a number of days, imposed in 30-day
+    blocks at a disciplinary hearing."""
 
 
 @attr.define(frozen=True, kw_only=True)

@@ -29,6 +29,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaCreditType,
+    NevadaEarningStopKind,
     NevadaPerson,
     NevadaSentence,
 )
@@ -46,6 +47,9 @@ _SENTENCE_CLASS_PATH = (
 _PERSON_CLASS_PATH = "recidiviz.sentence_calculator.models.state_inputs.person_class"
 _CREDIT_TYPE_CLASS_PATH = (
     "recidiviz.sentence_calculator.models.state_inputs.credit_type_class"
+)
+_EARNING_STOP_KIND_CLASS_PATH = (
+    "recidiviz.sentence_calculator.models.state_inputs.earning_stop_kind_class"
 )
 _STATE_RULES_DIR_PATH = "recidiviz.sentence_calculator.rules.loader._state_rules_dir"
 
@@ -87,11 +91,16 @@ class TestLoadLawRegime(unittest.TestCase):
         )
         self.person_class_patcher.start()
         self.credit_type_class_patcher.start()
+        self.earning_stop_kind_class_patcher = mock.patch(
+            _EARNING_STOP_KIND_CLASS_PATH, return_value=NevadaEarningStopKind
+        )
+        self.earning_stop_kind_class_patcher.start()
 
     def tearDown(self) -> None:
         self.sentence_class_patcher.stop()
         self.person_class_patcher.stop()
         self.credit_type_class_patcher.stop()
+        self.earning_stop_kind_class_patcher.stop()
 
     def test_load_regime(self) -> None:
         with mock.patch(

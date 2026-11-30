@@ -65,8 +65,10 @@ credit_rates:
 # TODO(OBT-56088): The worksheet subtracts six calendar months while ADCRR's
 # electronic calculation subtracts 180 days. Confirm which to follow with TCU.
 # TODO(OBT-56089): The sources disagree on whether offenses from 1985-08-07 through
-# 1986-08-12 get mandatory release or provisional release. This file gives them
-# mandatory release. Confirm with TCU.
+# 1986-08-12 get mandatory release or provisional release. The training slides say
+# mandatory; the electronic calculation, the exception statutes, and the PRD say
+# provisional, so provisional is the likely answer. This file gives them mandatory
+# release until TCU confirms.
 projected_dates:
   sentence_begin_date:
     description: >-

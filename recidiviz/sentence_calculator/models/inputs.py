@@ -81,6 +81,61 @@ class CreditType(Enum, metaclass=_ABCEnumMeta):
     """
 
 
+class EarningStopKind(Enum, metaclass=_ABCEnumMeta):
+    """Abstract base for state-specific enums of the sanctions during which a
+    sentence earns no release credits.
+
+    Defines no members itself. Each state supplies its own concrete kinds, and
+    a regime's earning_stops block names the ones it accepts.
+    """
+
+
+@attr.define(frozen=True, kw_only=True)
+class EarningStop:
+    """A sanction that stops a sentence's release credits for a number of days,
+    counted as real calendar days from the day it takes effect. A regime whose
+    sentences start earning late says so in its own rules; that is not a
+    stop."""
+
+    sentence_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The sentence whose earning stops. A sanction that stops more than one
+    sentence is one record per sentence."""
+
+    kind: EarningStopKind = attr.ib(
+        validator=attr.validators.instance_of(EarningStopKind)
+    )
+    """What kind of sanction this is, as the state's EarningStopKind subclass."""
+
+    start_date: date = attr.ib(validator=attr_validators.is_date)
+    """The day earning stops: the hearing date the sanction was imposed on."""
+
+    days: int = attr.ib(validator=attr_validators.is_positive_int)
+    """How many days earning stops for. Days later rescinded are not counted."""
+
+    source_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier of the record the sanction came from, for the trace."""
+
+
+@attr.define(frozen=True, kw_only=True)
+class CreditForfeiture:
+    """Release credits a sentence loses because of a violation."""
+
+    sentence_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The sentence the credits come off. A forfeiture comes off one sentence
+    only."""
+
+    date: date = attr.ib(validator=attr_validators.is_date)
+    """The day of the violation, which bounds the credits the forfeiture can
+    take."""
+
+    days: int = attr.ib(validator=attr_validators.is_positive_int)
+    """How many credit days are forfeited. Days later restored are not
+    counted."""
+
+    source_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier of the record the forfeiture came from, for the trace."""
+
+
 class SentenceType(Enum):
     """Type of sentence.
 

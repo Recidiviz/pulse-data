@@ -910,6 +910,7 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             credit_rates=[],
             credit_caps=[],
             earned_credits=[],
+            earning_stops=None,
             projected_dates={},
         )
         history = EarnedCreditHistory(
