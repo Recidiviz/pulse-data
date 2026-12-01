@@ -20,6 +20,7 @@ import os
 from typing import List, Set
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.file_system import is_non_empty_code_directory
 from recidiviz.ingest.direct import direct_ingest_regions, regions
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
@@ -89,6 +90,17 @@ def get_direct_ingest_states_launched_in_env() -> List[StateCode]:
         if direct_ingest_regions.get_direct_ingest_region(
             state_code.value.lower()
         ).is_ingest_launched_in_env()
+    ]
+
+
+def get_direct_ingest_tenants_launched_in_env() -> List[Tenant]:
+    """Returns the Tenant for each state that has direct ingest launched in the
+    environment, for code that treats the launched regions as data namespaces
+    rather than as US states.
+    """
+    return [
+        Tenant.from_state_code(state_code)
+        for state_code in get_direct_ingest_states_launched_in_env()
     ]
 
 

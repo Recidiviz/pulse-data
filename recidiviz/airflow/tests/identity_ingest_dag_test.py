@@ -36,6 +36,7 @@ from recidiviz.airflow.tests.utils.dag_helper_functions import (
     fake_operator_with_return_value,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.pipelines.ingest.activity.pipeline_utils import (
     DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE,
 )
@@ -65,12 +66,12 @@ class TestIdentityIngestDag(AirflowIntegrationTest):
 
     def setUp(self) -> None:
         super().setUp()
-        self.launched_states_patcher = patch(
+        self.launched_tenants_patcher = patch(
             "recidiviz.airflow.dags.identity_ingest_dag."
-            "get_direct_ingest_states_launched_in_env",
-            MagicMock(return_value=[StateCode.US_XX, StateCode.US_YY]),
+            "get_direct_ingest_tenants_launched_in_env",
+            MagicMock(return_value=[Tenant.US_XX, Tenant.US_YY]),
         )
-        self.launched_states_patcher.start()
+        self.launched_tenants_patcher.start()
 
         self.ingest_regions_patcher = patch.dict(
             DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE,
@@ -106,7 +107,7 @@ class TestIdentityIngestDag(AirflowIntegrationTest):
         self.dataflow_operator_patcher.start()
 
     def tearDown(self) -> None:
-        self.launched_states_patcher.stop()
+        self.launched_tenants_patcher.stop()
         self.ingest_regions_patcher.stop()
         self.cloud_sql_operator_patcher.stop()
         self.kubernetes_pod_operator_patcher.stop()

@@ -66,6 +66,7 @@ from recidiviz.airflow.dags.utils.source_table_tasks import (
     execute_update_big_query_table_schemata,
     execute_validate_source_table_datasets,
 )
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
     get_direct_ingest_states_launched_in_env,
 )
@@ -220,8 +221,10 @@ def dataflow_pipeline_branches_by_state() -> Dict[str, TaskGroup]:
         with TaskGroup(
             f"{state_code.value}_dataflow_pipelines"
         ) as state_pipelines_group:
+            # TODO(OBT-57285): Iterate tenants directly in this DAG instead of
+            # converting here.
             ingest_group = create_single_ingest_pipeline_group(
-                state_code=state_code,
+                tenant=Tenant.from_state_code(state_code),
                 pipeline_type=IngestPipelineType.ACTIVITY,
                 delegate_class=IngestDataflowPipelineTaskGroupDelegate,
             )

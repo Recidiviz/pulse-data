@@ -92,7 +92,7 @@ def _delegate_class_for_pipeline_type(
 
 
 def _create_test_single_ingest_pipeline_group_dag(
-    state_code: StateCode, pipeline_type: IngestPipelineType
+    tenant: Tenant, pipeline_type: IngestPipelineType
 ) -> DAG:
     @dag(
         dag_id=_TEST_DAG_ID,
@@ -102,7 +102,7 @@ def _create_test_single_ingest_pipeline_group_dag(
     )
     def test_single_ingest_pipeline_group_dag() -> None:
         create_single_ingest_pipeline_group(
-            state_code=state_code,
+            tenant=tenant,
             pipeline_type=pipeline_type,
             delegate_class=_delegate_class_for_pipeline_type(pipeline_type),
         ) >> EmptyOperator(task_id=_DOWNSTREAM_TASK_ID)
@@ -209,10 +209,10 @@ class TestHasLaunchableIngestViews(unittest.TestCase):
         # The fake region has activity views but no identity views in staging, so
         # each pipeline type reads a different flag value.
         self.assertTrue(
-            _has_launchable_ingest_views(StateCode.US_XX, IngestPipelineType.ACTIVITY)
+            _has_launchable_ingest_views(Tenant.US_XX, IngestPipelineType.ACTIVITY)
         )
         self.assertFalse(
-            _has_launchable_ingest_views(StateCode.US_XX, IngestPipelineType.IDENTITY)
+            _has_launchable_ingest_views(Tenant.US_XX, IngestPipelineType.IDENTITY)
         )
 
 
@@ -251,7 +251,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
         """Tests that dataflow_pipeline triggers the proper script."""
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         task_group_id = "ingest.us-xx-ingest-pipeline"
@@ -269,7 +269,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
         """Tests that dataflow_pipeline get the expected arguments."""
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
         task_group_id = "ingest.us-xx-ingest-pipeline"
         task: RecidivizDataflowFlexTemplateOperator = test_dag.get_task(  # type: ignore
@@ -282,7 +282,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
 
     def test_ingest_pipeline_max_num_workers(self) -> None:
         delegate = IngestDataflowPipelineTaskGroupDelegate(
-            state_code=StateCode.US_XX,
+            tenant=Tenant.US_XX,
             max_update_datetimes_operator=MagicMock(),
         )
         environment = delegate.get_default_parameters().flex_template_launch_body()[
@@ -296,7 +296,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
         in _IDENTITY_SERVICE_EXPORT_TENANTS for any project, so the source is
         legacy clustering."""
         delegate = IngestDataflowPipelineTaskGroupDelegate(
-            state_code=StateCode.US_XX,
+            tenant=Tenant.US_XX,
             max_update_datetimes_operator=MagicMock(),
         )
         parameters = delegate.get_default_parameters()
@@ -319,7 +319,7 @@ class TestSingleIngestPipelineGroup(unittest.TestCase):
         """Adding a tenant to _IDENTITY_SERVICE_EXPORT_TENANTS changes the
         launched parameters' identity source with no DAG change."""
         delegate = IngestDataflowPipelineTaskGroupDelegate(
-            state_code=StateCode.US_XX,
+            tenant=Tenant.US_XX,
             max_update_datetimes_operator=MagicMock(),
         )
         parameters = delegate.get_default_parameters()
@@ -396,7 +396,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
 
     def test_single_ingest_pipeline_group(self) -> None:
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(test_dag, session)
@@ -411,7 +411,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
             )
         )
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(
@@ -443,7 +443,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
             )
         )
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.IDENTITY
+            Tenant.US_XX, IngestPipelineType.IDENTITY
         )
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(
@@ -471,7 +471,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
             )
         )
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.IDENTITY
+            Tenant.US_XX, IngestPipelineType.IDENTITY
         )
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(test_dag, session)
@@ -492,7 +492,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         )
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         with Session(bind=self.engine) as session:
@@ -517,13 +517,13 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         self, mock_verify_raw_data_flashing_not_in_progress: MagicMock
     ) -> None:
         mock_verify_raw_data_flashing_not_in_progress.side_effect = (
-            lambda _state_code: fake_failure_task(
+            lambda _tenant: fake_failure_task(
                 task_id="verify_raw_data_flashing_not_in_progress"
             )
         )
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         with Session(bind=self.engine) as session:
@@ -555,7 +555,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         )
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         with Session(bind=self.engine) as session:
@@ -569,7 +569,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         self.mock_dataflow_operator.side_effect = FakeFailureOperator
 
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         with Session(bind=self.engine) as session:
@@ -590,7 +590,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         Tests that if any task in the group fails, the entire group fails.
         """
         test_dag = _create_test_single_ingest_pipeline_group_dag(
-            StateCode.US_XX, IngestPipelineType.ACTIVITY
+            Tenant.US_XX, IngestPipelineType.ACTIVITY
         )
 
         task_ids_to_fail = [task.task_id for task in test_dag.task_group_dict["ingest"]]
@@ -598,7 +598,7 @@ class TestSingleIngestPipelineGroupIntegration(AirflowIntegrationTest):
         with Session(bind=self.engine) as session:
             for task_id in task_ids_to_fail:
                 test_dag = _create_test_single_ingest_pipeline_group_dag(
-                    StateCode.US_XX, IngestPipelineType.ACTIVITY
+                    Tenant.US_XX, IngestPipelineType.ACTIVITY
                 )
                 task = assert_type(test_dag.get_task(task_id), BaseOperator)
                 old_execute_function = task.execute

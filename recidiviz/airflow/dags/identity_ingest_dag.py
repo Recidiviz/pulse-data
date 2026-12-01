@@ -48,9 +48,8 @@ from recidiviz.airflow.dags.utils.source_table_tasks import (
     execute_update_big_query_table_schemata,
     execute_validate_source_table_datasets,
 )
-from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_direct_ingest_states_launched_in_env,
+    get_direct_ingest_tenants_launched_in_env,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
 
@@ -77,16 +76,17 @@ def create_identity_ingest_dag() -> None:
 
     with TaskGroup(group_id="identity_ingest_pipelines") as identity_ingest_pipelines:
         branches_by_tenant = {}
-        for state_code in get_direct_ingest_states_launched_in_env():
-            tenant = Tenant.from_state_code(state_code).value
-            with TaskGroup(tenant) as tenant_group:
+        for tenant in get_direct_ingest_tenants_launched_in_env():
+            with TaskGroup(tenant.value) as tenant_group:
                 ingest_group = create_single_ingest_pipeline_group(
-                    state_code=state_code,
+                    tenant=tenant,
                     pipeline_type=IngestPipelineType.IDENTITY,
                     delegate_class=IdentityIngestDataflowPipelineTaskGroupDelegate,
                 )
-                ingest_group >> call_identity_service_trigger_import_task(tenant=tenant)
-            branches_by_tenant[tenant] = tenant_group
+                ingest_group >> call_identity_service_trigger_import_task(
+                    tenant=tenant.value
+                )
+            branches_by_tenant[tenant.value] = tenant_group
         create_branching_by_key(
             branches_by_tenant,
             select_tenant_parameter_branch,

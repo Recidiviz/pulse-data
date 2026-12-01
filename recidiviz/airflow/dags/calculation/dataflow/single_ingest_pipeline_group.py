@@ -48,7 +48,7 @@ from recidiviz.airflow.dags.utils.dataflow_pipeline_group import (
     DataflowPipelineTaskGroupDelegate,
     build_dataflow_pipeline_task_group,
 )
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct import direct_ingest_regions
 from recidiviz.ingest.direct.raw_data.watermark_utils import (
     get_problematic_watermark_tags,
@@ -64,7 +64,7 @@ class IngestPipelineDelegateClass(Protocol):
     def __call__(
         self,
         *,
-        state_code: StateCode,
+        tenant: Tenant,
         max_update_datetimes_operator: CloudSqlQueryOperator,
     ) -> DataflowPipelineTaskGroupDelegate:
         ...
@@ -79,10 +79,10 @@ class IngestPipelineDelegateClass(Protocol):
 
 
 def _has_launchable_ingest_views(
-    state_code: StateCode, pipeline_type: IngestPipelineType
+    tenant: Tenant, pipeline_type: IngestPipelineType
 ) -> bool:
     region = direct_ingest_regions.get_direct_ingest_region(
-        region_code=state_code.value.lower()
+        region_code=tenant.to_region_code()
     )
     return region.has_launchable_ingest_views_for_pipeline(
         pipeline_type=pipeline_type, project_id=metadata.project_id()
@@ -91,22 +91,24 @@ def _has_launchable_ingest_views(
 
 @task.short_circuit(ignore_downstream_trigger_rules=False)
 # allows skipping of downstream tasks until trigger rule prevents it (like ALL_DONE)
+# TODO(OBT-57476): Rename to check_tenant_has_launchable_ingest_views. The rename
+#  changes the Airflow task ID, so do it in its own change.
 def check_region_has_launchable_ingest_views(
-    state_code: StateCode, pipeline_type: IngestPipelineType
+    tenant: Tenant, pipeline_type: IngestPipelineType
 ) -> bool:
-    """Returns True if the state has launchable views for this pipeline type,
+    """Returns True if the tenant has launchable views for this pipeline type,
     otherwise short circuits."""
-    if not _has_launchable_ingest_views(state_code, pipeline_type):
+    if not _has_launchable_ingest_views(tenant, pipeline_type):
         logging.info(
             "No launchable %s ingest views found for [%s]. Returning False",
             pipeline_type.value,
-            state_code.value,
+            tenant.value,
         )
         return False
 
     logging.info(
-        "State [%s] has launchable %s ingest views, therefore the ingest pipeline is eligible to run. Returning True",
-        state_code.value,
+        "Tenant [%s] has launchable %s ingest views, therefore the ingest pipeline is eligible to run. Returning True",
+        tenant.value,
         pipeline_type.value,
     )
     return True
@@ -167,14 +169,14 @@ def check_for_valid_watermarks(
 
 
 def _verify_raw_data_flashing_not_in_progress(
-    state_code: StateCode,
+    tenant: Tenant,
 ) -> KubernetesPodOperator:
     return build_kubernetes_pod_task(
         task_id="verify_raw_data_flashing_not_in_progress",
         container_name="verify_raw_data_flashing_not_in_progress",
         arguments=[
             "--entrypoint=IngestCheckRawDataFlashingEntrypoint",
-            f"--state_code={state_code.value}",
+            f"--state_code={tenant.value}",
         ],
         cloud_sql_connections=[SchemaType.OPERATIONS],
         # Retry once so a transient Cloud SQL Auth Proxy connection blip doesn't
@@ -185,26 +187,26 @@ def _verify_raw_data_flashing_not_in_progress(
 
 
 def _initialize_ingest_pipeline(
-    state_code: StateCode,
+    tenant: Tenant,
     pipeline_type: IngestPipelineType,
     operations_cloud_sql_conn_id: str,
 ) -> Tuple[TaskGroup, CloudSqlQueryOperator]:
     """
     Initializes the dataflow pipeline by getting the max update datetimes and watermarks
-    and checking if the state has launachable views. Returns the task group and the
-    get_max_update_datetimes task for use in downstream tasks.
+    and checking if the tenant has launchable views. Returns the task group and
+    the get_max_update_datetimes task for use in downstream tasks.
     """
 
     with TaskGroup("initialize_ingest_pipeline") as initialize_ingest_pipeline:
         check_ingest_pipeline_should_run_in_dag = (
-            check_region_has_launchable_ingest_views(state_code, pipeline_type)
+            check_region_has_launchable_ingest_views(tenant, pipeline_type)
         )
 
         get_max_update_datetimes = CloudSqlQueryOperator(
             task_id="get_max_update_datetimes",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=GetMaxUpdateDateTimeSqlQueryGenerator(
-                region_code=state_code.value
+                region_code=tenant.value
             ),
         )
 
@@ -212,7 +214,7 @@ def _initialize_ingest_pipeline(
             task_id="get_watermarks",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=GetWatermarkSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 pipeline_type=pipeline_type,
             ),
         )
@@ -228,7 +230,7 @@ def _initialize_ingest_pipeline(
             check_ingest_pipeline_should_run_in_dag
             >> [get_max_update_datetimes, get_watermarks]
             >> check_for_valid_watermarks_task
-            >> _verify_raw_data_flashing_not_in_progress(state_code)
+            >> _verify_raw_data_flashing_not_in_progress(tenant)
         )
 
     return initialize_ingest_pipeline, get_max_update_datetimes
@@ -236,13 +238,13 @@ def _initialize_ingest_pipeline(
 
 def create_single_ingest_pipeline_group(
     *,
-    state_code: StateCode,
+    tenant: Tenant,
     pipeline_type: IngestPipelineType,
     delegate_class: IngestPipelineDelegateClass,
 ) -> TaskGroup:
     """
-    Creates a group that runs ingest logic for the given state, using
-    |delegate_class| (constructed with |state_code| and the run's
+    Creates a group that runs ingest logic for the given tenant, using
+    |delegate_class| (constructed with |tenant| and the run's
     max-update-datetimes operator) to build the Dataflow pipeline subtask.
     """
 
@@ -255,12 +257,12 @@ def create_single_ingest_pipeline_group(
             initialize_ingest_pipeline,
             get_max_update_datetimes,
         ) = _initialize_ingest_pipeline(
-            state_code, pipeline_type, operations_cloud_sql_conn_id
+            tenant, pipeline_type, operations_cloud_sql_conn_id
         )
 
         dataflow_pipeline_group, run_pipeline = build_dataflow_pipeline_task_group(
             delegate=delegate_class(
-                state_code=state_code,
+                tenant=tenant,
                 max_update_datetimes_operator=get_max_update_datetimes,
             )
         )
@@ -269,7 +271,7 @@ def create_single_ingest_pipeline_group(
             task_id="write_upper_bounds",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=SetWatermarkSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 pipeline_type=pipeline_type,
                 get_max_update_datetime_task_id=get_max_update_datetimes.task_id,
                 run_pipeline_task_id=run_pipeline.task_id,
@@ -280,7 +282,7 @@ def create_single_ingest_pipeline_group(
             task_id="write_ingest_job_completion",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=AddIngestJobCompletionSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 pipeline_type=pipeline_type,
                 run_pipeline_task_id=run_pipeline.task_id,
             ),

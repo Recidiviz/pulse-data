@@ -30,7 +30,7 @@ from recidiviz.airflow.dags.utils.dataflow_pipeline_group import (
     UpstreamTaskOutputs,
 )
 from recidiviz.airflow.dags.utils.environment import get_project_id
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.pipelines.ingest.activity.pipeline_parameters import (
     IngestPipelineParameters,
@@ -53,10 +53,11 @@ class IngestDataflowPipelineTaskGroupDelegate(
 
     def __init__(
         self,
-        state_code: StateCode,
+        *,
+        tenant: Tenant,
         max_update_datetimes_operator: CloudSqlQueryOperator,
     ) -> None:
-        self._state_code = state_code
+        self._tenant = tenant
         self._max_update_datetimes_operator = max_update_datetimes_operator
 
     def get_default_parameters(self) -> IngestPipelineParameters:
@@ -65,7 +66,7 @@ class IngestDataflowPipelineTaskGroupDelegate(
             # This will get overwritten with a dynamic value at runtime
             raw_data_upper_bound_dates_json=json.dumps({}),
             pipeline=INGEST_PIPELINE_NAME,
-            state_code=self._state_code.value,
+            state_code=self._tenant.to_state_code().value,
             raw_data_source_instance=DirectIngestInstance.PRIMARY.value,
             # Ingest pipelines require additional memory; use standard family instead of highcpu
             machine_type="c4a-standard-32",
@@ -73,7 +74,7 @@ class IngestDataflowPipelineTaskGroupDelegate(
             # under 10% of them busy; a sandbox US_TN run capped at 4 workers finished
             # in the same wall time with ~40% fewer vCPU-hours.
             max_num_workers=INGEST_PIPELINE_MAX_NUM_WORKERS,
-            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._state_code],
+            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._tenant.to_state_code()],
         )
 
     def get_input_operators(self) -> List[BaseOperator]:

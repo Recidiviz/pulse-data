@@ -30,7 +30,6 @@ from recidiviz.airflow.dags.utils.dataflow_pipeline_group import (
     UpstreamTaskOutputs,
 )
 from recidiviz.airflow.dags.utils.environment import get_project_id
-from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.pipelines.ingest.activity.pipeline_utils import (
@@ -52,10 +51,11 @@ class IdentityIngestDataflowPipelineTaskGroupDelegate(
 
     def __init__(
         self,
-        state_code: StateCode,
+        *,
+        tenant: Tenant,
         max_update_datetimes_operator: CloudSqlQueryOperator,
     ) -> None:
-        self._state_code = state_code
+        self._tenant = tenant
         self._max_update_datetimes_operator = max_update_datetimes_operator
 
     def get_default_parameters(self) -> IdentityIngestPipelineParameters:
@@ -65,13 +65,13 @@ class IdentityIngestDataflowPipelineTaskGroupDelegate(
             # get_pipeline_specific_dynamic_args.
             raw_data_upper_bound_dates_json=json.dumps({}),
             pipeline=IDENTITY_INGEST_PIPELINE_NAME,
-            tenant=Tenant.from_state_code(self._state_code).value,
+            tenant=self._tenant.value,
             raw_data_source_instance=DirectIngestInstance.PRIMARY.value,
             # TODO(OBT-33491): The activity ingest delegate overrides machine_type
             # to "c4a-standard-32" because the highcpu default ran out of memory.
             # It is unclear if the identity ingest delegate should do the same.
             # Revisit later to decide.
-            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._state_code],
+            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._tenant.to_state_code()],
         )
 
     def get_input_operators(self) -> list[BaseOperator]:

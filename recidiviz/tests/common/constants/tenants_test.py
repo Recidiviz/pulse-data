@@ -52,6 +52,19 @@ class TestTenant(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tenant.to_state_code()
 
+    def test_to_region_code_succeeds_for_state_tenants(self) -> None:
+        for tenant in Tenant:
+            if not StateCode.is_state_code(tenant.value):
+                continue
+            self.assertEqual(tenant.value.lower(), tenant.to_region_code())
+
+    def test_to_region_code_raises_for_non_state_tenants(self) -> None:
+        for tenant in Tenant:
+            if StateCode.is_state_code(tenant.value):
+                continue
+            with self.assertRaises(ValueError):
+                tenant.to_region_code()
+
     def test_from_state_code_round_trips(self) -> None:
         for state_code in StateCode:
             self.assertEqual(

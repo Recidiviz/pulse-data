@@ -51,6 +51,15 @@ class _SharedTenant(enum.Enum):
         """
         return StateCode(self.value)
 
+    def to_region_code(self) -> str:
+        """Returns the direct ingest region code for this Tenant, i.e. its
+        state code lowercased.
+
+        Raises ValueError for non-state Tenants (e.g. RECIDIVIZ), which have no
+        ingest region.
+        """
+        return self.to_state_code().value.lower()
+
     @classmethod
     def from_state_code(cls: typing.Type[TenantT], state_code: StateCode) -> TenantT:
         """Returns the Tenant corresponding to the given StateCode."""
