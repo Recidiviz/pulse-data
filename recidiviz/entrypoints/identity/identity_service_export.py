@@ -15,14 +15,17 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Entrypoint that exports the Identity Service's Postgres state to the
-identity_service_export BigQuery dataset.
+per-tenant identity service export BigQuery datasets
+({tenant}_identity_service_export).
 
-A bare invocation exports the full state: every exported table is read in a
-single repeatable-read transaction and every BigQuery table is rewritten in
-full. With a tenant argument, the export refreshes that tenant in place: it
-reads only the tenant's identities, deletes the tenant's rows from every
-BigQuery table, and appends the fresh rows, leaving other tenants' rows
-untouched.
+A bare invocation exports the full state: every tenant's identities are read in
+a single repeatable-read transaction and every table in every tenant's dataset
+is rewritten in full. With a tenant argument, the export rewrites only that
+tenant's dataset. Tenant isolation is structural: a run writes only to the
+datasets of the tenants it is exporting, so no write can touch another tenant's
+rows. A full export that finds identities for a tenant with no export dataset
+still rewrites every covered tenant's dataset, then fails so the skipped
+identities are surfaced rather than silently dropped.
 
 Identities are read in keyset-paginated batches, each batch is serialized and
 appended to one newline-delimited JSON GCS file per table, and each BigQuery
@@ -65,18 +68,14 @@ from recidiviz.persistence.entity.generate_primary_key import (
     generate_primary_key_from_external_id_keys,
 )
 from recidiviz.source_tables.identity_service_export_names import (
-    IDENTITY_SERVICE_EXPORT_DATASET_ID,
     LEGACY_PERSON_ID_COLUMN,
     LEGACY_STAFF_ID_COLUMN,
+    identity_service_export_dataset_for_tenant,
 )
 from recidiviz.source_tables.identity_service_export_source_tables import (
     MIRRORED_TABLES_TO_DESCRIPTIONS,
-    build_identity_service_export_source_table_collection,
-)
-
-_IDENTITIES_ADDRESS = BigQueryAddress(
-    dataset_id=IDENTITY_SERVICE_EXPORT_DATASET_ID,
-    table_id=schema.Identity.__tablename__,
+    build_identity_service_export_source_table_collection_for_tenant,
+    identity_service_export_tenants,
 )
 
 # Identities read from Postgres per batch. Each batch's ORM objects and
@@ -89,8 +88,10 @@ _EXPORT_BATCH_SIZE = 2000
 _LOAD_FILES_BUCKET_SUFFIX = "identity-service-export"
 
 # Buffer size per open GCS writer before a chunk is flushed to GCS. One writer
-# is open per exported table, so worst-case buffered memory is this times the
-# table count. Must be a multiple of 256 KiB per GCS resumable-upload rules.
+# is open per table of the tenant currently streaming, so worst-case buffered
+# memory is this times the per-tenant table count, regardless of how many
+# tenants a run exports. Must be a multiple of 256 KiB per GCS
+# resumable-upload rules.
 _GCS_WRITER_CHUNK_SIZE = 4 * 1024 * 1024
 
 
@@ -124,7 +125,7 @@ class _ExportTable:
 
 class IdentityServiceExportEntrypoint(EntrypointInterface):
     """Entrypoint that exports the Identity Service's Postgres state to the
-    identity_service_export BigQuery dataset."""
+    per-tenant identity service export BigQuery datasets."""
 
     @staticmethod
     def get_parser() -> argparse.ArgumentParser:
@@ -132,8 +133,8 @@ class IdentityServiceExportEntrypoint(EntrypointInterface):
         parser.add_argument(
             "--tenant",
             help=(
-                "When set, refresh only this tenant's rows in the export "
-                "dataset. When omitted, rewrite the full dataset."
+                "When set, rewrite only this tenant's export dataset. When "
+                "omitted, rewrite every tenant's dataset."
             ),
             type=Tenant,
             choices=list(Tenant),
@@ -157,13 +158,22 @@ def export_identity_service_to_bigquery(
     tenant: Tenant | None = None,
     use_proxy_session: bool = False,
 ) -> None:
-    """Reads the Identity Service's Postgres state and writes it to the
-    identity_service_export BigQuery dataset: the full state rewritten when
-    tenant is None, or one tenant's rows refreshed in place. Set
-    use_proxy_session to read Postgres through a locally running Cloud SQL
-    Proxy (see recidiviz.tools.identity.run_identity_service_export) instead of
-    a direct connection."""
-    collection = build_identity_service_export_source_table_collection()
+    """Reads the Identity Service's Postgres state and rewrites the per-tenant
+    identity service export BigQuery datasets: every tenant's dataset when
+    tenant is None, or just the given tenant's. Set use_proxy_session to read
+    Postgres through a locally running Cloud SQL Proxy (see
+    recidiviz.tools.identity.run_identity_service_export) instead of a direct
+    connection."""
+    if tenant is not None and tenant not in identity_service_export_tenants():
+        raise ValueError(
+            f"Tenant [{tenant.value}] has no identity service export dataset. "
+            f"Add it to identity_service_export_tenants() in "
+            f"recidiviz/source_tables/identity_service_export_source_tables.py "
+            f"and deploy before exporting it."
+        )
+    tenants_to_export = (
+        [tenant] if tenant is not None else identity_service_export_tenants()
+    )
     run_prefix = f"{tenant.value if tenant else 'full'}_{uuid.uuid4()}"
     export_tables_by_address = {
         address: _ExportTable(
@@ -171,10 +181,13 @@ def export_identity_service_to_bigquery(
             schema_fields=table.schema_fields,
             load_file_path=GcsfsFilePath.from_absolute_path(
                 f"gs://{bq_client.project_id}-{_LOAD_FILES_BUCKET_SUFFIX}/"
-                f"{run_prefix}/{address.table_id}.json"
+                f"{run_prefix}/{address.dataset_id}/{address.table_id}.json"
             ),
         )
-        for address, table in collection.source_tables_by_address.items()
+        for export_tenant in tenants_to_export
+        for address, table in build_identity_service_export_source_table_collection_for_tenant(
+            export_tenant
+        ).source_tables_by_address.items()
     }
 
     database_key = SQLAlchemyDatabaseKey.for_schema(SchemaType.IDENTITY)
@@ -184,33 +197,58 @@ def export_identity_service_to_bigquery(
         else SessionFactory.using_database(database_key, autocommit=False)
     )
     with session_context as session:
+        # Read everything at one consistent snapshot so the exported tables
+        # cannot disagree with each other about a concurrent import's writes.
+        session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        tenants_missing_datasets = (
+            _database_tenants_missing_export_datasets(session)
+            if tenant is None
+            else set()
+        )
         row_counts_by_address = _stream_export_rows_to_gcs(
             session=session,
             fs=fs,
             export_tables_by_address=export_tables_by_address,
-            tenant=tenant,
+            tenants_to_export=tenants_to_export,
         )
 
-    if tenant is None:
-        _rewrite_all_tables(
-            bq_client,
-            export_tables_by_address=export_tables_by_address,
-            row_counts_by_address=row_counts_by_address,
-        )
-    else:
-        _refresh_tenant_rows(
-            bq_client,
-            export_tables_by_address=export_tables_by_address,
-            row_counts_by_address=row_counts_by_address,
-            tenant=tenant,
-        )
+    _rewrite_all_tables(
+        bq_client,
+        export_tables_by_address=export_tables_by_address,
+        row_counts_by_address=row_counts_by_address,
+    )
 
     # The staged files have served their purpose. A failure during streaming
-    # aborts the uploads and leaves no files at all; a failure during the load
-    # phase leaves the staged files behind for debugging until the bucket's
-    # lifecycle rule removes them.
+    # leaves at most the already-completed tenants' files; a failure during the
+    # load phase leaves them all. Either way the leftovers are never read again
+    # (a retry runs under a new run prefix) and sit there for debugging until
+    # the bucket's lifecycle rule removes them.
     for export_table in export_tables_by_address.values():
         fs.delete(export_table.load_file_path)
+
+    if tenants_missing_datasets:
+        tenant_names = ", ".join(
+            sorted(missing.value for missing in tenants_missing_datasets)
+        )
+        raise ValueError(
+            f"The identity database holds identities for tenants [{tenant_names}] "
+            f"that have no identity service export dataset. Every tenant with a "
+            f"dataset was exported, but these tenants' identities were skipped. "
+            f"Add each tenant to identity_service_export_tenants() in "
+            f"recidiviz/source_tables/identity_service_export_source_tables.py "
+            f"and deploy so its dataset exists, then rerun the export."
+        )
+
+
+def _database_tenants_missing_export_datasets(session: Session) -> set[Tenant]:
+    """Returns the tenants that hold identities in the identity database but
+    have no export dataset. A full export skips these tenants' identities and
+    fails after exporting every covered tenant, so the gap is surfaced without
+    blocking the tenants that can be exported."""
+    database_tenants = {
+        row[0] for row in session.query(schema.Identity.tenant).distinct()
+    }
+    return database_tenants - set(identity_service_export_tenants())
 
 
 def _stream_export_rows_to_gcs(
@@ -218,67 +256,74 @@ def _stream_export_rows_to_gcs(
     session: Session,
     fs: GCSFileSystem,
     export_tables_by_address: dict[BigQueryAddress, "_ExportTable"],
-    tenant: Tenant | None,
+    tenants_to_export: list[Tenant],
 ) -> dict[BigQueryAddress, int]:
-    """Reads identities in keyset-paginated batches at one repeatable-read
-    snapshot and appends each batch's rows to one newline-delimited JSON GCS
-    file per exported table. Returns the number of rows written per table."""
-    # Read everything at one consistent snapshot so the exported tables
-    # cannot disagree with each other about a concurrent import's writes.
-    session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
-
+    """Reads each tenant's identities in keyset-paginated batches at the
+    session's repeatable-read snapshot and appends each batch's rows to one
+    newline-delimited JSON GCS file per exported table. Returns the number of
+    rows written per table."""
     row_counts_by_address = {address: 0 for address in export_tables_by_address}
-    with contextlib.ExitStack() as stack:
-        # Each file is written as one resumable upload, which only commits its
-        # object when the writer closes: a crash mid-stream leaves nothing
-        # behind, and the Cloud Run job's retry re-runs the whole export under
-        # a new run prefix. That makes losing in-flight rows acceptable here,
-        # unlike the incremental exports GcsCsvPartWriter exists for.
-        writers_by_address: dict[BigQueryAddress, IO[str]] = {
-            address: stack.enter_context(
-                fs.open(
-                    export_table.load_file_path,
-                    mode="w",
-                    chunk_size=_GCS_WRITER_CHUNK_SIZE,
-                    encoding="utf-8",
-                    verifiable=False,
+    for tenant in tenants_to_export:
+        tenant_dataset_id = identity_service_export_dataset_for_tenant(tenant)
+        with contextlib.ExitStack() as stack:
+            # Each file is written as one resumable upload, which commits its
+            # object only when its writer closes cleanly; an exception
+            # mid-stream cancels the still-open uploads instead. Opening one
+            # tenant's writers at a time bounds buffered memory by the
+            # per-tenant table count rather than the tenant count. A crash
+            # mid-run can leave the already-committed staged files behind; the
+            # Cloud Run job's retry never reads them (it re-runs the whole
+            # export under a new run prefix) and the bucket's lifecycle rule
+            # removes them. That makes losing in-flight rows acceptable here,
+            # unlike the incremental exports GcsCsvPartWriter exists for.
+            writers_by_address: dict[BigQueryAddress, IO[str]] = {
+                address: stack.enter_context(
+                    fs.open(
+                        export_table.load_file_path,
+                        mode="w",
+                        chunk_size=_GCS_WRITER_CHUNK_SIZE,
+                        encoding="utf-8",
+                        verifiable=False,
+                    )
                 )
-            )
-            for address, export_table in export_tables_by_address.items()
-        }
+                for address, export_table in export_tables_by_address.items()
+                if address.dataset_id == tenant_dataset_id
+            }
 
-        # Discrete keyset-paginated queries rather than one streamed query with
-        # yield_per: each batch query fully materializes its identities, so the
-        # selectin-loaded child relationships load per batch and expunge_all can
-        # release the whole batch. yield_per would stream rows off an open
-        # server-side cursor, which composes badly with the per-batch
-        # relationship loads.
-        last_recidiviz_id = None
-        while True:
-            batch_query = session.query(schema.Identity).order_by(
-                schema.Identity.recidiviz_id
-            )
-            if tenant is not None:
-                batch_query = batch_query.filter(schema.Identity.tenant == tenant)
-            if last_recidiviz_id is not None:
-                batch_query = batch_query.filter(
-                    schema.Identity.recidiviz_id > last_recidiviz_id
+            # Discrete keyset-paginated queries rather than one streamed query
+            # with yield_per: each batch query fully materializes its
+            # identities, so the selectin-loaded child relationships load per
+            # batch and expunge_all can release the whole batch. yield_per
+            # would stream rows off an open server-side cursor, which composes
+            # badly with the per-batch relationship loads.
+            last_recidiviz_id = None
+            while True:
+                batch_query = (
+                    session.query(schema.Identity)
+                    .filter(schema.Identity.tenant == tenant)
+                    .order_by(schema.Identity.recidiviz_id)
                 )
-            batch = batch_query.limit(_EXPORT_BATCH_SIZE).all()
-            if not batch:
-                break
-            rows_by_address = _build_export_rows(
-                batch, export_tables_by_address=export_tables_by_address
-            )
-            for address, rows in rows_by_address.items():
-                writer = writers_by_address[address]
-                for row in rows:
-                    writer.write(json.dumps(row) + "\n")
-                row_counts_by_address[address] += len(rows)
-            last_recidiviz_id = batch[-1].recidiviz_id
-            # Release this batch's ORM objects so memory stays bounded by the
-            # batch size.
-            session.expunge_all()
+                if last_recidiviz_id is not None:
+                    batch_query = batch_query.filter(
+                        schema.Identity.recidiviz_id > last_recidiviz_id
+                    )
+                batch = batch_query.limit(_EXPORT_BATCH_SIZE).all()
+                if not batch:
+                    break
+                rows_by_address = _build_export_rows(
+                    batch,
+                    tenant=tenant,
+                    export_tables_by_address=export_tables_by_address,
+                )
+                for address, rows in rows_by_address.items():
+                    writer = writers_by_address[address]
+                    for row in rows:
+                        writer.write(json.dumps(row) + "\n")
+                    row_counts_by_address[address] += len(rows)
+                last_recidiviz_id = batch[-1].recidiviz_id
+                # Release this batch's ORM objects so memory stays bounded by
+                # the batch size.
+                session.expunge_all()
 
     return row_counts_by_address
 
@@ -286,26 +331,28 @@ def _stream_export_rows_to_gcs(
 def _build_export_rows(
     identities: list[schema.Identity],
     *,
+    tenant: Tenant,
     export_tables_by_address: dict[BigQueryAddress, "_ExportTable"],
 ) -> dict[BigQueryAddress, list[dict[str, Any]]]:
-    """Returns the rows to write to each BigQuery table for the given
-    identities, keyed by table address and serialized to JSON-compatible
-    values. Child table rows are collected through the Identity relationships,
-    whose names match the child table names."""
+    """Returns the rows to write to each table of the tenant's export dataset
+    for the given identities, keyed by table address and serialized to
+    JSON-compatible values. Child table rows are collected through the Identity
+    relationships, whose names match the child table names."""
+    dataset_id = identity_service_export_dataset_for_tenant(tenant)
+    identities_address = BigQueryAddress(
+        dataset_id=dataset_id, table_id=schema.Identity.__tablename__
+    )
     rows_by_address: dict[BigQueryAddress, list[dict[str, Any]]] = {
-        _IDENTITIES_ADDRESS: [
+        identities_address: [
             _serialize_identity_row(
                 identity,
-                field_names=export_tables_by_address[_IDENTITIES_ADDRESS].field_names,
+                field_names=export_tables_by_address[identities_address].field_names,
             )
             for identity in identities
         ]
     }
     for table in MIRRORED_TABLES_TO_DESCRIPTIONS:
-        address = BigQueryAddress(
-            dataset_id=IDENTITY_SERVICE_EXPORT_DATASET_ID,
-            table_id=table.name,
-        )
+        address = BigQueryAddress(dataset_id=dataset_id, table_id=table.name)
         field_names = export_tables_by_address[address].field_names
         rows_by_address[address] = [
             {name: _serialize_value(getattr(child, name)) for name in field_names}
@@ -359,59 +406,6 @@ def _rewrite_all_tables(
         else:
             delete_jobs.append(bq_client.delete_from_table_async(address))
     bq_client.wait_for_big_query_jobs(delete_jobs)
-
-
-def _refresh_tenant_rows(
-    bq_client: BigQueryClient,
-    *,
-    export_tables_by_address: dict[BigQueryAddress, "_ExportTable"],
-    row_counts_by_address: dict[BigQueryAddress, int],
-    tenant: Tenant,
-) -> None:
-    """Replaces one tenant's rows in every export table, in four steps: delete
-    the tenant's child rows, delete the tenant's identities rows, append the
-    fresh identities rows, and append the fresh child rows.
-
-    The steps run in this order because child tables carry no tenant column: a
-    tenant's child rows can only be found by joining to the identities table.
-    The child deletes therefore run while the old identities rows still exist,
-    and the identities append lands before the child appends so that if the run
-    fails partway through, the next run's child deletes can still find whatever
-    child rows were already written.
-    """
-    identities_for_query = _IDENTITIES_ADDRESS.to_project_specific_address(
-        bq_client.project_id
-    ).format_address_for_query()
-    tenant_children_filter = (
-        f"WHERE recidiviz_id IN (SELECT recidiviz_id FROM {identities_for_query} "
-        f"WHERE tenant = '{tenant.value}')"
-    )
-    child_delete_jobs = [
-        bq_client.delete_from_table_async(address, filter_clause=tenant_children_filter)
-        for address in row_counts_by_address
-        if address != _IDENTITIES_ADDRESS
-    ]
-    bq_client.wait_for_big_query_jobs(child_delete_jobs)
-
-    bq_client.delete_from_table_async(
-        _IDENTITIES_ADDRESS, filter_clause=f"WHERE tenant = '{tenant.value}'"
-    ).result()
-
-    if row_counts_by_address[_IDENTITIES_ADDRESS]:
-        _load_table_from_staged_file(
-            bq_client,
-            export_tables_by_address[_IDENTITIES_ADDRESS],
-            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
-        )
-
-    for address, row_count in row_counts_by_address.items():
-        if address == _IDENTITIES_ADDRESS or not row_count:
-            continue
-        _load_table_from_staged_file(
-            bq_client,
-            export_tables_by_address[address],
-            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
-        )
 
 
 def _serialize_identity_row(

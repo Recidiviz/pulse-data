@@ -42,7 +42,7 @@ def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--project-id",
-        help="The project whose Identity Service database and export dataset to use.",
+        help="The project whose Identity Service database and export datasets to use.",
         type=str,
         choices=[GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION],
         required=True,
@@ -50,8 +50,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--tenant",
         help=(
-            "When set, refresh only this tenant's rows in the export dataset. "
-            "When omitted, rewrite the full dataset."
+            "When set, rewrite only this tenant's export dataset. When "
+            "omitted, rewrite every tenant's dataset."
         ),
         type=Tenant,
         choices=list(Tenant),
@@ -65,8 +65,9 @@ def main(*, project_id: str, tenant: Tenant | None) -> None:
     Proxy."""
     if project_id == GCP_PROJECT_PRODUCTION:
         prompt_for_confirmation(
-            f"This will rewrite {'the ' + tenant.value + ' rows in ' if tenant else ''}"
-            f"the identity_service_export dataset in [{project_id}]. Proceed?"
+            f"This will rewrite "
+            f"{'the ' + tenant.value + ' identity service export dataset' if tenant else 'every identity service export dataset'}"
+            f" in [{project_id}]. Proceed?"
         )
     with local_project_id_override(project_id):
         with cloudsql_proxy_control.connection(schema_type=SchemaType.IDENTITY):

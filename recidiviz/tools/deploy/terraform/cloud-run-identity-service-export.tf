@@ -16,7 +16,7 @@
 # =============================================================================
 # Identity Service export (OBT-51978): the IdentityServiceExportEntrypoint run
 # as a scheduled Cloud Run job. Reads the Identity Service's Postgres state and
-# rewrites the identity_service_export BigQuery dataset.
+# rewrites the per-tenant identity service export BigQuery datasets.
 
 # Service account for the Identity Service export Cloud Run job.
 resource "google_service_account" "identity_service_export" {
@@ -25,7 +25,7 @@ resource "google_service_account" "identity_service_export" {
   description  = <<EOT
 Runtime identity for the Identity Service export Cloud Run job. Granted only
 the access the job needs: read from the Identity Service's Cloud SQL database,
-write to the identity_service_export BigQuery dataset and its GCS scratch
+write to the identity service export BigQuery datasets and their GCS scratch
 bucket.
 EOT
 }
@@ -43,13 +43,33 @@ resource "google_project_iam_member" "identity_service_export_runtime_iam" {
   member  = "serviceAccount:${google_service_account.identity_service_export.email}"
 }
 
-# Write access to the export dataset only. The dataset is created by the
-# source-table update process, not Terraform; its name matches
+# Write access to the legacy shared export dataset. The dataset is created by
+# the source-table update process, not Terraform; its name matches
 # IDENTITY_SERVICE_EXPORT_DATASET_ID in
-# recidiviz/source_tables/identity_service_export_source_tables.py.
+# recidiviz/source_tables/identity_service_export_names.py.
+# TODO(OBT-57755): Remove this grant when the shared dataset is removed.
 resource "google_bigquery_dataset_iam_member" "identity_service_export_dataset_editor" {
   project    = var.project_id
   dataset_id = "identity_service_export"
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.identity_service_export.email}"
+}
+
+# Write access to each tenant's export dataset. Like the shared dataset above,
+# these are created by the source-table update process, not Terraform; their
+# names and the tenant list mirror identity_service_export_dataset_for_tenant()
+# and identity_service_export_tenants() in recidiviz/source_tables/.
+resource "google_bigquery_dataset_iam_member" "identity_service_export_per_tenant_dataset_editor" {
+  # TODO(OBT-57755): Extend to production once the per-tenant datasets exist
+  # there. Granting now would fail terraform apply, because the post-deploy
+  # source-table update that creates the datasets runs after terraform, and
+  # nothing schedules the export in production yet.
+  for_each = var.project_id == "recidiviz-staging" ? toset(concat(
+    keys(local.direct_ingest_region_manifests_to_deploy),
+    ["RECIDIVIZ"],
+  )) : toset([])
+  project    = var.project_id
+  dataset_id = "${lower(each.key)}_identity_service_export"
   role       = "roles/bigquery.dataEditor"
   member     = "serviceAccount:${google_service_account.identity_service_export.email}"
 }

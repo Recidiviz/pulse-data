@@ -89,7 +89,10 @@ class Identity(IdentityBase):
             "merged_into IS NULL OR status = 'RETIRED'",
             name="merged_into_requires_retired",
         ),
-        Index("ix_identities_tenant", "tenant"),
+        # Serves both tenant-equality lookups and the identity service export's
+        # per-tenant keyset pagination (tenant = X AND recidiviz_id > Y ORDER BY
+        # recidiviz_id).
+        Index("ix_identities_tenant_recidiviz_id", "tenant", "recidiviz_id"),
     )
 
     recidiviz_id = Column(
