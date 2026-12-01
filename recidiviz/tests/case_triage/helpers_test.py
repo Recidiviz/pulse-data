@@ -15,15 +15,17 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for recidiviz/case_triage/helpers.py"""
+from http import HTTPStatus
 from unittest import TestCase, mock
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from flask import Flask, g
+from flask import Blueprint, Flask, Response, g
 from flask.ctx import RequestContext
 from google.auth.exceptions import GoogleAuthError
 
 from recidiviz.case_triage import helpers
 from recidiviz.utils.auth.auth0 import AuthorizationError
+from recidiviz.utils.types import assert_type
 
 _REQUEST_PATH = "/workflows/external_request/US_CA/send_sms_request"
 _BASE_URL = "https://case-triage.example.com"
@@ -204,3 +206,73 @@ class TestValidateCloudTaskOrDashboardAuth(CloudTaskAuthValidatorTestCase):
 
         self.mock_verify_token.assert_not_called()
         self.handle_authorization.assert_called_once()
+
+
+class TestValidateCorsHelperForInsertContactNote(TestCase):
+    """Tests validate_cors_helper on insert_contact_note requests that have no
+    Origin header."""
+
+    def setUp(self) -> None:
+        self.app = Flask(__name__)
+        workflows_blueprint = Blueprint("workflows", __name__)
+        workflows_blueprint.add_url_rule(
+            "/insert_contact_note",
+            "insert_contact_note",
+            lambda: "",
+            methods=["POST", "OPTIONS"],
+        )
+        self.app.register_blueprint(workflows_blueprint, url_prefix="/workflows")
+
+    def test_allows_cloud_task_redelivery(self) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="POST"
+        ):
+            g.is_cloud_task_request = True
+            self.assertIsNone(helpers.validate_cors_helper())
+
+    def test_allows_meetings_client(self) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="POST"
+        ):
+            g.is_cloud_task_request = False
+            g.authorized_party = helpers.MEETINGS_STAGING_AUTH0_CLIENT_ID
+            self.assertIsNone(helpers.validate_cors_helper())
+
+    @patch("recidiviz.case_triage.helpers.in_gcp_production", return_value=True)
+    def test_allows_production_meetings_client_in_production(
+        self, _mock_in_gcp_production: MagicMock
+    ) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="POST"
+        ):
+            g.is_cloud_task_request = False
+            g.authorized_party = helpers.MEETINGS_PRODUCTION_AUTH0_CLIENT_ID
+            self.assertIsNone(helpers.validate_cors_helper())
+
+    @patch("recidiviz.case_triage.helpers.in_gcp_production", return_value=True)
+    def test_rejects_staging_meetings_client_in_production(
+        self, _mock_in_gcp_production: MagicMock
+    ) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="POST"
+        ):
+            g.is_cloud_task_request = False
+            g.authorized_party = helpers.MEETINGS_STAGING_AUTH0_CLIENT_ID
+            response = assert_type(helpers.validate_cors_helper(), Response)
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+
+    def test_rejects_other_client(self) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="POST"
+        ):
+            g.is_cloud_task_request = False
+            g.authorized_party = "some-other-client-id"
+            response = assert_type(helpers.validate_cors_helper(), Response)
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+
+    def test_rejects_preflight(self) -> None:
+        with self.app.test_request_context(
+            "/workflows/insert_contact_note", method="OPTIONS"
+        ):
+            response = assert_type(helpers.validate_cors_helper(), Response)
+            self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)

@@ -18,6 +18,7 @@
 from datetime import datetime
 
 from recidiviz.case_triage.workflows.writeback.base import WritebackRequestData
+from recidiviz.workflows.types import WorkflowsSystemType
 
 
 class ContactNoteRequestData(WritebackRequestData):
@@ -33,3 +34,7 @@ class ContactNoteRequestData(WritebackRequestData):
     staff_id: str
     staff_id_type: str
     contact_note_date_time: datetime
+
+    # The system the person is in, which decides which executor writes the note
+    # and whether the caller needs supervision or facilities access.
+    system_type: WorkflowsSystemType = WorkflowsSystemType.SUPERVISION

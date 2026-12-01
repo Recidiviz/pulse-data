@@ -34,7 +34,7 @@ from werkzeug.http import parse_set_header
 
 from recidiviz.case_triage.workflows.twilio_validation import TwilioValidator
 from recidiviz.utils.auth.auth0 import AuthorizationError
-from recidiviz.utils.environment import in_gcp
+from recidiviz.utils.environment import in_gcp, in_gcp_production
 from recidiviz.utils.metadata import CloudRunMetadata
 from recidiviz.utils.params import get_bool_param_value
 
@@ -59,8 +59,18 @@ ALLOWED_ORIGINS = [
     r"https\://recidiviz-dashboard-stag-e1108--[^.]+?\.web\.app$",
     r"https\://recidiviz-dashboard--[^.]+?\.web\.app$",
     r"https\://app-staging\.recidiviz\.org$",
+    r"https\://meet\.recidiviz\.org$",
+    r"https\://meet-staging\.recidiviz\.org$",
+    r"https\://recidiviz-meetings-staging--[^.]+?\.web\.app$",
+    r"http\://localhost:8081$",
     cloud_run_metadata.url,
 ]
+
+# Auth0 client IDs of the Meetings app. Web and native builds share one client.
+MEETINGS_STAGING_AUTH0_CLIENT_ID = "fV9epPZp8uLyMnJuPSVmLqYPvMYQ3dH4"
+MEETINGS_PRODUCTION_AUTH0_CLIENT_ID = "C8Yr3k0AX3jPCfXmk8wSiLTTIfCXRS3Q"
+
+INSERT_CONTACT_NOTE_ENDPOINT = "workflows.insert_contact_note"
 
 proxy_endpoint = "workflows.proxy"
 
@@ -157,7 +167,7 @@ endpoint_validators: dict[
     "workflows.handle_update_docstars_early_termination_date": validate_cloud_task_request,
     "workflows.handle_early_discharge_form": validate_cloud_task_request,
     "workflows.handle_insert_tepe_contact_note": validate_cloud_task_request,
-    "workflows.insert_contact_note": validate_cloud_task_or_dashboard_auth,
+    INSERT_CONTACT_NOTE_ENDPOINT: validate_cloud_task_or_dashboard_auth,
 }
 
 
@@ -196,9 +206,35 @@ _NO_ORIGIN_HEADER_ENDPOINTS = frozenset(
 )
 
 
+def _get_meetings_auth0_client_id() -> str:
+    """Returns the Auth0 client ID of the Meetings app in this environment.
+    Local development uses the staging client."""
+    if in_gcp_production():
+        return MEETINGS_PRODUCTION_AUTH0_CLIENT_ID
+    return MEETINGS_STAGING_AUTH0_CLIENT_ID
+
+
+def _is_allowed_contact_note_request_without_origin() -> bool:
+    """Returns whether insert_contact_note may accept this request without an
+    Origin header, which is true for the route's own Cloud Tasks redeliveries and
+    for tokens issued to the Meetings app. React Native's HTTP clients never send
+    Origin."""
+    if request.endpoint != INSERT_CONTACT_NOTE_ENDPOINT:
+        return False
+    # Only browsers send CORS preflights, and browsers always include Origin.
+    if request.method == "OPTIONS":
+        return False
+    if g.is_cloud_task_request:
+        return True
+    return g.authorized_party == _get_meetings_auth0_client_id()
+
+
 def validate_cors_helper() -> Optional[Response]:
     if request.endpoint in _NO_ORIGIN_HEADER_ENDPOINTS:
         # Server-to-server requests have no browser Origin header to validate.
+        return None
+
+    if request.origin is None and _is_allowed_contact_note_request_without_origin():
         return None
 
     is_allowed = request.origin is not None and any(

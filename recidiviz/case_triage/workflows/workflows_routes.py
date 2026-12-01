@@ -23,14 +23,14 @@ import logging
 import uuid
 import xml.etree.ElementTree as ET  # nosec B405 — used only to build/write XML we are sending out, not to parse
 from http import HTTPStatus
-from typing import Annotated, List, Optional, Union
+from typing import List, Optional
 
 import requests
 import werkzeug.wrappers
 from flask import Response, current_app, g, jsonify, make_response, request
 from flask_smorest import Blueprint
 from flask_wtf.csrf import generate_csrf
-from pydantic import Discriminator, TypeAdapter
+from pydantic import TypeAdapter
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -74,10 +74,14 @@ from recidiviz.case_triage.workflows.workflows_authorization import (
     get_allowed_workflows_system_types,
     on_successful_authorization,
     on_successful_authorization_recidiviz_only,
+    require_workflows_or_meetings_system_type_permission,
     require_workflows_system_type_permission,
 )
 from recidiviz.case_triage.workflows.writeback.contact_note import (
     ContactNoteRequestData,
+)
+from recidiviz.case_triage.workflows.writeback.contact_note_request import (
+    ContactNoteRequest,
 )
 from recidiviz.case_triage.workflows.writeback.route_helpers import (
     handle_writeback,
@@ -139,14 +143,6 @@ from recidiviz.utils.sendgrid_client_wrapper import (
 from recidiviz.workflows.querier.querier import WorkflowsQuerier
 from recidiviz.workflows.types import OpportunityConfigResponse, WorkflowsSystemType
 
-ContactNoteRequest = Annotated[
-    Union[
-        UsAzContactNoteRequestData,
-        UsCoContactNoteRequestData,
-        UsTnContactNoteRequestData,
-    ],
-    Discriminator("state_code"),
-]
 _contact_note_adapter: TypeAdapter[ContactNoteRequestData] = TypeAdapter(
     ContactNoteRequest
 )
@@ -374,7 +370,10 @@ def create_workflows_api_blueprint() -> Blueprint:
         # validated both below before enqueueing, so the redelivery trusts the
         # queued payload instead.
         if not g.is_cloud_task_request:
-            require_workflows_system_type_permission(WorkflowsSystemType.SUPERVISION)
+            require_workflows_or_meetings_system_type_permission(
+                system_type=parsed_request_body.system_type,
+                state_code=StateCode(parsed_request_body.state_code),
+            )
 
             # We can expect authenticated_user_external_id because TN supervision uses roster sync
             if not g.is_recidiviz_user:
@@ -405,8 +404,11 @@ def create_workflows_api_blueprint() -> Blueprint:
             else handle_writeback
         )
 
+        # Every executor below writes to the state's supervision system.
         match parsed_request_body:
-            case UsAzContactNoteRequestData():
+            case UsAzContactNoteRequestData(
+                system_type=WorkflowsSystemType.SUPERVISION
+            ):
                 # The Cloud Tasks redelivery has no Auth0 token, so it uses the
                 # author name the first call put in the queued payload.
                 return writeback_or_enqueue_fn(
@@ -420,17 +422,23 @@ def create_workflows_api_blueprint() -> Blueprint:
                         )
                     )
                 )
-            case UsCoContactNoteRequestData():
+            case UsCoContactNoteRequestData(
+                system_type=WorkflowsSystemType.SUPERVISION
+            ):
                 return writeback_or_enqueue_fn(
                     UsCoContactNoteWritebackExecutor(parsed_request_body)
                 )
-            case UsTnContactNoteRequestData():
+            case UsTnContactNoteRequestData(
+                system_type=WorkflowsSystemType.SUPERVISION
+            ):
                 return writeback_or_enqueue_fn(
                     UsTnContactNoteWritebackExecutor(parsed_request_body)
                 )
             case _:
                 return jsonify_response(
-                    "Unsupported state for contact note writeback",
+                    f"Contact note writeback is not supported for system type "
+                    f"[{parsed_request_body.system_type.value}] in "
+                    f"[{parsed_request_body.state_code}]",
                     HTTPStatus.BAD_REQUEST,
                 )
 

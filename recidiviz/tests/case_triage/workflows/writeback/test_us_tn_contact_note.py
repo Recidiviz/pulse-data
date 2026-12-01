@@ -112,6 +112,7 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
                 "staff_id": STAFF_ID,
                 "staff_id_type": "US_TN_STAFF_TOMIS",
                 "contact_note_date_time": "2026-04-10T15:20:06.563888Z",
+                "system_type": "SUPERVISION",
                 "contact_type_codes": ["TEPE", "VRRE"],
                 "contact_note": {"1": ["line 1", "line 2"], "2": ["line 3"]},
             },

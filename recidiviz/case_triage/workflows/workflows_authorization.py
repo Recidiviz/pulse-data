@@ -19,7 +19,7 @@
 import os
 from typing import Any, Dict, List
 
-from flask import g
+from flask import g, request
 
 from recidiviz.calculator.query.state.views.outliers.workflows_enabled_states import (
     get_workflows_enabled_states,
@@ -28,6 +28,11 @@ from recidiviz.case_triage.authorization_utils import (
     get_active_feature_variants,
     on_successful_authorization_requested_state,
 )
+from recidiviz.case_triage.helpers import INSERT_CONTACT_NOTE_ENDPOINT
+from recidiviz.case_triage.workflows.writeback.contact_note_request import (
+    CONTACT_NOTE_WRITEBACK_STATE_CODES,
+)
+from recidiviz.common.constants.states import StateCode
 from recidiviz.utils.auth.auth0 import AuthorizationError
 from recidiviz.workflows.types import WorkflowsSystemType
 
@@ -36,6 +41,13 @@ from recidiviz.workflows.types import WorkflowsSystemType
 _ROUTE_CLAIM_BY_WORKFLOWS_SYSTEM_TYPE: Dict[WorkflowsSystemType, str] = {
     WorkflowsSystemType.SUPERVISION: "workflowsSupervision",
     WorkflowsSystemType.INCARCERATION: "workflowsFacilities",
+}
+
+# Maps each WorkflowsSystemType to the Auth0 routes claim that grants a user
+# Meetings access to it.
+_MEETINGS_ROUTE_CLAIM_BY_WORKFLOWS_SYSTEM_TYPE: Dict[WorkflowsSystemType, str] = {
+    WorkflowsSystemType.SUPERVISION: "meetingsSupervision",
+    WorkflowsSystemType.INCARCERATION: "meetingsFacilities",
 }
 
 
@@ -64,7 +76,7 @@ def on_successful_authorization(claims: Dict[str, Any]) -> None:
     """
     on_successful_authorization_requested_state(
         claims,
-        get_workflows_enabled_states(),
+        _get_enabled_states_for_request(),
     )
     g.authenticated_user_email = claims.get(
         f"{os.environ['AUTH0_CLAIM_NAMESPACE']}/email_address"
@@ -88,6 +100,18 @@ def on_successful_authorization(claims: Dict[str, Any]) -> None:
         app_metadata.get("pseudonymizedId", None),
     )
     g.routes = app_metadata.get("routes", {})
+    # The client ID of the Auth0 application the user signed in through. The JWT
+    # spec makes azp optional; a token without it gets no Meetings-only exemptions.
+    g.authorized_party = claims.get("azp")
+
+
+def _get_enabled_states_for_request() -> List[str]:
+    """Returns the states the requested endpoint serves. The Meetings app also
+    calls insert_contact_note, so that route serves every state with a contact
+    note writeback executor, whether or not Workflows is enabled there."""
+    if request.endpoint == INSERT_CONTACT_NOTE_ENDPOINT:
+        return [state_code.value for state_code in CONTACT_NOTE_WRITEBACK_STATE_CODES]
+    return get_workflows_enabled_states()
 
 
 def get_allowed_workflows_system_types() -> List[WorkflowsSystemType]:
@@ -115,3 +139,28 @@ def require_workflows_system_type_permission(system_type: WorkflowsSystemType) -
                 "permission required"
             ),
         )
+
+
+def require_workflows_or_meetings_system_type_permission(
+    *,
+    system_type: WorkflowsSystemType,
+    state_code: StateCode,
+) -> None:
+    """Raises AuthorizationError unless the authenticated caller's routes claim
+    grants Meetings access to the given WorkflowsSystemType, or grants Workflows
+    access to it and Workflows is enabled in the given state. Recidiviz users are
+    exempt."""
+    if g.is_recidiviz_user:
+        return
+    meetings_route_claim = _MEETINGS_ROUTE_CLAIM_BY_WORKFLOWS_SYSTEM_TYPE[system_type]
+    if g.routes.get(meetings_route_claim, False):
+        return
+    if state_code.value not in get_workflows_enabled_states():
+        raise AuthorizationError(
+            code="not_authorized",
+            description=(
+                f"Access denied: [{meetings_route_claim}] permission required in "
+                f"[{state_code.value}]"
+            ),
+        )
+    require_workflows_system_type_permission(system_type)

@@ -30,6 +30,7 @@ from freezegun import freeze_time
 from werkzeug.test import TestResponse
 
 from recidiviz.case_triage.error_handlers import register_error_handlers
+from recidiviz.case_triage.helpers import MEETINGS_STAGING_AUTH0_CLIENT_ID
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
 from recidiviz.case_triage.workflows.workflows_authorization import (
     on_successful_authorization,
@@ -39,6 +40,9 @@ from recidiviz.case_triage.workflows.workflows_routes import (
     OPT_OUT_MESSAGE,
     PROXY_ALLOWED_URL_SECRETS,
     create_workflows_api_blueprint,
+)
+from recidiviz.case_triage.workflows.writeback.contact_note_request import (
+    CONTACT_NOTE_WRITEBACK_STATE_CODES,
 )
 from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzCaseNoteType,
@@ -65,6 +69,7 @@ from recidiviz.common.constants.state.external_id_types import (
     US_TN_DOC,
     US_TN_STAFF_TOMIS,
 )
+from recidiviz.common.constants.states import StateCode
 from recidiviz.common.str_field_utils import snake_to_camel
 from recidiviz.utils.types import assert_type
 from recidiviz.workflows.types import (
@@ -118,6 +123,7 @@ class WorkflowsBlueprintTestCase(TestCase):
         routes: Optional[Dict[str, bool]] = None,
         first_name: Optional[str] = None,
         last_name: Optional[str] = None,
+        authorized_party: Optional[str] = None,
     ) -> Callable:
         if allowed_states is None:
             allowed_states = []
@@ -135,6 +141,7 @@ class WorkflowsBlueprintTestCase(TestCase):
                     "lastName": last_name,
                 },
                 f"{os.environ['AUTH0_CLAIM_NAMESPACE']}/email_address": email_address,
+                "azp": authorized_party,
             }
         )
 
@@ -1132,6 +1139,7 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
                 "staff_id": STAFF_ID,
                 "staff_id_type": "US_AZ_PERSON_ID",
                 "contact_note_date_time": "2023-01-01T01:23:45",
+                "system_type": "SUPERVISION",
                 "contact_codes": ["Face to Face", "Residence"],
                 "note_type": "Field Visit",
                 "note_body": "Test note body",
@@ -1194,6 +1202,203 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             headers={"Origin": "http://localhost:3000"},
             json=request_body,
         )
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+
+    def test_contact_note_writeback_state_codes(self) -> None:
+        self.assertEqual(
+            CONTACT_NOTE_WRITEBACK_STATE_CODES,
+            {StateCode.US_AZ, StateCode.US_CO, StateCode.US_TN},
+        )
+
+    def _post_us_co_contact_note(
+        self,
+        *,
+        headers: dict[str, str],
+        system_type: WorkflowsSystemType | None = None,
+        staff_id: str = STAFF_ID,
+    ) -> TestResponse:
+        request_body = {
+            "stateCode": "US_CO",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_CO_OFFENDERID",
+            "staffId": staff_id,
+            "staffIdType": "US_CO_DOC_BADGE_NUMBER",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "noteBody": "Test note body",
+            "shouldQueueTask": False,
+        }
+        if system_type is not None:
+            request_body["systemType"] = system_type.value
+        with self.test_app.test_request_context():
+            return self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers=headers,
+                json=request_body,
+            )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_meetings_native_request_without_origin(
+        self, mock_interface: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(headers={})
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_interface.return_value.execute.assert_called_once()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_meetings_web_origin(
+        self, mock_interface: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(
+            headers={"Origin": "https://meet-staging.recidiviz.org"}
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_interface.return_value.execute.assert_called_once()
+
+    def test_insert_contact_note_other_client_without_origin_denied(self) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            authorized_party="some-other-client-id",
+        )
+
+        response = self._post_us_co_contact_note(headers={})
+
+        self.assertEqual(response.status_code, HTTPStatus.FORBIDDEN)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_authorization.get_workflows_enabled_states",
+        return_value=[],
+    )
+    def test_insert_contact_note_state_without_workflows(
+        self, _mock_enabled_states: MagicMock, mock_interface: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(headers={})
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_interface.return_value.execute.assert_called_once()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_authorization.get_workflows_enabled_states",
+        return_value=[],
+    )
+    def test_insert_contact_note_workflows_only_denied_without_workflows(
+        self, _mock_enabled_states: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+        )
+
+        response = self._post_us_co_contact_note(
+            headers={"Origin": "http://localhost:3000"}
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_authorization.get_workflows_enabled_states",
+        return_value=["US_CO"],
+    )
+    def test_insert_contact_note_workflows_only_allowed_with_workflows(
+        self, _mock_enabled_states: MagicMock, mock_interface: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+        )
+
+        response = self._post_us_co_contact_note(
+            headers={"Origin": "http://localhost:3000"}
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_interface.return_value.execute.assert_called_once()
+
+    def test_insert_contact_note_meetings_facilities_only_denied_for_supervision(
+        self,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsFacilities": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(headers={})
+
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_incarceration_not_supported(
+        self, mock_interface: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsFacilities": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(
+            headers={}, system_type=WorkflowsSystemType.INCARCERATION
+        )
+
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
+        mock_interface.assert_not_called()
+
+    def test_insert_contact_note_meetings_staff_id_mismatch_denied(self) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(headers={}, staff_id="999")
+
         self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
 
     @patch("uuid.uuid4")
