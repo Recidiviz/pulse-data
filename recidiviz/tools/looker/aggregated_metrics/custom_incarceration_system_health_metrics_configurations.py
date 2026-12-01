@@ -54,6 +54,9 @@ from recidiviz.common.constants.state.state_assessment import (
     StateAssessmentSubtype,
     StateAssessmentType,
 )
+from recidiviz.common.constants.state.state_incarceration_incident import (
+    StateIncarcerationIncidentType,
+)
 from recidiviz.common.constants.state.state_incarceration_period import (
     StateIncarcerationPeriodCustodyLevel,
 )
@@ -98,6 +101,11 @@ _CUSTODY_LEVEL_SUGGESTIONS = [
     snake_to_title(level.value) for level in StateIncarcerationPeriodCustodyLevel
 ]
 
+_INCIDENT_TYPE_SUGGESTIONS = [
+    snake_to_title(incident_type.value)
+    for incident_type in StateIncarcerationIncidentType
+]
+
 _ASSESSMENT_LEVEL_SUGGESTIONS = [
     snake_to_title(level.value) for level in StateAssessmentLevel
 ]
@@ -138,4 +146,7 @@ INCARCERATION_SYSTEM_HEALTH_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[
     RACE_GROUP_COLUMN_NAME: [],
     # Raw severity labels differ by state, so there is no fixed list.
     "incident_severity_raw_text": [],
+    "incident_type": _INCIDENT_TYPE_SUGGESTIONS,
+    # Raw incident type labels differ by state, so there is no fixed list.
+    "incident_type_raw_text": [],
 }
