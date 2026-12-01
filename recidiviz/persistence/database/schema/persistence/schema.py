@@ -107,3 +107,48 @@ class UsTnCafFormEdits(PersistenceBase):
     SummaryTrusteeServingLifeSentence = Column(String, nullable=True)
     SummaryTrusteeMoreThan10YearRemaining = Column(String, nullable=True)
     SummaryTrusteeAllNoTrusteeCompleted = Column(String, nullable=True)
+
+    # "1" for the twelve-question trustee checklist, "2" for the fifteen-criteria
+    # one. Version 2 rows leave the Trustee_QuestionN columns empty.
+    TrusteeFormVersion = Column(String, nullable=True)
+
+    # Version 2 only. One "T"/"F" column per criterion in the frontend's
+    # TRUSTEE_CRITERIA, plus the Annex sub-question.
+    Trustee_Has10YearsOrLessRemaining = Column(String, nullable=True)
+    Trustee_NotConvictedOfFirstDegreeMurder = Column(String, nullable=True)
+    Trustee_NotServingForSexualOffense = Column(String, nullable=True)
+    Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody = Column(
+        String, nullable=True
+    )
+    Trustee_NotOnClinicalAlertStatus = Column(String, nullable=True)
+    Trustee_NotOnLevelOfCare3Or4Or5 = Column(String, nullable=True)
+    Trustee_NoViolentFelonyConvictionPast5YearsIncarceration = Column(
+        String, nullable=True
+    )
+    Trustee_NoEscapeFromMediumCloseMaxPast10Years = Column(String, nullable=True)
+    Trustee_NoEscapeFromLowTrusteePast5Years = Column(String, nullable=True)
+    Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years = Column(
+        String, nullable=True
+    )
+    Trustee_NoDetainersOrWarrants = Column(String, nullable=True)
+    Trustee_NoPendingFelonyCharges = Column(String, nullable=True)
+    Trustee_NoPendingImmigrationActions = Column(String, nullable=True)
+    Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo = Column(
+        String, nullable=True
+    )
+    Trustee_NotScoredHighForViolence = Column(String, nullable=True)
+    Trustee_Has7YearsOrLessRemaining = Column(String, nullable=True)
+
+    # Version 2 only. INCOMPLETE, NOT_ELIGIBLE, ELIGIBLE, or (Trustee only)
+    # ELIGIBLE_REQUIRES_AC_APPROVAL.
+    TrusteeOutcome = Column(String, nullable=True)
+    TrusteeAnnexOutcome = Column(String, nullable=True)
+
+    TrusteeDenialNotes = Column(String, nullable=True)
+    TrusteeNotesForWarden = Column(String, nullable=True)
+
+    # Version 2 only. "true"/"false" decisions recorded per approver.
+    Warden_TrusteeApproved = Column(String, nullable=True)
+    Warden_AnnexApproved = Column(String, nullable=True)
+    ContractMonitor_TrusteeApproved = Column(String, nullable=True)
+    AC_TrusteeApproved = Column(String, nullable=True)
