@@ -42,6 +42,32 @@ CLASSIFICATION_2026_VIOLENT_OFFENSE_NUMBERS: list[str] = [
 # Date when Michigan migrated from OMNI to COMS for supervision data
 COMS_MIGRATION_DATE = date(2023, 8, 14)
 
+# Facilities in the 2026 classification pilot, mapped to the date each facility starts
+# classifying residents under the 2026 policy. Keys are the COMS facility names, which
+# is what COMS_Housing.Facility and incarceration period facility hold.
+CLASSIFICATION_2026_PILOT_FACILITY_START_DATES: dict[str, date] = {
+    "CARSON CITY CORRECTIONAL FACILITY": date(2026, 12, 2),  # DRF
+    "IONIA CORRECTIONAL FACILITY": date(2026, 12, 2),  # ICF
+    "BELLAMY CREEK CORRECTIONAL FACILITY": date(2026, 12, 3),  # IBC
+    "LAKELAND CORRECTIONAL FACILITY": date(2026, 12, 3),  # LCF
+}
+
+
+def classification_2026_pilot_facility_start_dates_sql() -> str:
+    """Returns a SQL subquery with one row per 2026 classification pilot facility, with
+    columns facility and pilot_start_date. For example:
+
+        facility                             pilot_start_date
+        CARSON CITY CORRECTIONAL FACILITY    2026-12-02
+        BELLAMY CREEK CORRECTIONAL FACILITY  2026-12-03
+    """
+    rows = ", ".join(
+        f"STRUCT('{facility}' AS facility, DATE '{start_date.isoformat()}' AS pilot_start_date)"
+        for facility, start_date in CLASSIFICATION_2026_PILOT_FACILITY_START_DATES.items()
+    )
+    return f"SELECT * FROM UNNEST([{rows}])"
+
+
 ACTIVE_SUPERVISION_STATUSES = """
       'Parole',
       'Delayed Sentence',

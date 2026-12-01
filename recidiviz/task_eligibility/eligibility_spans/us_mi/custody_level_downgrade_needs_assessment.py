@@ -26,11 +26,13 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.general import custody_level_downgrade
 from recidiviz.task_eligibility.criteria.state_specific.us_mi import (
     has_assessment_since_latest_class_i_or_ii_misconduct,
+    latest_assessment_not_2026_policy,
     management_level_could_drop_to_lower_level,
     management_level_greater_than_confinement_level,
     management_level_less_than_or_equal_to_custody_level,
     no_class_i_or_ii_misconduct_in_current_supersession,
     no_class_i_or_ii_misconduct_in_six_months_and_no_security_assessment,
+    not_in_classification_2026_pilot_facility,
 )
 from recidiviz.task_eligibility.criteria_condition import (
     LessThanOrEqualCriteriaCondition,
@@ -68,6 +70,8 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         management_level_less_than_or_equal_to_custody_level.VIEW_BUILDER,
         no_class_i_or_ii_misconduct_in_six_months_and_no_security_assessment.VIEW_BUILDER,
         _NO_CLASS_I_OR_II_MISCONDUCT_OR_ASSESSMENT_AFTER_MISCONDUCT,
+        not_in_classification_2026_pilot_facility.VIEW_BUILDER,
+        latest_assessment_not_2026_policy.VIEW_BUILDER,
     ],
     completion_event_builder=custody_level_downgrade.VIEW_BUILDER,
     almost_eligible_condition=PickNCompositeCriteriaCondition(

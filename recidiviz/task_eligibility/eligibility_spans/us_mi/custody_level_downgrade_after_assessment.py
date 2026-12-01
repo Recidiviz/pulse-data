@@ -26,6 +26,8 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.general import custody_level_downgrade
 from recidiviz.task_eligibility.criteria.state_specific.us_mi import (
     actual_placement_level_less_than_custody_level,
+    latest_assessment_not_2026_policy,
+    not_in_classification_2026_pilot_facility,
 )
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
     SingleTaskEligibilitySpansBigQueryViewBuilder,
@@ -40,6 +42,8 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     candidate_population_view_builder=general_housing_unit_incarceration_population.VIEW_BUILDER,
     criteria_spans_view_builders=[
         actual_placement_level_less_than_custody_level.VIEW_BUILDER,
+        not_in_classification_2026_pilot_facility.VIEW_BUILDER,
+        latest_assessment_not_2026_policy.VIEW_BUILDER,
     ],
     completion_event_builder=custody_level_downgrade.VIEW_BUILDER,
 )
