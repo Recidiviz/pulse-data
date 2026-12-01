@@ -1,5 +1,5 @@
 ---
-name: classification-question-violence-notebook
+name: classification-violence-by-question-notebook
 description: Build a research notebook that shows, for each question of a state's custody classification instrument, the share of assessments in each answer category that were followed by violence within 6 months next to each answer's points, with one table and one chart per question. Use when the user asks how each classification question relates to violence, wants violence rates by question category or score bucket, asks whether an instrument's points track violence, or runs this skill with a state code and instrument.
 ---
 
@@ -61,11 +61,11 @@ The user asked for this layout, so it replaces the notebooks guide's "## 1. Buil
 dataset / ## 2. Findings" sections:
 
 - **Title cell.** A `#` title, a one- or two-line description, and the sources.
-- **`## 0. Setup`.** Markdown explaining anything about the outcome or blank scores the reader needs. Then one code cell with the imports, `QuestionViolenceRates`, `build_violence_per_point_df` and `PROJECT_ID`.
+- **`## 0. Setup`.** Markdown explaining anything about the outcome or blank scores the reader needs. Then one code cell with the imports, `QuestionViolenceRates`, `build_instrument_violence_rate_change_per_point`, `build_violence_per_point_df` and `PROJECT_ID`.
 - **`### The instrument`.** A short markdown cell saying what the instrument cell holds, then the instrument cell from Step 2.
 - **The load cell.** It calls `INSTRUMENT.load_assessments(project_id=PROJECT_ID)` and prints the population and its violence rate.
 - **One `## N. Q<N> <title>` section per question**, numbered by question. Optional markdown describing the answers, then a cell building `qN_rates = QuestionViolenceRates.from_assessments(...)` and displaying `qN_rates.rates_df`, then a cell calling `qN_rates.plot()`.
-- **A final `## <N+1>. Points vs violence` section.** It displays `build_violence_per_point_df([...])` over every question's rates.
+- **A final `## <N+1>. Points vs violence` section.** It computes `instrument_change_per_point = build_instrument_violence_rate_change_per_point(instrument=INSTRUMENT, assessments_df=assessments_df)`, prints it, and displays `build_violence_per_point_df(question_violence_rates_list=[...], instrument_violence_rate_change_per_point=instrument_change_per_point)` over every question's rates. Copy the section's markdown from the US_IX notebook.
 
 Run the notebook end to end:
 
@@ -85,7 +85,7 @@ the check.
 
 Reply with a link to the notebook and a table with one row per question: each category's
 violence rate, and a one-line takeaway. Note which questions separate violence and which
-don't, whether each question's points track its violence rates (Step 5's rule), and which
+don't, whether each question's points track its violence rates and its weight against the instrument's average point (Step 5's rule), and which
 categories are too small to read.
 
 ## Step 5: Offer the findings artifact
@@ -108,9 +108,10 @@ format:
 
 - **One finding per question, in question order**, so finding 1 is Q1 and finding N is QN. Don't reorder by strength of signal.
 - **Each heading states that question's finding with its numbers.**
-- **Each finding says whether the question's points track its violence rates.** The points should rise where violence rises, and by a similar amount per point across questions. Compare the question's `violence_rate_change_per_point` with the other questions' in the Points vs violence table, and say it plainly: e.g. "The 8 extra points for a high-severity current sentence don't match this: each point goes with 0.1 percentage points of violence, against 4.6 for age." Call out answers that score more points but have lower violence.
+- **Each finding interprets its row of the change-per-point table.** Always state the question's own change in violence rate per point, in percentage points, and its weight against the instrument's average point (`weight_vs_instrument_average`, written like "5.9x"). Then say what that means for its points: near 1x, they're about the right size; above 1x, each point carries more violence than the average point, so the question should get more points; below 1x, fewer. Compare with the instrument average, not with another question. Say it plainly: e.g. "Each point on this question goes with 4.5 percentage points of violence, 5.9x the instrument's average point, so age should score more points." A negative value means the points go to the group with less violence; say so. When a question's scored answers are too small to read, still give its numbers but say the data can't support them. Call out answers that score more points but have lower violence.
 - **Each finding gets a table and its chart.** Generate the table with `qN_rates.to_html_table()`, which captions it with the population and period. The chart follows the table.
 - **The Summary names which questions separate violence and which don't, and which questions' points track violence and which don't.**
+- **The Summary always ends with the change-per-point table.** Build it from the notebook's `build_violence_per_point_df(...)` call, with three columns: the question (`question`), the change in violence rate per point (`violence_rate_change_per_point`) in percentage points to two decimals (e.g. 0.004681 becomes "0.47 pp"), and the weight against the instrument average (`weight_vs_instrument_average`) to one decimal with an "x" (e.g. "5.9x"). One row per question, in question order. Above it, state the instrument's change in violence rate per point of total score, and explain the goal in a sentence or two: every point should be worth about the same on every question, so 1x means a question's points are about the right size, above 1x it should get more points, and below 1x fewer.
 - **The Background states the violence definition**, that categories are recomputed from our data rather than read off the submitted form, and how to read the chart's two axes.
 - **The Background links to the code.** End it with a link to the notebook's PR (`gh pr view --json url` on the notebook's branch). If the branch has no PR, link to the branch on GitHub instead (`https://github.com/Recidiviz/pulse-data/tree/<branch>`), and push it first if it isn't on the remote.
 - **Leave out claims from earlier analyses.** Every number comes from the page script.
