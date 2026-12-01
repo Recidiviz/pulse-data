@@ -42,7 +42,7 @@ This component provisions:
 This component depends on the following component being deployed first:
 
 1. **sftpgo-kubernetes-cluster**: Provides the GKE cluster infrastructure
-   - Outputs: `kubernetes_endpoint`, `kubernetes_ca_certificate`, `region`, `zone`, `kubernetes_cluster_name`
+   - Outputs: `kubernetes_dns_endpoint`, `region`, `zone`, `kubernetes_cluster_name`
 
 
 ### SOPS-Encrypted Configuration File
@@ -86,13 +86,14 @@ Before running Terraform, the following manual steps must be completed:
 
 #### 1. Configure kubectl Access to GKE Cluster
 
-Terraform needs to communicate with the GKE cluster to create Kubernetes resources. Configure kubectl credentials:
+Terraform needs to communicate with the GKE cluster to create Kubernetes resources. Configure kubectl credentials. The control plane is reachable only through its DNS endpoint, which requires the `container.clusters.connect` IAM permission (e.g. `roles/container.developer` or `roles/container.admin`):
 
 ```bash
 # Get GKE cluster credentials
 gcloud container clusters get-credentials <cluster-name> \
   --zone=<zone> \
-  --project=<project-id>
+  --project=<project-id> \
+  --dns-endpoint
 
 # Verify connectivity
 kubectl cluster-info
@@ -259,8 +260,7 @@ The Terraform service account needs the following permissions:
 - `zone` (string): GCP zone within the region for zonal resources (NEGs)
 - `state_code` (string): State code in format `US_XX` (e.g., `US_TN`, `US_NC`)
 - `sftp_bucket_name` (string): Name of the GCS bucket for file storage
-- `kubernetes_endpoint` (string, sensitive): GKE cluster API endpoint
-- `kubernetes_ca_certificate` (string, sensitive): GKE cluster CA certificate
+- `kubernetes_dns_endpoint` (string): DNS endpoint of the GKE control plane (the cluster's IP endpoints are disabled)
 - `kubernetes_cluster_name` (string): Name of the GKE cluster
 
 ### Customizable Values
@@ -710,7 +710,8 @@ gcloud compute addresses describe sftpgo-static-ip-address \
 ```bash
 gcloud container clusters get-credentials <cluster-name> \
   --zone=<zone> \
-  --project=<project-id>
+  --project=<project-id> \
+  --dns-endpoint
 ```
 
 ### SFTP Connection Failed

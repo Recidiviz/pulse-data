@@ -227,6 +227,27 @@ resource "google_container_cluster" "primary" {
     }
   }
 
+  # Recidiviz local patch (AUR-420): backported from upstream v40.0.0 of this
+  # module so callers can turn off the IP-based control plane endpoints and use
+  # the IAM-gated DNS endpoint. Re-vendoring at >= v40.0.0 keeps these inputs.
+  dynamic "control_plane_endpoints_config" {
+    for_each = var.dns_allow_external_traffic != null || var.ip_endpoints_enabled != null ? [1] : []
+    content {
+      dynamic "dns_endpoint_config" {
+        for_each = var.dns_allow_external_traffic != null ? [1] : []
+        content {
+          allow_external_traffic = var.dns_allow_external_traffic
+        }
+      }
+      dynamic "ip_endpoints_config" {
+        for_each = var.ip_endpoints_enabled != null ? [1] : []
+        content {
+          enabled = var.ip_endpoints_enabled
+        }
+      }
+    }
+  }
+
   dynamic "node_pool_auto_config" {
     for_each = var.cluster_autoscaling.enabled && (length(var.network_tags) > 0 || var.add_cluster_firewall_rules) ? [1] : []
     content {

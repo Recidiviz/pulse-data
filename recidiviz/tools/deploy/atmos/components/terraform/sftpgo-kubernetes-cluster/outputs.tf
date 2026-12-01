@@ -25,6 +25,11 @@ output "kubernetes_endpoint" {
   description = "Endpoint to use when connecting to the K8s cluster"
 }
 
+output "kubernetes_dns_endpoint" {
+  value       = module.runner-cluster.endpoint_dns
+  description = "DNS endpoint of the K8s control plane (the IP endpoints are disabled)"
+}
+
 output "kubernetes_ca_certificate" {
   value = module.runner-cluster.ca_certificate
   sensitive = true

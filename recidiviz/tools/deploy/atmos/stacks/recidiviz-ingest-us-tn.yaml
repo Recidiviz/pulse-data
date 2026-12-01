@@ -57,5 +57,4 @@ components:
         region: !terraform.state sftpgo-kubernetes-cluster {{.stack}} region
         zone: us-central1-b
         sftp_bucket_name: !terraform.state isolated-direct-ingest-bucket-with-replication {{.stack}} bucket_name
-        kubernetes_endpoint: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_endpoint
-        kubernetes_ca_certificate: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_ca_certificate
+        kubernetes_dns_endpoint: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_dns_endpoint

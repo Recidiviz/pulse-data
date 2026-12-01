@@ -23,16 +23,9 @@ variable "sftp_bucket_name" {
   description = "GCS bucket that is used to back the SFTPGo server"
 }
 
-variable "kubernetes_endpoint" {
+variable "kubernetes_dns_endpoint" {
   type        = string
-  sensitive   = true
-  description = "Endpoint to use when connecting to the K8s cluster"
-}
-
-variable "kubernetes_ca_certificate" {
-  type        = string
-  sensitive   = true
-  description = "CA Certificate for connecting to the K8s cluster"
+  description = "DNS endpoint of the K8s control plane to connect to"
 }
 
 variable "config_file" {

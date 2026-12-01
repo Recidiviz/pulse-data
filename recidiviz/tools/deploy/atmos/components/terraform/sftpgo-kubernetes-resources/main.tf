@@ -285,19 +285,18 @@ resource "kubernetes_service_v1" "sftpgo_admin_http" {
 data "google_client_config" "provider" {}
 
 
+# Connect through the cluster's DNS endpoint (its IP endpoints are disabled).
+# The DNS endpoint serves a publicly trusted certificate, so no cluster CA is
+# configured.
 provider "kubernetes" {
-  host  = "https://${var.kubernetes_endpoint}"
+  host  = "https://${var.kubernetes_dns_endpoint}"
   token = data.google_client_config.provider.access_token
-  cluster_ca_certificate = base64decode(
-    var.kubernetes_ca_certificate,
-  )
 }
 
 provider "helm" {
   kubernetes = {
-    host                   = "https://${var.kubernetes_endpoint}"
-    cluster_ca_certificate = base64decode(var.kubernetes_ca_certificate)
-    token                  = data.google_client_config.provider.access_token
+    host  = "https://${var.kubernetes_dns_endpoint}"
+    token = data.google_client_config.provider.access_token
     exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "gke-gcloud-auth-plugin"

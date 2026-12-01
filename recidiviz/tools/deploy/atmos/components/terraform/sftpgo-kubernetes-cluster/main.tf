@@ -38,6 +38,14 @@ module "runner-cluster" {
   subnetwork               = google_compute_subnetwork.sftpgo_subnetwork.name
   ip_range_pods            = "ip-range-pods"
   ip_range_services        = "ip-range-services"
+
+  # The control plane is reachable only through its DNS endpoint, which
+  # authorizes callers with IAM (container.clusters.connect). The IP endpoints
+  # (public and internal) are turned off, so there is no authorized-network
+  # list to maintain (AUR-420).
+  dns_allow_external_traffic = true
+  ip_endpoints_enabled       = false
+
   logging_service          = "logging.googleapis.com/kubernetes"
   monitoring_service       = "monitoring.googleapis.com/kubernetes"
   remove_default_node_pool = true

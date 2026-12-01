@@ -106,5 +106,4 @@ components:
               # the user make the processed/ subfolder and rename performs the move.
               - create_dirs
               - rename
-        kubernetes_endpoint: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_endpoint
-        kubernetes_ca_certificate: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_ca_certificate
+        kubernetes_dns_endpoint: !terraform.state sftpgo-kubernetes-cluster {{.stack}} kubernetes_dns_endpoint
