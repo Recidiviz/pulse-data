@@ -21,7 +21,6 @@ import unittest
 from unittest.mock import patch
 
 from recidiviz.common.constants.identity import PersonType
-from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.pipelines.ingest.identity.identity_ingest_pipeline_config import (
     _DEFAULT_MAX_IDS_PER_TYPE,
@@ -42,8 +41,8 @@ def _load_config_from_yaml(yaml_text: str) -> IdentityIngestPipelineConfig:
     the given contents."""
     with tempfile.TemporaryDirectory() as regions_dir, patch(
         "recidiviz.pipelines.ingest.identity.identity_ingest_pipeline_config."
-        "get_direct_ingest_states_existing_in_env",
-        return_value=[StateCode.US_XX],
+        "get_direct_ingest_tenants_existing_in_env",
+        return_value=[Tenant.US_XX],
     ):
         state_dir = os.path.join(regions_dir, "us_xx")
         os.makedirs(state_dir)

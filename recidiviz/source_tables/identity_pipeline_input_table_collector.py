@@ -24,7 +24,7 @@ deployed versions of input tables unless explicitly pointed elsewhere.
 """
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_direct_ingest_states_existing_in_env,
+    get_direct_ingest_tenants_existing_in_env,
 )
 from recidiviz.pipelines.ingest.identity.dataset_config import (
     identity_overrides_dataset_for_tenant,
@@ -80,8 +80,6 @@ def build_identity_pipeline_input_source_table_collections() -> list[
     the identity ingest pipeline.
     """
     return [
-        build_identity_overrides_source_table_collection(
-            Tenant.from_state_code(state_code)
-        )
-        for state_code in get_direct_ingest_states_existing_in_env()
+        build_identity_overrides_source_table_collection(tenant)
+        for tenant in get_direct_ingest_tenants_existing_in_env()
     ]

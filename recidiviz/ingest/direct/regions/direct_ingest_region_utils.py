@@ -56,6 +56,17 @@ def get_existing_direct_ingest_states() -> List[StateCode]:
     ]
 
 
+def get_existing_direct_ingest_tenants() -> List[Tenant]:
+    """Returns the Tenant for each state code that has a corresponding region
+    directory in ingest/direct/regions, for code that treats those regions as data
+    namespaces rather than as US states.
+    """
+    return [
+        Tenant.from_state_code(state_code)
+        for state_code in get_existing_direct_ingest_states()
+    ]
+
+
 def get_direct_ingest_states_existing_in_env() -> List[StateCode]:
     """Returns list of states that have existing direct ingest infrastructure in the
     environment.
@@ -66,6 +77,17 @@ def get_direct_ingest_states_existing_in_env() -> List[StateCode]:
         if direct_ingest_regions.get_direct_ingest_region(
             state_code.value.lower()
         ).exists_in_env()
+    ]
+
+
+def get_direct_ingest_tenants_existing_in_env() -> List[Tenant]:
+    """Returns the Tenant for each state that has existing direct ingest
+    infrastructure in the environment, for code that treats those regions as data
+    namespaces rather than as US states.
+    """
+    return [
+        Tenant.from_state_code(state_code)
+        for state_code in get_direct_ingest_states_existing_in_env()
     ]
 
 

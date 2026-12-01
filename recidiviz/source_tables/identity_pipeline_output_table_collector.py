@@ -26,7 +26,7 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest_collector impo
     IngestViewManifestCollector,
 )
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_direct_ingest_states_existing_in_env,
+    get_direct_ingest_tenants_existing_in_env,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
 from recidiviz.persistence.entity.entities_bq_schema import (
@@ -217,19 +217,11 @@ def build_identity_pipeline_output_source_table_collections() -> list[
     ingest pipeline."""
     return [
         collection
-        for state_code in get_direct_ingest_states_existing_in_env()
+        for tenant in get_direct_ingest_tenants_existing_in_env()
         for collection in (
-            build_identity_ingest_view_results_source_table_collection(
-                Tenant.from_state_code(state_code)
-            ),
-            build_identity_fragment_output_source_table_collection(
-                Tenant.from_state_code(state_code)
-            ),
-            build_identity_cluster_output_source_table_collection(
-                Tenant.from_state_code(state_code)
-            ),
-            build_identity_rejections_source_table_collection(
-                Tenant.from_state_code(state_code)
-            ),
+            build_identity_ingest_view_results_source_table_collection(tenant),
+            build_identity_fragment_output_source_table_collection(tenant),
+            build_identity_cluster_output_source_table_collection(tenant),
+            build_identity_rejections_source_table_collection(tenant),
         )
     ]

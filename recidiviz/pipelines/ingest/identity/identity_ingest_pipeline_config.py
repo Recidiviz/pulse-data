@@ -26,7 +26,7 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct import regions as regions_module
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_direct_ingest_states_existing_in_env,
+    get_direct_ingest_tenants_existing_in_env,
 )
 from recidiviz.utils.yaml_dict import YAMLDict
 
@@ -351,10 +351,11 @@ class IdentityIngestPipelineConfig:
         tenant_configs: dict[
             tuple[Tenant, PersonType], IdentityIngestPipelineTenantConfig
         ] = {}
-        for state_code in get_direct_ingest_states_existing_in_env():
-            tenant = Tenant.from_state_code(state_code)
+        for tenant in get_direct_ingest_tenants_existing_in_env():
             tenant_dict = YAMLDict.from_path(
-                identity_config_path_for_state_code(state_code, regions_dir)
+                # The config file lives in the tenant's per-state region directory,
+                # so the path lookup is genuinely state-keyed.
+                identity_config_path_for_state_code(tenant.to_state_code(), regions_dir)
             )
             for person_type in PersonType:
                 person_type_dict = tenant_dict.pop_dict_optional(
@@ -370,14 +371,14 @@ class IdentityIngestPipelineConfig:
                     )
                 except Exception as e:
                     raise ValueError(
-                        f"Unable to parse identity config for [{state_code.value}] "
+                        f"Unable to parse identity config for [{tenant.value}] "
                         f"[{person_type.value}]: {e}"
                     ) from e
 
             if tenant_dict:
                 raise ValueError(
                     f"Found unexpected top-level config values for identity "
-                    f"config [{state_code.value}]: {repr(tenant_dict.get())}"
+                    f"config [{tenant.value}]: {repr(tenant_dict.get())}"
                 )
 
         return cls(

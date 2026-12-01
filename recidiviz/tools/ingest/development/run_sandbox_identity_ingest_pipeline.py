@@ -39,7 +39,7 @@ from tabulate import tabulate
 from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_existing_direct_ingest_states,
+    get_existing_direct_ingest_tenants,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
 from recidiviz.pipelines.ingest.identity.pipeline_parameters import (
@@ -124,10 +124,7 @@ def main() -> None:
         help="The tenant to run the identity ingest pipeline for. Choices are "
         "restricted to state-convertible tenants.",
         type=Tenant,
-        choices=[
-            Tenant.from_state_code(state_code)
-            for state_code in get_existing_direct_ingest_states()
-        ],
+        choices=get_existing_direct_ingest_tenants(),
         required=True,
     )
     known_args, remaining_args = parser.parse_known_args()
