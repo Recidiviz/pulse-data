@@ -66,9 +66,8 @@ from recidiviz.airflow.dags.utils.source_table_tasks import (
     execute_update_big_query_table_schemata,
     execute_validate_source_table_datasets,
 )
-from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
-    get_direct_ingest_states_launched_in_env,
+    get_direct_ingest_tenants_launched_in_env,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
 from recidiviz.metrics.export.products.product_configs import (
@@ -194,10 +193,10 @@ def create_pipeline_configs_by_state(
     return pipeline_params_by_state
 
 
-def dataflow_pipeline_branches_by_state() -> Dict[str, TaskGroup]:
-    """For each state with ingest enabled in the current environment, creates a
-    TaskGroup that will run all Dataflow pipelines for this state. Metric / supplemental
-    pipelines run after ingest pipelines are completed.
+def dataflow_pipeline_branches_by_tenant() -> Dict[str, TaskGroup]:
+    """For each tenant with ingest enabled in the current environment, creates a
+    TaskGroup that will run all Dataflow pipelines for this tenant. Metric /
+    supplemental pipelines run after ingest pipelines are completed.
     """
 
     metric_pipelines = _get_pipeline_config().pop_dicts("metric_pipelines")
@@ -209,48 +208,44 @@ def dataflow_pipeline_branches_by_state() -> Dict[str, TaskGroup]:
         supplemental_dataset_pipelines
     )
 
-    branches_by_state_code = {}
-    # Instantiate the state task groups in group_id order so they sort alphabetically in
-    # the DAG UI (topological_sort follows instantiation order). Ordering by the bare
-    # state code would place a prefix-sharing code wrong (e.g. US_NY before US_NYC),
-    # since the "_dataflow_pipelines" suffix flips the comparison.
-    for state_code in sorted(
-        get_direct_ingest_states_launched_in_env(),
-        key=lambda sc: f"{sc.value}_dataflow_pipelines",
+    branches_by_tenant = {}
+    # Instantiate the tenant task groups in group_id order so they sort alphabetically
+    # in the DAG UI (topological_sort follows instantiation order). Ordering by the
+    # bare tenant value would place a prefix-sharing value wrong (e.g. US_NY before
+    # US_NYC), since the "_dataflow_pipelines" suffix flips the comparison.
+    for tenant in sorted(
+        get_direct_ingest_tenants_launched_in_env(),
+        key=lambda t: f"{t.value}_dataflow_pipelines",
     ):
-        with TaskGroup(
-            f"{state_code.value}_dataflow_pipelines"
-        ) as state_pipelines_group:
-            # TODO(OBT-57285): Iterate tenants directly in this DAG instead of
-            # converting here.
+        with TaskGroup(f"{tenant.value}_dataflow_pipelines") as tenant_pipelines_group:
             ingest_group = create_single_ingest_pipeline_group(
-                tenant=Tenant.from_state_code(state_code),
+                tenant=tenant,
                 pipeline_type=IngestPipelineType.ACTIVITY,
                 delegate_class=IngestDataflowPipelineTaskGroupDelegate,
             )
 
             for pipeline_config in metric_pipeline_params_by_state.get(
-                state_code.value, {}
+                tenant.value, {}
             ):
                 metric_pipeline_group = build_dataflow_pipeline_task_group(
                     delegate=MetricsDataflowPipelineTaskGroupDelegate(
-                        state_code, pipeline_config
+                        tenant=tenant, pipeline_config=pipeline_config
                     ),
                 )
                 ingest_group >> metric_pipeline_group
 
             for pipeline_config in supplemental_pipeline_parameters_by_state.get(
-                state_code.value, {}
+                tenant.value, {}
             ):
                 supplemental_pipeline_group = build_dataflow_pipeline_task_group(
                     delegate=SupplementalDataflowPipelineTaskGroupDelegate(
-                        state_code, pipeline_config
+                        tenant=tenant, pipeline_config=pipeline_config
                     ),
                 )
                 ingest_group >> supplemental_pipeline_group
 
-        branches_by_state_code[state_code.value] = state_pipelines_group
-    return branches_by_state_code
+        branches_by_tenant[tenant.value] = tenant_pipelines_group
+    return branches_by_tenant
 
 
 def validation_branches_by_state_code(
@@ -380,9 +375,9 @@ def create_calculation_dag() -> None:
 
     # --- step 2: dataflow_pipelines -----------------------------------
     with TaskGroup(group_id="dataflow_pipelines") as dataflow_pipelines_task_group:
-        pipeline_branches_by_state = dataflow_pipeline_branches_by_state()
+        pipeline_branches_by_tenant = dataflow_pipeline_branches_by_tenant()
         create_branching_by_key(
-            pipeline_branches_by_state,
+            pipeline_branches_by_tenant,
             select_all_branches,
         )
 
@@ -427,7 +422,7 @@ def create_calculation_dag() -> None:
             # groups above are ordered by group_id instead; the two differ for
             # prefix-sharing codes like US_NY / US_NYC.
             validation_branches_by_state_code(
-                states_to_validate=sorted(pipeline_branches_by_state.keys())
+                states_to_validate=sorted(pipeline_branches_by_tenant.keys())
             ),
             select_all_branches,
         )
@@ -446,7 +441,7 @@ def create_calculation_dag() -> None:
                 # wrong (e.g. US_NY before US_NYC), since the "_metric_exports" suffix
                 # flips the comparison.
                 allowed_metric_export_state_codes=sorted(
-                    pipeline_branches_by_state.keys(),
+                    pipeline_branches_by_tenant.keys(),
                     key=lambda state_code: f"{state_code}_metric_exports",
                 )
             )
@@ -460,7 +455,7 @@ def create_calculation_dag() -> None:
                 state_code,
                 metric_export_branch,
             ) in metric_export_branches_by_state.items():
-                pipeline_branches_by_state[state_code] >> metric_export_branch
+                pipeline_branches_by_tenant[state_code] >> metric_export_branch
 
         product_configs = ProductConfigs.from_file(path=PRODUCTS_CONFIG_PATH)
         for export_config in product_configs.get_product_agnostic_export_configs():

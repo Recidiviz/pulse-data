@@ -26,7 +26,7 @@ from recidiviz.airflow.dags.utils.dataflow_pipeline_group import (
     UpstreamTaskOutputs,
 )
 from recidiviz.airflow.dags.utils.environment import get_project_id
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.pipelines.ingest.activity.pipeline_utils import (
     DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE,
 )
@@ -41,14 +41,14 @@ class MetricsDataflowPipelineTaskGroupDelegate(
     task groups.
     """
 
-    def __init__(self, state_code: StateCode, pipeline_config: YAMLDict) -> None:
-        self._state_code = state_code
+    def __init__(self, *, tenant: Tenant, pipeline_config: YAMLDict) -> None:
+        self._tenant = tenant
         self._pipeline_config = pipeline_config
 
     def get_default_parameters(self) -> MetricsPipelineParameters:
         return MetricsPipelineParameters(
             project=get_project_id(),
-            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._state_code],
+            region=DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE[self._tenant.to_state_code()],
             **self._pipeline_config.get(),  # type: ignore
         )
 
