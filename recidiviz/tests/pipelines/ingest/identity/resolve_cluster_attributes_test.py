@@ -330,7 +330,7 @@ class TestResolveClusterAttributes(unittest.TestCase):
         self.assertEqual(resolved.races[0].race, Race.BLACK)
         self.assertEqual(resolved.races[0].race_raw_text, "BLACK")
 
-    def test_emails_dedup_case_insensitively_keeping_latest_casing(self) -> None:
+    def test_emails_dedup_on_normalize_email_keeping_latest_casing(self) -> None:
         # Addresses store the source's casing, so the same address written with
         # different casing collapses to one email carrying the latest casing.
         def _email_fragment(external_id: str, address: str) -> IdentityFragment:

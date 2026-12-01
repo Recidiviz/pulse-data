@@ -17,15 +17,14 @@
 """Resolves a kept cluster's fragments into one IdentityAttributes.
 
 The conflict checks have already accepted the cluster as one person, so any
-remaining scalar divergence is benign. Each conflict-checked scalar resolves per
-the tenant's resolution strategy, either keeping the latest value or storing
-nothing when its fragments diverge. preferred_name is not conflict-checked and
-always takes the latest value. List-valued attributes union across fragments.
-Aliases dedupe on their normalized name components, emails dedupe
-case-insensitively, and any alias that duplicates the resolved primary name is
-dropped as redundant.
-Fragments must be sorted oldest-first by (upper_bound_date, ingest view) so the
-latest value is last.
+remaining scalar divergence is benign. Each conflict-checked scalar resolves
+per the tenant's resolution strategy, either keeping the latest value or
+storing nothing when its fragments diverge. preferred_name is not
+conflict-checked and always takes the latest value. List-valued attributes
+union across fragments. Aliases dedupe on their normalized name components,
+emails dedupe on their normalized form, and any alias that duplicates the
+resolved primary name is dropped as redundant. Fragments must be sorted
+oldest-first by (upper_bound_date, ingest view) so the latest value is last.
 """
 from collections.abc import Callable
 from typing import TypeVar
@@ -46,6 +45,7 @@ from recidiviz.pipelines.ingest.identity.identity_ingest_pipeline_config import 
     ResolutionStrategy,
     ResolutionStrategyConfig,
 )
+from recidiviz.utils.user_hash import normalize_email
 
 _SourceT = TypeVar("_SourceT")
 _ValueT = TypeVar("_ValueT")
@@ -91,8 +91,9 @@ def resolve_cluster_attributes(
     phone_numbers = _union(
         attributes, lambda a: a.phone_numbers, key=lambda p: p.number
     )
-    # Addresses store the source's casing, so dedupe case-insensitively.
-    emails = _union(attributes, lambda a: a.emails, key=lambda e: e.address.upper())
+    emails = _union(
+        attributes, lambda a: a.emails, key=lambda e: normalize_email(e.address)
+    )
     aliases = _union(
         attributes,
         lambda a: a.aliases,
