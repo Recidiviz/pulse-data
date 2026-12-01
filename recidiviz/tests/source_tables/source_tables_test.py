@@ -131,6 +131,9 @@ ALLOWED_VESTIGIAL_CONFIGURATIONS = {
             # audit the CPU counters before and after each AR writeback, so no
             # deployed view reads it.
             "eomis_writeback_metadata.us_ar_eomis_writeback_credit_details",
+            # Officer list for the second US_TX ERS/ARS fines-and-fees pilot.
+            # TODO(TX-1261): Remove once the fines/fees case notes read this table.
+            "static_reference_tables.us_tx_ers_ars_fines_fees_pilot_users_v2",
             *COMMON_VESTIGES,
         ]
     },
@@ -149,6 +152,9 @@ ALLOWED_VESTIGIAL_CONFIGURATIONS = {
             # audit the CPU counters before and after each AR writeback, so no
             # deployed view reads it.
             "eomis_writeback_metadata.us_ar_eomis_writeback_credit_details",
+            # Officer list for the second US_TX ERS/ARS fines-and-fees pilot.
+            # TODO(TX-1261): Remove once the fines/fees case notes read this table.
+            "static_reference_tables.us_tx_ers_ars_fines_fees_pilot_users_v2",
             *COMMON_VESTIGES,
         ]
     },

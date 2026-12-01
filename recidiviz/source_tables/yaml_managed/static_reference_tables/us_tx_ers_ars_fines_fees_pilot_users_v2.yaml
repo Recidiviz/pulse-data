@@ -1,0 +1,22 @@
+address:
+  dataset_id: static_reference_tables
+  table_id: us_tx_ers_ars_fines_fees_pilot_users_v2
+description: >-
+  Static list of the US_TX officers in the second ERS/ARS fines-and-fees pilot,
+  one row per officer. The list holds the Parole Officer I and II staff who opened
+  the Early Release from Supervision (ERS) or Annual Report Status (ARS)
+  opportunity in Workflows in at least 4 distinct weeks between 2026-09-28 and
+  2026-11-22. It is a point-in-time list loaded by hand into staging and prod with
+  bq load, which is why it is not built from a view.
+  TODO(TX-1260): Drop this table (staging + prod) and remove this YAML once the pilot
+  ends.
+schema:
+  - name: staff_id
+    description: Recidiviz-internal state staff ID of the pilot officer.
+    type: INTEGER
+    mode: NULLABLE
+  - name: district
+    description: The officer's TDCJ region at the time the list was made.
+    type: INTEGER
+    mode: NULLABLE
+clustering_fields: null
