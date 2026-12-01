@@ -50,6 +50,7 @@ from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
+    EarningDelayRule,
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
@@ -188,6 +189,7 @@ def _engine(
     credit_caps: list[CreditCapRule],
     earned_credits: list[EarnedCreditRule] | None = None,
     projected_dates: dict[str, list[DateFormulaRule]] | None = None,
+    earning_delays: list[EarningDelayRule] | None = None,
 ) -> RuleEngine:
     return RuleEngine(
         LawRegime(
@@ -203,6 +205,7 @@ def _engine(
             credit_caps=credit_caps,
             earned_credits=earned_credits or [],
             earning_stops=None,
+            earning_delays=earning_delays or [],
             projected_dates=projected_dates or {},
         )
     )
@@ -1009,6 +1012,86 @@ class TestCoveredCreditTypes(unittest.TestCase):
         engine = _engine(term_multipliers=[], credit_rates=[], credit_caps=[])
 
         self.assertEqual(frozenset(), engine.covered_credit_types)
+
+
+_QUARTER_MINIMUM = EarningDelayRule(
+    name="quarter_minimum",
+    description="Credits start once a quarter of the time to parole is served",
+    when=_IS_VIOLENT,
+    earning_starts="sentence_start_date + sentence_length_days / 2 / 4",
+    statute=None,
+)
+
+
+class TestGetEarningDelay(unittest.TestCase):
+    """Tests for RuleEngine.get_earning_delay."""
+
+    def test_delay_for_a_matching_sentence(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[_STAT_TIME],
+            credit_caps=[],
+            earning_delays=[_QUARTER_MINIMUM],
+        )
+
+        delay = engine.get_earning_delay(
+            sentence=_VIOLENT_SENTENCE,
+            start_date=TrackedValue.input(date(2017, 4, 1), "start_date"),
+            sentence_length_days=TrackedValue.input(4383, "original_max_days"),
+        )
+
+        assert delay is not None
+        self.assertEqual("quarter_minimum", delay.rule_name)
+        # 4383 / 8 is 547.875 days, truncated.
+        self.assertEqual(date(2018, 9, 30), delay.earning_start_date.value)
+        self.assertEqual("quarter_minimum", delay.earning_start_date.rule_name)
+        self.assertEqual(
+            "sentence_start_date + sentence_length_days / 2 / 4",
+            delay.earning_start_date.formula,
+        )
+
+    def test_no_delay_for_a_sentence_no_rule_matches(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[_STAT_TIME],
+            credit_caps=[],
+            earning_delays=[_QUARTER_MINIMUM],
+        )
+
+        self.assertIsNone(
+            engine.get_earning_delay(
+                sentence=_NONVIOLENT_SENTENCE,
+                start_date=TrackedValue.input(date(2017, 4, 1), "start_date"),
+                sentence_length_days=TrackedValue.input(4383, "original_max_days"),
+            )
+        )
+
+    def test_delay_before_the_start_is_rejected(self) -> None:
+        engine = _engine(
+            term_multipliers=[],
+            credit_rates=[_STAT_TIME],
+            credit_caps=[],
+            earning_delays=[
+                EarningDelayRule(
+                    name="earlier_start",
+                    description="A delay that lands before the sentence starts",
+                    when=None,
+                    earning_starts="sentence_start_date - 1",
+                    statute=None,
+                )
+            ],
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Earning delay \[earlier_start\] starts sentence \[.*\] earning on "
+            r"\[2017-03-31\], before the sentence starts on \[2017-04-01\]\.$",
+        ):
+            engine.get_earning_delay(
+                sentence=_VIOLENT_SENTENCE,
+                start_date=TrackedValue.input(date(2017, 4, 1), "start_date"),
+                sentence_length_days=TrackedValue.input(4383, "original_max_days"),
+            )
 
 
 if __name__ == "__main__":

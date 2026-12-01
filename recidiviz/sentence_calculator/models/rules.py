@@ -98,8 +98,13 @@ DEFAULT_DAYS_PER_MONTH = 30.0
 DEFAULT_DAYS_PER_YEAR = 365.0
 
 # The variable a credit cap's max_credit_days expression uses to refer to the
-# length of the term being capped.
+# length of the term being capped, and an earning delay's earning_starts
+# expression uses for the length of the sentence's max term.
 SENTENCE_LENGTH_DAYS_VARIABLE = "sentence_length_days"
+
+# The variable an earning delay's earning_starts expression uses to refer to
+# the date the sentence starts.
+SENTENCE_START_DATE_VARIABLE = "sentence_start_date"
 
 # The values a projected date's formula can use, which its conditions can also
 # compare, except for EARLIEST_START_DATE_VALUE. A formula can also use any other
@@ -748,6 +753,59 @@ class EarningStopsRule:
 
 
 @attr.define(frozen=True, kw_only=True)
+class EarningDelayRule:
+    """A rule that holds a sentence's credits back until a date computed from
+    the sentence itself, with no sanction behind it."""
+
+    name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier for the rule, unique within its regime."""
+
+    description: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Plain-language explanation of what the rule does and why."""
+
+    when: Condition | None = attr.ib(validator=is_opt_condition)
+    """Conditions a sentence must meet for the rule to apply, or None if it
+    applies to every sentence."""
+
+    earning_starts: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """A date expression over sentence_start_date and sentence_length_days
+    giving the first day the sentence earns, e.g.
+    "sentence_start_date + sentence_length_days / 2 / 4"."""
+
+    statute: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """Citation for the law the rule encodes, if any."""
+
+    def __attrs_post_init__(self) -> None:
+        unknown_names = expression_variable_names(
+            expression=self.earning_starts, rule_name=self.name
+        ) - {SENTENCE_START_DATE_VARIABLE, SENTENCE_LENGTH_DAYS_VARIABLE}
+        if unknown_names:
+            raise ValueError(
+                f"Earning delay [{self.name}] uses {sorted(unknown_names)} in "
+                f"earning_starts, but it can only use "
+                f"[{SENTENCE_START_DATE_VARIABLE}] and "
+                f"[{SENTENCE_LENGTH_DAYS_VARIABLE}]."
+            )
+
+    @classmethod
+    def from_yaml_dict(
+        cls, yaml_dict: YAMLDict, *, parser: ConditionParser
+    ) -> "EarningDelayRule":
+        """Returns the EarningDelayRule defined by one earning_delays entry."""
+        name = yaml_dict.pop("name", str)
+        location = f"earning_delays entry [{name}]"
+        rule = EarningDelayRule(
+            name=name,
+            description=yaml_dict.pop("description", str),
+            when=_pop_when(yaml_dict, parser=parser, location=location),
+            earning_starts=yaml_dict.pop("earning_starts", str),
+            statute=yaml_dict.pop_optional("statute", str),
+        )
+        _check_no_unexpected_keys(yaml_dict, location=location)
+        return rule
+
+
+@attr.define(frozen=True, kw_only=True)
 class CreditCapRule:
     """A ceiling on the credits a sentence can earn against its terms."""
 
@@ -1115,6 +1173,7 @@ def _check_rule_order(
         list[TermMultiplierRule]
         | list[CreditRateRule]
         | list[CreditCapRule]
+        | list[EarningDelayRule]
         | list[DateFormulaRule]
     ),
     requires_unconditional_last_rule: bool,
@@ -1215,6 +1274,13 @@ class LawRegime:
     """The sanctions that stop the credits from credit_rates for a number of
     days, or None for a regime that accepts no earning stops."""
 
+    earning_delays: list[EarningDelayRule] = attr.ib(
+        validator=attr_validators.is_list_of(EarningDelayRule)
+    )
+    """Rules that hold a sentence's credits back until a date computed from the
+    sentence. The first rule whose conditions a sentence meets applies, and a
+    sentence that meets none earns from its start."""
+
     projected_dates: dict[str, list[DateFormulaRule]] = attr.ib(
         validator=attr_validators.is_dict_where_each(
             key_validator=attr_validators.is_str,
@@ -1233,6 +1299,7 @@ class LawRegime:
             *(rule.name for rule in self.credit_rates),
             *(rule.name for rule in self.credit_caps),
             *(rule.name for rule in self.earned_credits),
+            *(rule.name for rule in self.earning_delays),
             *(rule.name for rules in self.projected_dates.values() for rule in rules),
         ]
 
@@ -1255,6 +1322,7 @@ class LawRegime:
             *(rule.when for rule in self.credit_rates),
             *(rule.when for rule in self.credit_caps),
             *(rule.when for rule in self.earned_credits),
+            *(rule.when for rule in self.earning_delays),
             *(
                 target.when
                 for rule in self.term_multipliers
@@ -1363,6 +1431,12 @@ class LawRegime:
                 f"so there are no credits to stop. Add credit_rates or remove "
                 f"earning_stops."
             )
+        if self.earning_delays and not self.credit_rates:
+            raise ValueError(
+                f"Law regime [{self.name}] has earning_delays but no credit_rates, "
+                f"so there are no credits to delay. Add credit_rates or remove "
+                f"earning_delays."
+            )
         _check_rule_order(
             regime_name=self.name,
             section="term_multipliers",
@@ -1379,6 +1453,12 @@ class LawRegime:
             regime_name=self.name,
             section="credit_caps",
             rules=self.credit_caps,
+            requires_unconditional_last_rule=False,
+        )
+        _check_rule_order(
+            regime_name=self.name,
+            section="earning_delays",
+            rules=self.earning_delays,
             requires_unconditional_last_rule=False,
         )
         for date_name, date_rules in self.projected_dates.items():
@@ -1539,6 +1619,10 @@ class LawRegime:
                 is not None
                 else None
             ),
+            earning_delays=[
+                EarningDelayRule.from_yaml_dict(rule_dict, parser=sentence_parser)
+                for rule_dict in yaml_dict.pop_dicts_optional("earning_delays") or []
+            ],
             projected_dates=_parse_projected_dates(
                 yaml_dict.pop_dict_optional("projected_dates") or YAMLDict({}),
                 values_parser=values_parser,

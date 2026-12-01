@@ -13,9 +13,6 @@ use_calendar_term_conversion: true
 
 # Credits accrue on every day served, jail credit included, rounded up to the
 # whole day.
-# TODO(OBT-56088): From 1990-09-27, some statutes earn nothing until a quarter of
-# the time to parole eligibility is served. A credit rate cannot delay the start
-# of earning, so that wait is not encoded yet.
 credit_rates:
   - name: flat_time_no_credits
     description: >-
@@ -52,6 +49,34 @@ credit_rates:
     applies_to:
       max_term: always
       min_term: always
+    statute: ARS 41-1604.10
+
+# From 1990-09-27, some statutes make the person serve a quarter of the time
+# to parole eligibility before release credits start to accrue. The time to
+# parole eligibility is half the term, or two thirds of it for a two-thirds
+# sentence.
+# TODO(OBT-56088): Which statutes carry the wait is not encoded, so every
+# offense from 1990-09-27 gets it until the input layer carries the flag.
+# TODO(OBT-56089): A sanction heard inside the wait is served after it, so the
+# wait grows by the sanction's days. The training confirms that order for two
+# sanctions only. Ask TCU whether a sanction stacks on the wait the same way.
+earning_delays:
+  - name: quarter_minimum_two_thirds
+    description: >-
+      Release credits start once a quarter of the two thirds of the term
+      before parole eligibility is served.
+    when:
+      offense_date: { on_or_after: "1990-09-27" }
+      condition: two_thirds_parole
+    earning_starts: sentence_start_date + sentence_length_days * 2 / 3 / 4
+    statute: ARS 41-1604.10
+  - name: quarter_minimum_half
+    description: >-
+      Release credits start once a quarter of the half of the term before
+      parole eligibility is served.
+    when:
+      offense_date: { on_or_after: "1990-09-27" }
+    earning_starts: sentence_start_date + sentence_length_days / 2 / 4
     statute: ARS 41-1604.10
 
 # The worksheet sets the 180 days of provisional release aside before it

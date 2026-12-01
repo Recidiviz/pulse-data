@@ -47,8 +47,8 @@ eras:
     offenses_on_or_after: 1986-08-13
     regime: NEW_CODE_C_D
 
-  # TODO(OBT-56088): The quarter-minimum wait is not encoded yet, so this era shares
-  # the NEW_CODE_C_D regime with the era before it.
+  # The NEW_CODE_C_D regime applies the quarter-minimum wait by offense date,
+  # so this era shares it with the era before it.
   - name: NEW_CODE_D
     description: >-
       Under some statutes the person serves a quarter of the time to parole

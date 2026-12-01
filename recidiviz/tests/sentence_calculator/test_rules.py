@@ -45,6 +45,7 @@ from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
+    EarningDelayRule,
     EarningStopsRule,
     LawRegime,
     ProjectedDateCondition,
@@ -114,6 +115,7 @@ def _law_regime(
         credit_caps=credit_caps,
         earned_credits=[],
         earning_stops=None,
+        earning_delays=[],
         projected_dates=projected_dates,
     )
 
@@ -224,6 +226,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 credit_caps=[],
                 earned_credits=[],
                 earning_stops=None,
+                earning_delays=[],
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -363,6 +366,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ],
                 earned_credits=[],
                 earning_stops=None,
+                earning_delays=[],
                 projected_dates={
                     "parole_eligibility_date": [
                         DateFormulaRule(
@@ -592,6 +596,36 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             ),
             regime.earning_stops,
         )
+
+    def test_parse_earning_delays(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_earning_delays.yaml"),
+            credit_type_class=NevadaCreditType,
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            [
+                EarningDelayRule(
+                    name="quarter_minimum",
+                    description=(
+                        "Credits start once a quarter of the time to parole is served"
+                    ),
+                    when=FieldCondition(
+                        field="offense_category",
+                        operator=ConditionOperator.IN,
+                        value=[NevadaOffenseCategory.CATEGORY_A],
+                    ),
+                    earning_starts="sentence_start_date + sentence_length_days / 2 / 4",
+                    statute="Test Statute 4",
+                )
+            ],
+            regime.earning_delays,
+        )
+        self.assertEqual(["offense_category"], regime.sentence_condition_field_names)
 
     def test_parse_unknown_stop_kind_is_rejected(self) -> None:
         with self.assertRaisesRegex(
@@ -1915,6 +1949,7 @@ class TestSentenceConditionFieldNames(unittest.TestCase):
                 "term_multipliers[].when",
                 "term_multipliers[].applies_to[].when",
                 "credit_rates[].when",
+                "earning_delays[].when",
                 "credit_rates[].applies_to[].when",
                 "credit_caps[].when",
                 "earned_credits[].when",
@@ -2175,6 +2210,7 @@ class TestMonthsToDays(unittest.TestCase):
             credit_caps=[],
             earned_credits=[],
             earning_stops=None,
+            earning_delays=[],
             projected_dates={},
         )
 
@@ -2190,6 +2226,41 @@ class TestMonthsToDays(unittest.TestCase):
                 earning_stops=EarningStopsRule(
                     kinds=frozenset({ArizonaEarningStopKind.PAROLE_CLASS_III})
                 ),
+            )
+
+    def test_earning_delays_without_credit_rates_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has earning_delays but no credit_rates, "
+            r"so there are no credits to delay\. Add credit_rates or remove "
+            r"earning_delays\.$",
+        ):
+            attr.evolve(
+                self._regime(months_to_days=None, use_calendar_term_conversion=True),
+                earning_delays=[
+                    EarningDelayRule(
+                        name="quarter_minimum",
+                        description="Credits start after a wait",
+                        when=None,
+                        earning_starts="sentence_start_date + sentence_length_days / 8",
+                        statute=None,
+                    )
+                ],
+            )
+
+    def test_earning_delay_with_unknown_variable_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Earning delay \[quarter_minimum\] uses \['jail_credit_days'\] in "
+            r"earning_starts, but it can only use \[sentence_start_date\] and "
+            r"\[sentence_length_days\]\.$",
+        ):
+            EarningDelayRule(
+                name="quarter_minimum",
+                description="Credits start after a wait",
+                when=None,
+                earning_starts="sentence_start_date + jail_credit_days",
+                statute=None,
             )
 
     def test_earning_stops_with_no_kinds_is_rejected(self) -> None:

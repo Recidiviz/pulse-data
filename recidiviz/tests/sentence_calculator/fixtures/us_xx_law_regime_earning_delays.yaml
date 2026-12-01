@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime whose category A sentences wait before earning.
+effective_date: "2020-01-01"
+use_calendar_term_conversion: true
+
+credit_rates:
+  - name: one_for_six
+    description: One day of credit for every six days served
+    rate: 1
+    per_unit: 6
+    unit: DAY
+    applies_to:
+      max_term: always
+      min_term: always
+
+earning_delays:
+  - name: quarter_minimum
+    description: Credits start once a quarter of the time to parole is served
+    when:
+      offense_category: { in: [A] }
+    earning_starts: sentence_start_date + sentence_length_days / 2 / 4
+    statute: Test Statute 4

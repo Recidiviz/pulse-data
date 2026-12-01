@@ -165,6 +165,7 @@ def _regime(
         credit_caps=credit_caps,
         earned_credits=earned_credits or [],
         earning_stops=None,
+        earning_delays=[],
         projected_dates={},
     )
 

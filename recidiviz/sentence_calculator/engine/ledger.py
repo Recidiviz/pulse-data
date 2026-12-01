@@ -18,10 +18,11 @@
 earned, the sanctions that stopped earning, the credits it forfeited, and the
 balance they leave.
 
-A sentence earns credits on every day served outside an earning stop. Each stop
-ends the current earning period on the day it takes effect and the next period
-starts once the stop's days have run. Stops that overlap stack end to end rather
-than running at the same time. The credits earned are the earning days times the
+A sentence earns credits on every day served outside an earning stop, and
+outside the delay a regime rule may put before its first earning day. Each
+stop ends the current earning period on the day it takes effect and the next
+period starts once the stop's days have run. Stops that overlap stack end to
+end rather than running at the same time. The credits earned are the earning days times the
 regime's daily rate, with the fraction dropped. Each forfeiture takes at most the
 credits the sentence had on the day of its violation, so the balance never goes
 below zero and no shortfall carries forward. Every stop and forfeiture must fall
@@ -36,6 +37,7 @@ import attr
 
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import CreditForfeiture, EarningStop
+from recidiviz.sentence_calculator.models.outputs import EarningDelay
 from recidiviz.sentence_calculator.models.rules import (
     CreditRateRule,
     CreditRateUnit,
@@ -63,6 +65,22 @@ class EarningPeriod:
         """Returns the days of this period before end_date_exclusive."""
         end = min(self.end_date_exclusive, end_date_exclusive)
         return max(0, (end - self.start_date).days)
+
+
+@attr.define(frozen=True, kw_only=True)
+class _NonEarningInterval:
+    """Days in a row on which a sentence earns nothing: a stop, or the delay
+    before its first earning day."""
+
+    start_date: date = attr.ib(validator=attr_validators.is_date)
+    """The first day of the interval, or the day a stop takes effect."""
+
+    days: int = attr.ib(validator=attr_validators.is_non_negative_int)
+    """How many days the interval runs for once it starts."""
+
+    description: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """How the trace names the interval, e.g. "PAROLE_CLASS_III [DSC-1] for 30
+    days"."""
 
 
 @attr.define(frozen=True, kw_only=True)
@@ -116,6 +134,7 @@ def credit_ledger(
     start_date: date,
     as_of_date: date,
     credit_rate: CreditRateRule,
+    earning_delay: EarningDelay | None,
     earning_stops: Sequence[EarningStop],
     forfeitures: Sequence[CreditForfeiture],
     earning_stops_rule: EarningStopsRule | None,
@@ -125,13 +144,15 @@ def credit_ledger(
 
     Args:
         sentence_id: The sentence the stops and forfeitures must belong to.
-        start_date: The day the sentence started earning: its begin date, which
-            for a root sentence is the sentencing date less its jail credit, so
-            the days of jail credit count as served.
+        start_date: The day the sentence started: its begin date, which for a
+            root sentence is the sentencing date less its jail credit, so the
+            days of jail credit count as served.
         as_of_date: The day the balance is counted through. Days before it count as
             served. Stops and forfeitures dated on it are applied, since they
             are known that day.
         credit_rate: The rate the sentence earns at, which must be per day.
+        earning_delay: The regime's delay on the sentence's first earning day,
+            or None if no delay rule applies to it.
         earning_stops: The sanctions that stopped the sentence's earning, in
             any order, all on or before as_of_date.
         forfeitures: The credits the sentence forfeited, in any order, all on
@@ -149,11 +170,12 @@ def credit_ledger(
             f"Sentence [{sentence_id}] earns credits per {credit_rate.unit.value}, "
             f"but a credit ledger is only counted for a rate per DAY."
         )
-    stops = _check_stops(
+    intervals = _non_earning_intervals(
         sentence_id=sentence_id,
         start_date=start_date,
-        earning_stops=earning_stops,
         as_of_date=as_of_date,
+        earning_delay=earning_delay,
+        earning_stops=earning_stops,
         earning_stops_rule=earning_stops_rule,
     )
     for forfeiture in forfeitures:
@@ -173,7 +195,7 @@ def credit_ledger(
         sentence_id=sentence_id,
         start_date=start_date,
         as_of_date=as_of_date,
-        stops=stops,
+        intervals=intervals,
     )
     rate_per_day = Fraction(repr(credit_rate.rate)) / credit_rate.per_unit
 
@@ -251,17 +273,38 @@ def credit_ledger(
     )
 
 
-def _check_stops(
+def _non_earning_intervals(
     *,
     sentence_id: str,
     start_date: date,
-    earning_stops: Sequence[EarningStop],
     as_of_date: date,
+    earning_delay: EarningDelay | None,
+    earning_stops: Sequence[EarningStop],
     earning_stops_rule: EarningStopsRule | None,
-) -> list[EarningStop]:
-    """Returns the stops in the order they took effect, raising if one is not
-    the sentence's, is of a kind the regime does not accept, or did not take
-    effect between the sentence's start date and as_of_date."""
+) -> list[_NonEarningInterval]:
+    """Returns the delay, if any, and then the stops in the order they took
+    effect, raising if a stop is not the sentence's, is of a kind the regime
+    does not accept, or did not take effect between the sentence's start date
+    and as_of_date."""
+    intervals: list[_NonEarningInterval] = []
+    if earning_delay is not None:
+        earning_start_date = earning_delay.earning_start_date.value
+        if earning_start_date < start_date:
+            raise ValueError(
+                f"Earning delay [{earning_delay.rule_name}] starts sentence "
+                f"[{sentence_id}] earning on [{earning_start_date}], before the "
+                f"sentence starts on [{start_date}]."
+            )
+        intervals.append(
+            _NonEarningInterval(
+                start_date=start_date,
+                days=(earning_start_date - start_date).days,
+                description=(
+                    f"earning delay [{earning_delay.rule_name}] until "
+                    f"{earning_start_date}"
+                ),
+            )
+        )
     for stop in earning_stops:
         if stop.sentence_id != sentence_id:
             raise ValueError(
@@ -293,7 +336,15 @@ def _check_stops(
                 f"[{stop.start_date}], after the date credits are counted through "
                 f"[{as_of_date}]."
             )
-    return sorted(earning_stops, key=lambda s: (s.start_date, s.source_id))
+    intervals.extend(
+        _NonEarningInterval(
+            start_date=stop.start_date,
+            days=stop.days,
+            description=f"{stop.kind.value} [{stop.source_id}] for {stop.days} days",
+        )
+        for stop in sorted(earning_stops, key=lambda s: (s.start_date, s.source_id))
+    )
+    return intervals
 
 
 def _earning_periods(
@@ -301,24 +352,24 @@ def _earning_periods(
     sentence_id: str,
     start_date: date,
     as_of_date: date,
-    stops: list[EarningStop],
+    intervals: list[_NonEarningInterval],
 ) -> tuple[list[EarningPeriod], date, list[TrackedValue[int]]]:
-    """Returns the earning periods the stops cut start_date through as_of_date
-    into, the day earning last resumed, and each period's days as a tracked
-    value naming the stop that ended it.
+    """Returns the earning periods the intervals cut start_date through
+    as_of_date into, the day earning last resumed, and each period's days as
+    a tracked value naming the interval that ended it.
 
-    Each stop ends the open period on its start date and earning resumes once
-    the stop ends. When a stop starts before the open period does, because
-    stops overlap, the period is empty and the stop's days are served after
-    the earlier stop's.
+    Each interval ends the open period on its start date and earning resumes
+    once the interval ends. When an interval starts before the open period
+    does, because intervals overlap, the period is empty and the interval's
+    days are served after the earlier one's.
     """
     periods: list[EarningPeriod] = []
     period_values: list[TrackedValue[int]] = []
     period_start = start_date
-    for stop in stops:
-        # A stop that starts while an earlier one is still running swallows
-        # the period between them and serves its days after the earlier stop.
-        period_end = max(stop.start_date, period_start)
+    for interval in intervals:
+        # An interval that starts while an earlier one is still running swallows
+        # the period between them and serves its days after the earlier one.
+        period_end = max(interval.start_date, period_start)
         period = EarningPeriod(start_date=period_start, end_date_exclusive=period_end)
         periods.append(period)
         period_values.append(
@@ -327,12 +378,11 @@ def _earning_periods(
                 label=f"{sentence_id}.earning_period_{len(periods)}",
                 formula=(
                     f"{period.start_date} to {period.end_date_exclusive} = "
-                    f"{period.days} days, ended by {stop.kind.value} "
-                    f"[{stop.source_id}] for {stop.days} days"
+                    f"{period.days} days, ended by {interval.description}"
                 ),
             )
         )
-        period_start = period_end + timedelta(days=stop.days)
+        period_start = period_end + timedelta(days=interval.days)
     final_period = EarningPeriod(
         start_date=period_start, end_date_exclusive=max(period_start, as_of_date)
     )

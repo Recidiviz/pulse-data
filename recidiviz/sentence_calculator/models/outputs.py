@@ -102,6 +102,20 @@ class ProjectedCreditRate:
 
 
 @attr.define(frozen=True, kw_only=True)
+class EarningDelay:
+    """A regime rule that holds a sentence's credits back until a date, with no
+    sanction behind it."""
+
+    rule_name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The earning_delays rule that applies."""
+
+    earning_start_date: TrackedValue[date] = attr.ib(
+        validator=attr.validators.instance_of(TrackedValue)
+    )
+    """The first day the sentence earns credits."""
+
+
+@attr.define(frozen=True, kw_only=True)
 class CreditCap:
     """The ceiling a regime places on the credits a sentence can earn.
 

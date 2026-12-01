@@ -38,6 +38,10 @@
       "items": { "$ref": "#/$defs/earned_credit" }
     },
     "earning_stops": { "$ref": "#/$defs/earning_stops" },
+    "earning_delays": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/earning_delay" }
+    },
     "projected_dates": {
       "type": "object",
       "additionalProperties": {
@@ -118,6 +122,18 @@
           "minItems": 1,
           "items": { "type": "string" }
         }
+      }
+    },
+    "earning_delay": {
+      "type": "object",
+      "required": ["name", "description", "earning_starts"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "when": { "$ref": "#/$defs/sentence_condition" },
+        "earning_starts": { "type": "string" },
+        "statute": { "type": "string" }
       }
     },
     "credit_cap": {

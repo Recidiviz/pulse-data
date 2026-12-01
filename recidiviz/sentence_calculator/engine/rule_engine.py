@@ -17,10 +17,14 @@
 """Rule engine that evaluates a law regime's rules against sentences."""
 
 from collections.abc import Iterable, Sequence
+from datetime import date
 from enum import Enum
 from typing import TypeVar
 
-from recidiviz.sentence_calculator.engine.expression import evaluate_days_expression
+from recidiviz.sentence_calculator.engine.expression import (
+    evaluate_date_expression,
+    evaluate_days_expression,
+)
 from recidiviz.sentence_calculator.models.conditions import (
     Condition,
     condition_field_names,
@@ -35,6 +39,7 @@ from recidiviz.sentence_calculator.models.inputs import (
 from recidiviz.sentence_calculator.models.outputs import (
     CreditCap,
     EarnedCreditReduction,
+    EarningDelay,
     ProjectedCreditRate,
     TermMultiplier,
 )
@@ -42,10 +47,12 @@ from recidiviz.sentence_calculator.models.rules import (
     EARNED_CREDIT_APPLIES_TO_TERMS_FIELD,
     REDUCTION_APPLIES_TO_FIELD,
     SENTENCE_LENGTH_DAYS_VARIABLE,
+    SENTENCE_START_DATE_VARIABLE,
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
     EarnedCreditRule,
+    EarningDelayRule,
     LawRegime,
     ReductionTarget,
     TermMultiplierRule,
@@ -58,6 +65,7 @@ _SentenceRuleT = TypeVar(
     CreditRateRule,
     CreditCapRule,
     EarnedCreditRule,
+    EarningDelayRule,
 )
 
 
@@ -77,7 +85,13 @@ def sentence_meets_condition(
 
 
 def _rule_location(
-    rule: TermMultiplierRule | CreditRateRule | CreditCapRule | EarnedCreditRule,
+    rule: (
+        TermMultiplierRule
+        | CreditRateRule
+        | CreditCapRule
+        | EarnedCreditRule
+        | EarningDelayRule
+    ),
 ) -> str:
     """Returns where rule appears in its regime, for error messages, e.g.
     term_multipliers entry [standard_term_reduction]."""
@@ -89,6 +103,8 @@ def _rule_location(
         return f"credit_caps entry [{rule.name}]"
     if isinstance(rule, EarnedCreditRule):
         return f"earned_credits entry [{rule.name}]"
+    if isinstance(rule, EarningDelayRule):
+        return f"earning_delays entry [{rule.name}]"
     raise ValueError(f"Unexpected rule type: [{type(rule)}]")
 
 
@@ -389,3 +405,40 @@ class RuleEngine:
             ),
             binds=rule.binds,
         )
+
+    def get_earning_delay(
+        self,
+        *,
+        sentence: Sentence,
+        start_date: TrackedValue[date],
+        sentence_length_days: TrackedValue[int],
+    ) -> EarningDelay | None:
+        """Returns the earning_delays delay on sentence's credits, or None if no
+        rule applies to sentence.
+
+        Args:
+            sentence: The sentence earning credits.
+            start_date: The date the sentence starts earning absent a delay. The
+                rule's expression refers to it as sentence_start_date.
+            sentence_length_days: Length of the sentence's max term, in days. The
+                rule's expression refers to it as sentence_length_days.
+        """
+        rule = self._first_matching_rule(self.regime.earning_delays, sentence)
+        if rule is None:
+            return None
+        earning_start_date = evaluate_date_expression(
+            expression=rule.earning_starts,
+            variables={
+                SENTENCE_START_DATE_VARIABLE: start_date,
+                SENTENCE_LENGTH_DAYS_VARIABLE: sentence_length_days,
+            },
+            label=f"{sentence.sentence_id}.earning_start_date",
+            rule_name=rule.name,
+        )
+        if earning_start_date.value < start_date.value:
+            raise ValueError(
+                f"Earning delay [{rule.name}] starts sentence "
+                f"[{sentence.sentence_id}] earning on [{earning_start_date.value}], "
+                f"before the sentence starts on [{start_date.value}]."
+            )
+        return EarningDelay(rule_name=rule.name, earning_start_date=earning_start_date)
