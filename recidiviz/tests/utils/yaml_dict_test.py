@@ -15,9 +15,185 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for YAMLDict."""
+import io
+import os
+import tempfile
 import unittest
 
 from recidiviz.utils.yaml_dict import YAMLDict
+
+
+class TestYAMLDictLoading(unittest.TestCase):
+    """Tests for YAMLDict.from_path and YAMLDict.from_io."""
+
+    def test_from_io_loads_mapping(self) -> None:
+        yaml_dict = YAMLDict.from_io(io.StringIO("key: value\nother_key: 3\n"))
+        self.assertEqual({"key": "value", "other_key": 3}, yaml_dict.get())
+
+    def test_from_path_repeated_key_raises(self) -> None:
+        # The repeated-key YAML is written to a temp directory rather than
+        # checked in as a fixture because pre-commit hooks reject tracked YAML
+        # files with repeated keys.
+        contents = """name: config
+name: other
+"""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            yaml_path = os.path.join(temp_dir, "repeated_key.yaml")
+            with open(yaml_path, "w", encoding="utf-8") as yaml_file:
+                yaml_file.write(contents)
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"^The YAML file \[.*repeated_key\.yaml\] repeats the key \[name\] "
+                r"in one mapping, at line 2\. Only the last value for the key "
+                r"would be kept\. Remove one of them\.$",
+            ):
+                YAMLDict.from_path(yaml_path)
+
+    def test_from_io_repeated_key_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The YAML file \[.*\] repeats the key \[key\] in one mapping, at "
+            r"line 2\. Only the last value for the key would be kept\. Remove one "
+            r"of them\.$",
+        ):
+            YAMLDict.from_io(io.StringIO("key: 1\nkey: 2\n"))
+
+    def test_from_io_nested_repeated_key_raises(self) -> None:
+        contents = """outer:
+  inner: 1
+  inner: 2
+"""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The YAML file \[.*\] repeats the key \[inner\] in one mapping, at "
+            r"line 3\. Only the last value for the key would be kept\. Remove one "
+            r"of them\.$",
+        ):
+            YAMLDict.from_io(io.StringIO(contents))
+
+    def test_from_io_aliases_and_merge_keys_still_load(self) -> None:
+        contents = """defaults: &defaults
+  a: 1
+  b: 2
+first:
+  <<: *defaults
+  b: 3
+"""
+        yaml_dict = YAMLDict.from_io(io.StringIO(contents))
+        self.assertEqual(
+            {"defaults": {"a": 1, "b": 2}, "first": {"a": 1, "b": 3}},
+            yaml_dict.get(),
+        )
+
+    def test_from_io_chained_merge_with_override_loads(self) -> None:
+        """Constructing a mapping that uses a << merge key rewrites the
+        merged-in mapping nodes in place, so a check that runs during
+        construction would misread mid's legitimate override of a as a
+        repeated key when top merges mid in."""
+        contents = """base: &base
+  a: 1
+mid: &mid
+  <<: *base
+  a: 2
+top:
+  <<: *mid
+"""
+        yaml_dict = YAMLDict.from_io(io.StringIO(contents))
+        self.assertEqual(
+            {"base": {"a": 1}, "mid": {"a": 2}, "top": {"a": 2}},
+            yaml_dict.get(),
+        )
+
+    def test_from_io_repeated_merge_key_raises(self) -> None:
+        """The loader silently flattens a mapping that lists << twice, keeping
+        only one merge's value for any key both merged mappings carry."""
+        contents = """first: &first
+  a: 1
+second: &second
+  a: 2
+combined:
+  <<: *first
+  <<: *second
+"""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The YAML file \[.*\] repeats the << merge key in one mapping, at "
+            r"line 7\. For any key the merged mappings share, only one merge's "
+            r"value would be kept\. Merge several mappings with a single "
+            r"directive instead: <<: \[\*first, \*second\]\.$",
+        ):
+            YAMLDict.from_io(io.StringIO(contents))
+
+    def test_from_io_merge_sequence_with_overlapping_operands_loads(self) -> None:
+        """A single << directive merging several mappings that share a key is
+        defined YAML behavior: the operand earlier in the sequence wins."""
+        contents = """first: &first
+  a: 1
+  b: 1
+second: &second
+  b: 2
+  c: 2
+combined:
+  <<: [*first, *second]
+"""
+        yaml_dict = YAMLDict.from_io(io.StringIO(contents))
+        self.assertEqual(
+            {
+                "first": {"a": 1, "b": 1},
+                "second": {"b": 2, "c": 2},
+                "combined": {"a": 1, "b": 1, "c": 2},
+            },
+            yaml_dict.get(),
+        )
+
+    def test_from_io_repeated_key_in_inline_merge_mapping_raises(self) -> None:
+        """The loader flattens a merge operand at the node level without
+        constructing it as its own mapping, so a key repeated inside the
+        operand needs the walk to visit the operand node itself."""
+        contents = """first:
+  <<: { key: 1, key: 2 }
+"""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The YAML file \[.*\] repeats the key \[key\] in one mapping, at "
+            r"line 2\. Only the last value for the key would be kept\. Remove one "
+            r"of them\.$",
+        ):
+            YAMLDict.from_io(io.StringIO(contents))
+
+    def test_from_io_repeated_key_in_merge_mapping_list_raises(self) -> None:
+        contents = """first:
+  <<: [{ a: 1 }, { key: 1, key: 2 }]
+"""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The YAML file \[.*\] repeats the key \[key\] in one mapping, at "
+            r"line 2\. Only the last value for the key would be kept\. Remove one "
+            r"of them\.$",
+        ):
+            YAMLDict.from_io(io.StringIO(contents))
+
+    def test_from_io_top_level_list_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expected YAML in \[<stream>\] to contain a top-level dictionary, "
+            r"but received: <class 'list'>\.$",
+        ):
+            YAMLDict.from_io(io.StringIO("- first\n- second\n"))
+
+    def test_from_path_top_level_list_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            yaml_path = os.path.join(temp_dir, "top_level_list.yaml")
+            with open(yaml_path, "w", encoding="utf-8") as yaml_file:
+                yaml_file.write("- first\n- second\n")
+
+            with self.assertRaisesRegex(
+                ValueError,
+                r"^Expected YAML in \[.*top_level_list\.yaml\] to contain a "
+                r"top-level dictionary, but received: <class 'list'>\.$",
+            ):
+                YAMLDict.from_path(yaml_path)
 
 
 class TestYAMLDict(unittest.TestCase):

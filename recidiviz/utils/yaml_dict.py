@@ -16,10 +16,12 @@
 # =============================================================================
 """Functionality for working with objects parsed from YAML."""
 import copy
+from collections.abc import Hashable
 from pathlib import Path
 from typing import IO, Any, Dict, List, Optional, Type, TypeVar, Union
 
 import yaml
+from yaml.constructor import BaseConstructor
 
 # During setup of the environment, the setup.py from the yaml project is
 # designed such that it will automatically attempt to build and install
@@ -45,6 +47,70 @@ YAMLDictType = Dict[str, YAMLDictValueType]  # type: ignore
 
 T = TypeVar("T")
 
+# The tag the YAML parser gives a << merge key.
+_MERGE_KEY_TAG = "tag:yaml.org,2002:merge"
+
+
+def raise_on_repeated_mapping_keys(
+    constructor: BaseConstructor, root_node: yaml.Node
+) -> None:
+    """Raises if any mapping in the node tree under root_node repeats a key.
+    Without this check, the loader silently keeps only the last value for a
+    repeated key, so the earlier value is lost. A mapping with more than one
+    << merge key raises too: the loader would silently flatten both merges,
+    keeping only one merge's value for any key the merged mappings share.
+
+    Call this on the composed node tree before constructing it. Constructing a
+    mapping that uses a << merge key rewrites the merged-in mapping nodes in
+    place, after which a legitimate override would look like a repeated key."""
+    visited_node_ids: set[int] = set()
+    nodes_to_visit: list[yaml.Node] = [root_node]
+    while nodes_to_visit:
+        node = nodes_to_visit.pop()
+        # An alias is the same node object as its anchor, so an anchored node
+        # can be reached more than once.
+        if id(node) in visited_node_ids:
+            continue
+        visited_node_ids.add(id(node))
+        if isinstance(node, yaml.SequenceNode):
+            nodes_to_visit.extend(node.value)
+            continue
+        if not isinstance(node, yaml.MappingNode):
+            continue
+        seen_keys: set[Hashable] = set()
+        saw_merge_key = False
+        for key_node, value_node in node.value:
+            nodes_to_visit.append(value_node)
+            if key_node.tag == _MERGE_KEY_TAG:
+                # Keys merged in with a single << legitimately overlap with the
+                # mapping's explicit keys, and explicit keys win. The merged-in
+                # mappings are themselves nodes in the tree, so the walk checks
+                # them separately.
+                if saw_merge_key:
+                    mark = key_node.start_mark
+                    raise ValueError(
+                        f"The YAML file [{mark.name}] repeats the << merge key "
+                        f"in one mapping, at line {mark.line + 1}. For any key "
+                        f"the merged mappings share, only one merge's value "
+                        f"would be kept. Merge several mappings with a single "
+                        f"directive instead: <<: [*first, *second]."
+                    )
+                saw_merge_key = True
+                continue
+            key = constructor.construct_object(key_node)
+            if not isinstance(key, Hashable):
+                # The loader raises its own unhashable-key error during
+                # construction.
+                continue
+            if key in seen_keys:
+                mark = key_node.start_mark
+                raise ValueError(
+                    f"The YAML file [{mark.name}] repeats the key [{key}] in one "
+                    f"mapping, at line {mark.line + 1}. Only the last value for "
+                    f"the key would be kept. Remove one of them."
+                )
+            seen_keys.add(key)
+
 
 class YAMLDict:
     """Wraps a dict parsed from YAML and provides type safety when accessing items within the dict."""
@@ -54,18 +120,47 @@ class YAMLDict:
 
     @classmethod
     def from_path(cls, yaml_path: str | Path) -> "YAMLDict":
+        """Returns a YAMLDict loaded from the file at yaml_path. Throws if the
+        file does not hold a top-level mapping or any mapping in it repeats a
+        key."""
         with open(yaml_path, encoding="utf-8") as yaml_file:
-            loaded_raw_yaml = yaml.load(yaml_file, Loader=SafeLoader)
-            if not isinstance(loaded_raw_yaml, dict):
-                raise ValueError(
-                    f"Expected manifest to contain a top-level dictionary, but "
-                    f"received: {type(loaded_raw_yaml)} at path [{yaml_path}]."
-                )
-            return YAMLDict(loaded_raw_yaml)
+            return cls.from_io(yaml_file)
 
     @classmethod
-    def from_io(cls, contents: IO) -> "YAMLDict":
-        loaded_raw_yaml = yaml.safe_load(contents)
+    def from_io(
+        cls,
+        contents: IO,
+        *,
+        loader_type: type[SafeLoader] | type[yaml.SafeLoader] = SafeLoader,
+    ) -> "YAMLDict":
+        """Returns a YAMLDict loaded from the given stream. Throws if the
+        stream does not hold a top-level mapping or any mapping in it repeats a
+        key. Pass loader_type to load with a safe loader that adds further
+        checks, like the sentence calculator's ban on aliases."""
+        # This replicates yaml.load(contents, Loader=loader_type), with the
+        # repeated-key check run on the composed node tree between parsing and
+        # construction (construction rewrites merged-in mapping nodes in place,
+        # so checking afterwards would misread a legitimate << override as a
+        # repeated key). Invoking the loader directly also satisfies Bandit's
+        # B506 check, which only recognizes a yaml.load call as safe when the
+        # loader is literally named SafeLoader or CSafeLoader.
+        loader = loader_type(contents)
+        try:
+            root_node = loader.get_single_node()
+            if root_node is None:
+                loaded_raw_yaml = None
+            else:
+                raise_on_repeated_mapping_keys(loader, root_node)
+                loaded_raw_yaml = loader.construct_document(root_node)
+        finally:
+            loader.dispose()
+        if not isinstance(loaded_raw_yaml, dict):
+            # In-memory streams like io.StringIO carry no name attribute.
+            source = getattr(contents, "name", "<stream>")
+            raise ValueError(
+                f"Expected YAML in [{source}] to contain a top-level dictionary, "
+                f"but received: {type(loaded_raw_yaml)}."
+            )
         return YAMLDict(loaded_raw_yaml)
 
     @classmethod

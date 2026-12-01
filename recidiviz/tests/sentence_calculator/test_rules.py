@@ -969,9 +969,8 @@ term_multipliers:
             with self.assertRaisesRegex(
                 ValueError,
                 r"^The YAML file \[.*test_regime\.yaml\] repeats the key "
-                r"\[condition\] in one mapping, at line 14\. Remove one of them\. To "
-                r"require several conditions on the same field, or several named "
-                r"conditions, list them under all_of\.$",
+                r"\[condition\] in one mapping, at line 14\. Only the last value "
+                r"for the key would be kept\. Remove one of them\.$",
             ):
                 LawRegime.from_yaml(
                     yaml_path,

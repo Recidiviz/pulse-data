@@ -55,7 +55,7 @@ import datetime
 import math
 import operator
 import os
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Mapping
 from enum import Enum
 from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
@@ -206,15 +206,17 @@ EARNED_CREDIT_APPLIES_TO_TERMS_FIELD = "applies_to_terms"
 SENTENCE_CONDITION_KEY = "sentence_condition_key"
 
 
-class _UniqueKeySafeLoader(yaml.SafeLoader):
-    """Loader that raises on a mapping with a repeated key. In a when mapping,
-    that would silently drop a condition.
+class _NoAliasSafeLoader(yaml.SafeLoader):
+    """Loader that raises on aliases (*name), including aliases merged in with
+    <<. An alias makes its anchor's value one object shared between every place
+    that uses it, and parsing a rule pops keys from that object, so every later
+    use would find it empty. An empty when mapping parses as no conditions, so
+    the rule would silently apply to every sentence.
 
-    It also raises on aliases (*name), including aliases merged in with <<. An
-    alias makes its anchor's value one object shared between every place that
-    uses it, and parsing a rule pops keys from that object, so every later use
-    would find it empty. An empty when mapping parses as no conditions, so the
-    rule would silently apply to every sentence."""
+    The alias check hooks composition, which only the pure-Python loader runs
+    in Python, so this subclasses yaml.SafeLoader rather than the C-backed
+    loader YAMLDict uses. The repeated-key check needs no hook here: YAMLDict
+    runs it for every loader."""
 
     def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
         if self.check_event(yaml.AliasEvent):
@@ -229,39 +231,12 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
             )
         return super().compose_node(parent, index)
 
-    def construct_mapping(
-        self, node: yaml.MappingNode, deep: bool = False
-    ) -> dict[Hashable, Any]:
-        keys: set[Hashable] = set()
-        for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            if key in keys:
-                mark = key_node.start_mark
-                raise ValueError(
-                    f"The YAML file [{mark.name}] repeats the key [{key}] in one "
-                    f"mapping, at line {mark.line + 1}. Remove one of them. To "
-                    f"require several conditions on the same field, or several "
-                    f"named conditions, list them under all_of."
-                )
-            keys.add(key)
-        return super().construct_mapping(node, deep=deep)
-
 
 def yaml_dict_from_path_with_unique_keys(yaml_path: str | Path) -> YAMLDict:
     """Returns the top-level mapping of the YAML file at yaml_path, raising if
     any mapping in the file repeats a key or the file uses an alias."""
     with open(yaml_path, encoding="utf-8") as yaml_file:
-        loader = _UniqueKeySafeLoader(yaml_file)
-        try:
-            loaded_yaml = loader.get_single_data()
-        finally:
-            loader.dispose()
-    if not isinstance(loaded_yaml, dict):
-        raise ValueError(
-            f"Expected the YAML file [{yaml_path}] to hold a mapping. Found "
-            f"[{type(loaded_yaml)}]."
-        )
-    return YAMLDict(loaded_yaml)
+        return YAMLDict.from_io(yaml_file, loader_type=_NoAliasSafeLoader)
 
 
 def _with_dates_as_iso_strings(value: Any) -> Any:
