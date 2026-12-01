@@ -12,7 +12,9 @@ input_columns:
   is_life: BOOLEAN
   is_capital_punishment: BOOLEAN
   is_parole_possible: BOOLEAN
+  min_term_types: STRING
   SNTLEVEL: STRING
+  sequence_number: STRING
   count_number: STRING
   SENTJURISDICTIONID: STRING
   OFFENDERCASESID: STRING
@@ -21,9 +23,12 @@ input_columns:
   parent_sentence_external_id_array: STRING
   dropped_parent_sentence_ids: STRING
   dropped_aggregate_sentence_ids: STRING
+  enhanced_sentence_ids: STRING
+  controlling_key_date_types: STRING
   SMARTNOCCODE: STRING
   LONGDESCRIPTION: STRING
   offense_category: STRING
+  offense_severity: STRING
   offense_groups: STRING
   is_violent: BOOLEAN
   is_sex_offense: BOOLEAN
@@ -77,6 +82,7 @@ output:
           sentence_metadata:
             $normalized_values_json_dict:
               SENTENCE_LEVEL: SNTLEVEL
+              SEQUENCE_NUMBER: sequence_number
               COUNT_NUMBER: count_number
               SENTENCE_JURISDICTION_ID: SENTJURISDICTIONID
               OFFENDER_CASE_ID: OFFENDERCASESID
@@ -100,6 +106,18 @@ output:
               # Aggregate sentences that NDOC combined this sentence into, but that are
               # not sentences of this person in the output.
               DROPPED_AGGREGATE_SENTENCE_IDS: dropped_aggregate_sentence_ids
+              # The sentences that this enhancement sentence enhances, from its EHN
+              # relations.
+              ENHANCED_SENTENCE_IDS: enhanced_sentence_ids
+              # The types of the dates that OSM marks as controlling on this
+              # sentence, such as "PED,PEXD".
+              CONTROLLING_KEY_DATE_TYPES: controlling_key_date_types
+              # MIN or MIN_NA, which tells whether the minimum term can be reduced
+              # by credits.
+              MIN_TERM_TYPES: min_term_types
+              # HIGHEST, HIGH, MOD, LMOD, or LOW. StateChargeV2 has no field for
+              # the offense severity. Also, OSM links these to sentences.
+              OFFENSE_SEVERITY: offense_severity
           charges:
             - StateChargeV2:
                 external_id: OFFSENTENCESID
