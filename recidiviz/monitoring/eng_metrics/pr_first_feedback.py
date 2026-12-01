@@ -54,6 +54,12 @@ from recidiviz.monitoring.eng_metrics.exclusions import (
     EXCLUDED_FEEDBACK_LOGINS,
     sql_string_list,
 )
+from recidiviz.monitoring.eng_metrics.pr_stage_times import (
+    FEEDBACK_KIND_ISSUE_COMMENT,
+    FEEDBACK_KIND_REVIEW,
+    READY_AT_SOURCE_OPENED_READY,
+    READY_AT_SOURCE_READY_FOR_REVIEW_EVENT,
+)
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 from recidiviz.utils.string_formatting import fix_indent
@@ -72,12 +78,7 @@ FIRST_FEEDBACK_LOGIN_COLUMN = "first_feedback_login"
 FIRST_FEEDBACK_KIND_COLUMN = "first_feedback_kind"
 PICKUP_HOURS_COLUMN = "pickup_hours"
 
-READY_AT_SOURCE_OPENED_READY = "opened_ready"
-READY_AT_SOURCE_READY_FOR_REVIEW_EVENT = "ready_for_review_event"
-
-FEEDBACK_KIND_REVIEW = "review"
 FEEDBACK_KIND_REVIEW_COMMENT = "review_comment"
-FEEDBACK_KIND_ISSUE_COMMENT = "issue_comment"
 
 _VIEW_DESCRIPTION = """One row per pull request in the measured repos, with when
 the PR became ready for review and when the first human feedback arrived. Ready
@@ -90,6 +91,13 @@ between the two.
 Rows with a null first_feedback_at are PRs nobody has picked up yet, so a
 percentile over recent weeks always reads faster than it will once those PRs
 complete. The view leaves out bot-authored PRs and repos outside the allowlist.
+
+pr_stage_times also has ready and first feedback times, and the two views can
+disagree. This view reads webhook delivery times from the archived events, counts
+an inline review comment at its created_at, and counts any feedback at or after
+the first ready event, even while the PR is in draft. pr_stage_times reads the
+crawl, ignores inline review comments because their review carries the time, and
+counts feedback only while the PR is ready and open.
 """
 
 
@@ -327,6 +335,7 @@ def _schema() -> list[BigQueryViewColumn]:
     ]
 
 
+# TODO(OBT-55701): Delete this view once Dashboard 1 reads pr_stage_times.
 PR_FIRST_FEEDBACK_VIEW_BUILDER = SimpleBigQueryViewBuilder(
     dataset_id=ENG_METRICS_DATASET,
     view_id=PR_FIRST_FEEDBACK_VIEW_ID,

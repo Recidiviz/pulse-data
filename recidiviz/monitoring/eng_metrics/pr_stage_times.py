@@ -40,9 +40,8 @@ For example, if two PRs in the latest crawl have these rows (columns abridged):
 
 PR 1 opened as a draft, so it became ready at the start of its first ready
 interval, and its draft time is the draft interval's length. PR 2 has no commits,
-so its coding columns are null. Unlike in pr_first_feedback, a PR readied while
-closed becomes ready when it reopens. Every PR is a row whatever its author_kind,
-and a stage that has not finished has null columns. Each hours column has a
+so its coding columns are null. Every PR is a row whatever its author_kind, and a
+stage that has not finished has null columns. Each hours column has a
 "_business_hours" twin that leaves out the weekend window (see business_hours.py).
 """
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
@@ -56,7 +55,9 @@ from recidiviz.big_query.big_query_view_column import (
 )
 from recidiviz.github.metrics.tables import (
     COMMITS_ADDRESS,
+    ISSUE_COMMENTS_ADDRESS,
     PULL_REQUESTS_ADDRESS,
+    REVIEWS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
 from recidiviz.monitoring.eng_metrics.business_hours import (
@@ -64,7 +65,11 @@ from recidiviz.monitoring.eng_metrics.business_hours import (
     raw_hours_between_sql,
 )
 from recidiviz.monitoring.eng_metrics.dataset_config import ENG_METRICS_DATASET
-from recidiviz.monitoring.eng_metrics.exclusions import author_kind_sql, sql_string_list
+from recidiviz.monitoring.eng_metrics.exclusions import (
+    PRAuthorKind,
+    author_kind_sql,
+    sql_string_list,
+)
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
@@ -88,14 +93,26 @@ PR_STAGE_TIMES_VIEW_ID = "pr_stage_times"
 READY_AT_SOURCE_OPENED_READY = "opened_ready"
 READY_AT_SOURCE_READY_FOR_REVIEW_EVENT = "ready_for_review_event"
 
+FEEDBACK_KIND_REVIEW = "review"
+FEEDBACK_KIND_ISSUE_COMMENT = "issue_comment"
+
 _VIEW_DESCRIPTION = """One row per pull request in the measured repos, from its
 latest crawl, with the time it entered each stage and how long each stage took in
 raw hours and business hours. Every PR is a row, labeled by author_kind; filter to
 human for headline numbers. Stage columns are null until the stage completes.
-Ready time is the start of the PR's first ready interval. Durations are summed
-over the PR's ready, draft and closed intervals (see pr_state_intervals) clipped
-to the stage, and the weekend window is applied to each interval, so closed time
-pauses the clock.
+Ready time is the start of the PR's first ready interval. First feedback is the
+earliest human review or comment that arrives while the PR is ready and open.
+Durations are summed over the PR's ready, draft and closed intervals (see
+pr_state_intervals) clipped to the stage, and the weekend window is applied to
+each interval, so closed time pauses the clock.
+
+pr_first_feedback also reports first feedback, and the two can disagree. It reads
+webhook delivery times from the archived events, counts an inline review comment
+at its created_at, and counts feedback at or after the first ready event even
+while the PR is in draft. This view reads the crawl, treats a PR
+readied while closed as ready when it reopens, ignores inline review comments
+because their review carries the time, and counts feedback only while the PR is
+ready and open.
 """
 
 # Names shared by the query's parts: the CTEs that _interval_hours_sql reads, one
@@ -104,6 +121,14 @@ pauses the clock.
 _PR_STAGES_CTE = "pr_stages"
 _INTERVALS_CTE = "state_intervals"
 _PR_ALIAS = "pr"
+
+
+def _is_not_pr_author_sql(*, login: str, pr_author_login: str) -> str:
+    """Returns a SQL condition that is false only when login and pr_author_login
+    are both non-null and equal. A null login is a deleted account, so a review
+    from a deleted account counts even when the PR author is also deleted.
+    """
+    return f"({login} IS NULL OR {pr_author_login} IS NULL OR {login} != {pr_author_login})"
 
 
 def _interval_hours_sql(
@@ -203,6 +228,70 @@ ready_times AS (
     FROM {_INTERVALS_CTE}
     GROUP BY repository_full_name, pr_number
 ),
+-- Feedback is a submitted review or a conversation comment. Inline review
+-- comments are covered by their review, because they reach the PR author when
+-- the review is submitted. A PENDING review does not count. Each row's kind_rank
+-- orders kinds that share a timestamp.
+feedback AS (
+    SELECT
+        repository_full_name,
+        pr_number,
+        reviews.submitted_at AS feedback_at,
+        reviews.author_login AS feedback_login,
+        reviews.author_type AS feedback_type,
+        prs.author_login AS pr_author_login,
+        '{FEEDBACK_KIND_REVIEW}' AS feedback_kind,
+        1 AS kind_rank
+    FROM prs
+    JOIN `{{project_id}}.{REVIEWS_ADDRESS.to_str()}` reviews
+    USING (repository_full_name, pr_number, crawl_id)
+    -- A PENDING review has no submitted_at.
+    WHERE reviews.submitted_at IS NOT NULL
+
+    UNION ALL
+
+    SELECT
+        repository_full_name,
+        pr_number,
+        issue_comments.created_at,
+        issue_comments.author_login,
+        issue_comments.author_type,
+        prs.author_login,
+        '{FEEDBACK_KIND_ISSUE_COMMENT}',
+        2
+    FROM prs
+    JOIN `{{project_id}}.{ISSUE_COMMENTS_ADDRESS.to_str()}` issue_comments
+    USING (repository_full_name, pr_number, crawl_id)
+),
+-- Only feedback that arrives while the PR is ready and open ends the wait, so
+-- feedback in a draft or closed interval is skipped and the clock keeps running.
+-- Intervals are half-open, so feedback at an interval's start counts and
+-- feedback at its end does not. On a PR an agent opened, a comment from the
+-- person running the agent counts, because the crawl does not record who started
+-- the agent.
+first_feedback AS (
+    SELECT
+        feedback.repository_full_name,
+        feedback.pr_number,
+        feedback.feedback_at AS first_feedback_at,
+        feedback.feedback_login AS first_feedback_login,
+        feedback.feedback_kind AS first_feedback_kind
+    FROM feedback
+    JOIN {_INTERVALS_CTE}
+    USING (repository_full_name, pr_number)
+    WHERE {_INTERVALS_CTE}.{PR_STATE_COLUMN} = '{PR_STATE_READY}'
+        AND feedback.feedback_at >= {_INTERVALS_CTE}.{INTERVAL_START_COLUMN}
+        AND (
+            {_INTERVALS_CTE}.{INTERVAL_END_EXCLUSIVE_COLUMN} IS NULL
+            OR feedback.feedback_at < {_INTERVALS_CTE}.{INTERVAL_END_EXCLUSIVE_COLUMN}
+        )
+        AND ({author_kind_sql("feedback.feedback_login", "feedback.feedback_type")}) = '{PRAuthorKind.HUMAN.value}'
+        AND {_is_not_pr_author_sql(login="feedback.feedback_login", pr_author_login="feedback.pr_author_login")}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY feedback.repository_full_name, feedback.pr_number
+        ORDER BY feedback.feedback_at, feedback.kind_rank, feedback.feedback_login
+    ) = 1
+),
 {_PR_STAGES_CTE} AS (
     SELECT
         prs.*,
@@ -213,6 +302,9 @@ ready_times AS (
             WHEN ready_times.first_interval_state = '{PR_STATE_READY}' THEN '{READY_AT_SOURCE_OPENED_READY}'
             ELSE '{READY_AT_SOURCE_READY_FOR_REVIEW_EVENT}'
         END AS ready_at_source,
+        first_feedback.first_feedback_at,
+        first_feedback.first_feedback_login,
+        first_feedback.first_feedback_kind,
         IFNULL(event_counts.ready_event_count, 0) AS ready_event_count,
         IFNULL(event_counts.draft_return_count, 0) AS draft_return_count
     FROM prs
@@ -221,6 +313,8 @@ ready_times AS (
     LEFT JOIN ready_times
     USING (repository_full_name, pr_number)
     LEFT JOIN event_counts
+    USING (repository_full_name, pr_number)
+    LEFT JOIN first_feedback
     USING (repository_full_name, pr_number)
 ),
 -- One row per PR with the hours of each stage that is measured over its state
@@ -267,6 +361,9 @@ SELECT
     {_PR_ALIAS}.created_at,
     {_PR_ALIAS}.ready_at,
     {_PR_ALIAS}.ready_at_source,
+    {_PR_ALIAS}.first_feedback_at,
+    {_PR_ALIAS}.first_feedback_login,
+    {_PR_ALIAS}.first_feedback_kind,
     {_PR_ALIAS}.merged_at,
     {_PR_ALIAS}.closed_at,
     {_PR_ALIAS}.ready_event_count,
@@ -421,6 +518,31 @@ def _schema() -> list[BigQueryViewColumn]:
                 f"{READY_AT_SOURCE_OPENED_READY} when the PR's first interval is "
                 f"ready, else {READY_AT_SOURCE_READY_FOR_REVIEW_EVENT}. Null when "
                 "ready_at is null."
+            ),
+            mode="NULLABLE",
+        ),
+        Timestamp(
+            name="first_feedback_at",
+            description=(
+                "The earliest submitted review or conversation comment from a human "
+                "who is not the PR author, arriving while the PR was ready and "
+                "open. Feedback in a draft or closed interval does not count. On a "
+                "PR an agent opened, a comment from the person running the agent "
+                "counts as feedback, because the crawl does not record who started "
+                "the agent. Null until then."
+            ),
+            mode="NULLABLE",
+        ),
+        String(
+            name="first_feedback_login",
+            description="GitHub login of whoever gave the first feedback.",
+            mode="NULLABLE",
+        ),
+        String(
+            name="first_feedback_kind",
+            description=(
+                f"{FEEDBACK_KIND_REVIEW} or {FEEDBACK_KIND_ISSUE_COMMENT}. A tie at one "
+                f"timestamp goes to {FEEDBACK_KIND_REVIEW}."
             ),
             mode="NULLABLE",
         ),

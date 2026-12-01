@@ -15,13 +15,16 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Tests for the eng_metrics.pr_stage_times view."""
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Sequence
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.github.metrics.tables import (
     COMMITS_ADDRESS,
+    ISSUE_COMMENTS_ADDRESS,
     PULL_REQUESTS_ADDRESS,
+    REVIEW_COMMENTS_ADDRESS,
+    REVIEWS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
@@ -129,6 +132,110 @@ def _timeline_item(
     }
 
 
+def _review(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    review_id: str,
+    author_login: str | None,
+    author_type: str | None,
+    state: str,
+    submitted_at: datetime | None,
+) -> dict:
+    """A reviews row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "review_id": review_id,
+        "author_login": author_login,
+        "author_type": author_type,
+        "state": state,
+        "submitted_at": submitted_at,
+    }
+
+
+def _review_comment(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    comment_id: str,
+    review_id: str,
+    author_login: str | None,
+    author_type: str | None,
+    created_at: datetime,
+) -> dict:
+    """A review_comments row in _REPO. path is required by the table, and the view
+    never reads it.
+    """
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "comment_id": comment_id,
+        "review_id": review_id,
+        "author_login": author_login,
+        "author_type": author_type,
+        "created_at": created_at,
+        "path": "README.md",
+    }
+
+
+_ALICE = "alice"
+_BOB = "bob"
+_CAROL = "carol"
+_DAVE = "dave"
+
+# PR 1 by alice, opened at 10:00 on the 5th. The feedback tests read it.
+_ALICE_PR = _pull_request(
+    pr_number=1,
+    crawl_id="c1",
+    crawled_at=_utc(20, 2),
+    author_login=_ALICE,
+    author_type="User",
+    created_at=_utc(5, 10),
+)
+# PR 1 ready from 10:00 on the 5th and still open.
+_READY_FROM_5_10 = _interval(
+    pr_number=1,
+    interval_index=0,
+    pr_state="ready",
+    interval_start=_utc(5, 10),
+    interval_end_exclusive=None,
+)
+
+_FEEDBACK_COLUMNS = ["first_feedback_at", "first_feedback_login", "first_feedback_kind"]
+_NO_FEEDBACK = {
+    "first_feedback_at": None,
+    "first_feedback_login": None,
+    "first_feedback_kind": None,
+}
+
+
+def _issue_comment(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    comment_id: str,
+    author_login: str | None,
+    author_type: str | None,
+    created_at: datetime,
+) -> dict:
+    """An issue_comments row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "comment_id": comment_id,
+        "author_login": author_login,
+        "author_type": author_type,
+        "created_at": created_at,
+    }
+
+
 class PrStageTimesViewTest(BigQueryEmulatorTestCase):
     """Tests for PR_STAGE_TIMES_VIEW_BUILDER."""
 
@@ -141,6 +248,9 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             PULL_REQUESTS_ADDRESS,
             COMMITS_ADDRESS,
             TIMELINE_ITEMS_ADDRESS,
+            REVIEWS_ADDRESS,
+            REVIEW_COMMENTS_ADDRESS,
+            ISSUE_COMMENTS_ADDRESS,
         ]:
             self.create_mock_table(
                 address=address,
@@ -1079,4 +1189,536 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             },
             columns=["ready_event_count", "draft_return_count"],
             expected_result=[{"ready_event_count": 2, "draft_return_count": 2}],
+        )
+
+    def _run_feedback_test(
+        self,
+        *,
+        intervals: list[dict],
+        reviews: Sequence[dict] = (),
+        issue_comments: Sequence[dict] = (),
+        review_comments: Sequence[dict] = (),
+        expected_result: list[dict],
+    ) -> None:
+        """Runs _run_view_test with _ALICE_PR as the only pull_requests row and
+        checks _FEEDBACK_COLUMNS.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ALICE_PR],
+                _PR_STATE_INTERVALS_ADDRESS: intervals,
+                REVIEWS_ADDRESS: list(reviews),
+                ISSUE_COMMENTS_ADDRESS: list(issue_comments),
+                REVIEW_COMMENTS_ADDRESS: list(review_comments),
+            },
+            columns=_FEEDBACK_COLUMNS,
+            expected_result=expected_result,
+        )
+
+    def test_pickup_ignores_feedback_in_draft_or_before_ready(self) -> None:
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="draft",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="ready",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 14),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="draft",
+                    interval_start=_utc(5, 14),
+                    interval_end_exclusive=_utc(5, 16),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=3,
+                    pr_state="ready",
+                    interval_start=_utc(5, 16),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            # 11:00 is before the PR was first ready; 15:00 is in a later draft.
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 11),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i2",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 15),
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 17),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 17),
+                    "first_feedback_login": "carol",
+                    "first_feedback_kind": "review",
+                }
+            ],
+        )
+
+    def test_pickup_ignores_feedback_in_closed_interval(self) -> None:
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 11),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 11),
+                    interval_end_exclusive=_utc(5, 13),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 13),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 12),
+                ),
+            ],
+            expected_result=[_NO_FEEDBACK],
+        )
+
+    def test_pickup_counts_feedback_at_a_ready_start_and_not_at_a_ready_end(
+        self,
+    ) -> None:
+        # Both PRs get a comment at 12:00. PR 1 becomes ready at 12:00, and PR 2
+        # stops being ready at 12:00.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _ALICE_PR,
+                    _pull_request(
+                        pr_number=2,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(5, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="draft",
+                        interval_start=_utc(5, 10),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="ready",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                    _interval(
+                        pr_number=2,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(5, 10),
+                        interval_end_exclusive=_utc(5, 12),
+                    ),
+                    _interval(
+                        pr_number=2,
+                        interval_index=1,
+                        pr_state="draft",
+                        interval_start=_utc(5, 12),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                ISSUE_COMMENTS_ADDRESS: [
+                    _issue_comment(
+                        pr_number=1,
+                        crawl_id="c1",
+                        comment_id="i1",
+                        author_login=_BOB,
+                        author_type="User",
+                        created_at=_utc(5, 12),
+                    ),
+                    _issue_comment(
+                        pr_number=2,
+                        crawl_id="c1",
+                        comment_id="i2",
+                        author_login=_BOB,
+                        author_type="User",
+                        created_at=_utc(5, 12),
+                    ),
+                ],
+            },
+            columns=["pr_number", *_FEEDBACK_COLUMNS],
+            expected_result=[
+                {
+                    "pr_number": 1,
+                    "first_feedback_at": _utc(5, 12),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "issue_comment",
+                },
+                {
+                    "pr_number": 2,
+                    "first_feedback_at": None,
+                    "first_feedback_login": None,
+                    "first_feedback_kind": None,
+                },
+            ],
+        )
+
+    def test_pickup_ignores_bots_helperbot_the_author_and_pending_reviews(
+        self,
+    ) -> None:
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="claude",
+                    author_type="Bot",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 11),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="PENDING",
+                    submitted_at=None,
+                ),
+            ],
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login="helperbot-recidiviz",
+                    author_type="User",
+                    created_at=_utc(5, 11),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i2",
+                    author_login=_ALICE,
+                    author_type="User",
+                    created_at=_utc(5, 11),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i3",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 13),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 13),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "issue_comment",
+                }
+            ],
+        )
+
+    def test_pickup_counts_a_deleted_reviewer_on_a_deleted_authors_pr(self) -> None:
+        # GitHub reports a deleted account's login as null, and two null logins
+        # are not known to be the same person.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=None,
+                        author_type=None,
+                        created_at=_utc(5, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [_READY_FROM_5_10],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=None,
+                        author_type=None,
+                        state="COMMENTED",
+                        submitted_at=_utc(5, 11),
+                    ),
+                ],
+            },
+            columns=_FEEDBACK_COLUMNS,
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 11),
+                    "first_feedback_login": None,
+                    "first_feedback_kind": "review",
+                }
+            ],
+        )
+
+    def test_pickup_counts_a_human_review_on_an_agent_pr(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login="claude",
+                        author_type="Bot",
+                        created_at=_utc(5, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [_READY_FROM_5_10],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=_BOB,
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_utc(5, 11),
+                    ),
+                ],
+            },
+            columns=["author_kind", *_FEEDBACK_COLUMNS],
+            expected_result=[
+                {
+                    "author_kind": "agent",
+                    "first_feedback_at": _utc(5, 11),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                }
+            ],
+        )
+
+    def test_pickup_tie_goes_to_review_then_comments(self) -> None:
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 11),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 11),
+                ),
+            ],
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_DAVE,
+                    author_type="User",
+                    created_at=_utc(5, 11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 11),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                }
+            ],
+        )
+
+    def test_review_counts_at_its_submission_not_its_inline_comments_drafting(
+        self,
+    ) -> None:
+        """On GitHub every inline comment belongs to a review and reaches the PR
+        author when that review is submitted, so the review row alone carries the
+        feedback time even if the reviewer wrote an inline comment hours earlier.
+        """
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10],
+            # bob wrote an inline comment at 10:00 and submitted its review at
+            # 12:00, so alice saw the feedback at 12:00.
+            review_comments=[
+                _review_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="rc1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 10),
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 12),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                }
+            ],
+        )
+
+    def test_feedback_only_in_an_older_crawl_does_not_count(self) -> None:
+        self._run_view_test(
+            input_rows={
+                # c2 is the later crawl of PR 1.
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(19, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(5, 10),
+                    ),
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c2",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(5, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [_READY_FROM_5_10],
+                # The 11:00 review and comment were deleted on GitHub before crawl c2.
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=_BOB,
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_utc(5, 11),
+                    ),
+                ],
+                ISSUE_COMMENTS_ADDRESS: [
+                    _issue_comment(
+                        pr_number=1,
+                        crawl_id="c1",
+                        comment_id="i1",
+                        author_login=_BOB,
+                        author_type="User",
+                        created_at=_utc(5, 11),
+                    ),
+                    _issue_comment(
+                        pr_number=1,
+                        crawl_id="c2",
+                        comment_id="i2",
+                        author_login=_CAROL,
+                        author_type="User",
+                        created_at=_utc(5, 13),
+                    ),
+                ],
+            },
+            columns=_FEEDBACK_COLUMNS,
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 13),
+                    "first_feedback_login": "carol",
+                    "first_feedback_kind": "issue_comment",
+                }
+            ],
+        )
+
+    def test_orphan_comment_without_a_pull_request_row_does_not_count(self) -> None:
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10],
+            # Crawl c9 failed after loading this comment and before loading its
+            # pull_requests row.
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c9",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 11),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    created_at=_utc(5, 13),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 13),
+                    "first_feedback_login": "carol",
+                    "first_feedback_kind": "issue_comment",
+                }
+            ],
         )
