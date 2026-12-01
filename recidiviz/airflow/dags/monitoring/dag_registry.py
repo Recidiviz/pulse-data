@@ -86,8 +86,10 @@ def get_known_configuration_parameters(project_id: str, dag_id: str) -> Set[str]
     if dag_id == get_sftp_dag_id(project_id):
         return set()
     if dag_id == get_raw_data_import_dag_id(project_id):
+        # TODO(OBT-57474): Remove STATE_CODE_FILTER once no caller sends it.
         return {
             INGEST_INSTANCE,
+            TENANT_FILTER,
             STATE_CODE_FILTER,
         }
     if dag_id == get_metadata_maintenance_dag_id(project_id):

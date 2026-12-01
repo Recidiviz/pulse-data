@@ -38,6 +38,7 @@ from recidiviz.common.constants.operations.direct_ingest_raw_data_resource_lock 
     DirectIngestRawDataResourceLockResource,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.metadata.direct_ingest_dataflow_job_manager import (
     DirectIngestDataflowJobManager,
 )
@@ -551,7 +552,8 @@ def add_ingest_ops_routes(bp: Blueprint) -> None:
 
         try:
             trigger_raw_data_import_dag(
-                raw_data_instance=raw_data_instance, state_code_filter=state_code
+                raw_data_instance=raw_data_instance,
+                tenant_filter=Tenant.from_state_code(state_code),
             )
             return (
                 "",

@@ -28,16 +28,16 @@ from recidiviz.airflow.dags.calculation.initialize_calculation_dag_group import 
 from recidiviz.airflow.dags.utils.config_utils import TENANT_FILTER, QueuingActionType
 from recidiviz.airflow.dags.utils.wait_until_can_continue_or_cancel_delegates import (
     NoConcurrentDagsWaitUntilCanContinueOrCancelDelegate,
-    StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate,
     TenantAwareNoConcurrentDagsWaitUntilCanContinueOrCancelDelegate,
+    TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate,
 )
 
 
-class TestStateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
+class TestTenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
     unittest.TestCase
 ):
     """Tests to validate queueing logic of
-    StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate
+    TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate
     """
 
     def setUp(self) -> None:
@@ -47,7 +47,7 @@ class TestStateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
         self.mock_get_all_active_dag_runs = self.get_all_active_dag_runs_patcher.start()
         self.operator = WaitUntilCanContinueOrCancelSensorAsync(
             task_id="test_task",
-            delegate=StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(),
+            delegate=TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(),
         )
 
     def tearDown(self) -> None:

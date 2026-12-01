@@ -24,7 +24,7 @@ from typing import Optional
 
 from google.cloud.orchestration.airflow.service_v1 import EnvironmentsClient
 
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.utils.metadata import project_id
 
@@ -271,27 +271,25 @@ def trigger_calculation_dag() -> None:
 def trigger_raw_data_import_dag(
     *,
     raw_data_instance: DirectIngestInstance,
-    state_code_filter: Optional[StateCode],
+    tenant_filter: Optional[Tenant],
 ) -> None:
     """Triggers the raw data import DAG via the Cloud Composer API."""
 
     logging.info(
-        "Triggering the raw data import DAG with instance: [%s], and state code filter: [%s]",
+        "Triggering the raw data import DAG with instance: [%s], and tenant filter: [%s]",
         raw_data_instance.value,
-        state_code_filter.value if state_code_filter else None,
+        tenant_filter.value if tenant_filter else None,
     )
 
-    if raw_data_instance == DirectIngestInstance.SECONDARY and not state_code_filter:
+    if raw_data_instance == DirectIngestInstance.SECONDARY and not tenant_filter:
         raise ValueError(
-            "Cannot trigger a state-agnostic SECONDARY dag run; please provide a state_code_filter if you want to trigger a raw data import DAG run in SECONDARY"
+            "Cannot trigger a tenant-agnostic SECONDARY dag run; please provide a tenant_filter if you want to trigger a raw data import DAG run in SECONDARY"
         )
 
     trigger_dag_run(
         f"{project_id()}_raw_data_import_dag",
         conf={
-            "state_code_filter": (
-                state_code_filter.value if state_code_filter else None
-            ),
+            "tenant_filter": (tenant_filter.value if tenant_filter else None),
             "ingest_instance": raw_data_instance.value,
         },
     )

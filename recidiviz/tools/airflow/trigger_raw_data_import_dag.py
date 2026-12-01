@@ -26,6 +26,7 @@ import argparse
 import logging
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.tools.utils.script_helpers import prompt_for_confirmation
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
@@ -73,7 +74,10 @@ def trigger_state_specific_raw_data_import_dag(
         f"Trigger dag in [{project_id}] for [{raw_data_instance.value}] for [{state_code_filter.value if state_code_filter else 'all states'}]"
     )
     trigger_raw_data_import_dag(
-        raw_data_instance=raw_data_instance, state_code_filter=state_code_filter
+        raw_data_instance=raw_data_instance,
+        tenant_filter=(
+            Tenant.from_state_code(state_code_filter) if state_code_filter else None
+        ),
     )
 
 

@@ -30,15 +30,17 @@ from recidiviz.airflow.dags.operators.wait_until_can_continue_or_cancel_sensor_a
 from recidiviz.airflow.dags.utils.config_utils import (
     get_ingest_instance,
     get_state_code_filter,
+    get_tenant_filter,
     handle_params_check,
     handle_queueing_result,
 )
 from recidiviz.airflow.dags.utils.dag_run_metadata import record_dag_run_metadata
 from recidiviz.airflow.dags.utils.environment import get_project_id
 from recidiviz.airflow.dags.utils.wait_until_can_continue_or_cancel_delegates import (
-    StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate,
+    TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 
 # Need a disable pointless statement because Python views the chaining operator ('>>') as a "pointless" statement
@@ -72,20 +74,31 @@ def verify_parameters(dag_run: Optional[DagRun] = None) -> bool:
         )
 
     ingest_instance = get_ingest_instance(dag_run)
+    tenant_filter = get_tenant_filter(dag_run)
+    # TODO(OBT-57474): Remove the legacy state_code_filter key once no caller
+    # sends it.
     state_code_filter = get_state_code_filter(dag_run)
+
+    if tenant_filter and state_code_filter:
+        raise ValueError(
+            "Can only supply one of [tenant_filter] and [state_code_filter], "
+            f"found both [{tenant_filter}] and [{state_code_filter}]"
+        )
 
     # validate that parameters are valid enum members
     if ingest_instance:
         _ = DirectIngestInstance(ingest_instance)
 
+    if tenant_filter:
+        _ = Tenant(tenant_filter)
+
     if state_code_filter:
         _ = StateCode(state_code_filter)
 
-    if (
-        ingest_instance == DirectIngestInstance.SECONDARY.value
-        and not state_code_filter
+    if ingest_instance == DirectIngestInstance.SECONDARY.value and not (
+        tenant_filter or state_code_filter
     ):
-        raise ValueError("Must supply [state_code_filter] with a SECONDARY run")
+        raise ValueError("Must supply [tenant_filter] with a SECONDARY run")
 
     return True
 
@@ -93,7 +106,7 @@ def verify_parameters(dag_run: Optional[DagRun] = None) -> bool:
 @task_group(group_id=INITIALIZE_DAG_GROUP_ID)
 def initialize_raw_data_dag_group() -> Any:
     wait_to_continue_or_cancel = WaitUntilCanContinueOrCancelSensorAsync(
-        delegate=StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(),
+        delegate=TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(),
         task_id="wait_to_continue_or_cancel",
     )
     (

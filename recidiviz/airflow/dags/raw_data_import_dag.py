@@ -154,7 +154,7 @@ from recidiviz.airflow.dags.utils.warm_pool import (
     WarmPoolSpec,
     build_warm_pool_setup_and_teardown,
 )
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.gcs.directory_path_utils import (
     gcsfs_direct_ingest_bucket_for_state,
 )
@@ -187,20 +187,20 @@ RAW_DATA_WARM_POOL_POD_DEADLINE_SECONDS = 2 * 60 * 60
 RAW_DATA_POD_EXECUTION_TIMEOUT = datetime.timedelta(minutes=120)
 
 
-def create_single_state_code_ingest_instance_raw_data_import_branch(
-    state_code: StateCode,
+def create_single_tenant_ingest_instance_raw_data_import_branch(
+    tenant: Tenant,
     raw_data_instance: DirectIngestInstance,
 ) -> List[DAGNode]:
-    """Given a |state_code| and |raw_data_instance|, creates a task group that
+    """Given a |tenant| and |raw_data_instance|, creates a task group that
     executes the necessary steps to import all relevant files in the ingest bucket into
     BigQuery.
     """
     with TaskGroup(
-        get_raw_data_import_branch_key(state_code, raw_data_instance)
+        get_raw_data_import_branch_key(tenant, raw_data_instance)
     ) as raw_data_branch:
 
         # --- step 1: resource lock & file discovery -----------------------------------
-        # inputs: (state_code, raw_data_instance)
+        # inputs: (tenant, raw_data_instance)
         # execution layer: celery
         # outputs: [ GcsfsFilePath ]
 
@@ -212,7 +212,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="acquire_raw_data_resource_locks",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=AcquireRawDataResourceLockSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 resources=RESOURCE_LOCKS_NEEDED,
                 lock_description=RESOURCE_LOCK_ACQUISITION_DESCRIPTION,
@@ -238,7 +238,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
                 task_id="list_normalized_unprocessed_gcs_file_paths",
                 bucket=gcsfs_direct_ingest_bucket_for_state(
                     project_id=get_project_id(),
-                    region_code=state_code.value,
+                    region_code=tenant.value,
                     ingest_instance=raw_data_instance,
                 ).bucket_name,
             )
@@ -260,7 +260,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="get_all_unprocessed_gcs_file_metadata",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=GetAllUnprocessedGCSFileMetadataSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 list_normalized_unprocessed_gcs_file_paths_task_id=list_normalized_unprocessed_gcs_file_paths.task_id,
             ),
@@ -270,7 +270,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="get_all_unprocessed_bq_file_metadata",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=GetAllUnprocessedBQFileMetadataSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 get_all_unprocessed_gcs_file_metadata_task_id=get_all_unprocessed_gcs_file_metadata.task_id,
             ),
@@ -280,7 +280,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="verify_big_query_postgres_alignment",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=VerifyBigQueryPostgresAlignmentSQLQueryGenerator(
-                state_code=state_code,
+                state_code=tenant.to_state_code(),
                 raw_data_instance=raw_data_instance,
                 project_id=get_project_id(),
                 get_all_unprocessed_bq_file_metadata_task_id=get_all_unprocessed_bq_file_metadata.task_id,
@@ -291,7 +291,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="verify_raw_data_pruning_metadata",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=VerifyRawDataPruningMetadataSqlQueryGenerator(
-                state_code=state_code,
+                state_code=tenant.to_state_code(),
                 raw_data_instance=raw_data_instance,
                 verify_big_query_postgres_alignment_task_id=get_all_unprocessed_bq_file_metadata_with_congruous_raw_data.task_id,
             ),
@@ -332,14 +332,14 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="write_import_start",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=WriteImportStartCloudSqlGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 files_to_import_this_run_task_id=files_to_import_this_run.operator.task_id,
             ),
         )
 
         file_headers = read_and_verify_column_headers(
-            region_code=state_code.value,
+            region_code=tenant.value,
             serialized_bq_metadata=files_to_import_this_run[
                 BQ_METADATA_TO_IMPORT_THIS_RUN
             ],
@@ -350,7 +350,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
         )
 
         files_to_process = split_by_pre_import_normalization_type(
-            region_code=state_code.value,
+            region_code=tenant.value,
             serialized_bq_metadata=files_to_import_this_run[
                 BQ_METADATA_TO_IMPORT_THIS_RUN
             ],
@@ -384,7 +384,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             chunking_output = kubernetes_pod_operator_mapped_task_with_output(
                 task_id="raw_data_file_chunking",
                 expand_arguments=generate_file_chunking_pod_arguments(
-                    region_code=state_code.value,
+                    region_code=tenant.value,
                     serialized_requires_pre_import_normalization_file_paths=files_to_process[
                         REQUIRES_PRE_IMPORT_NORMALIZATION_FILES
                     ],
@@ -407,7 +407,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             normalization_output = kubernetes_pod_operator_mapped_task_with_output(
                 task_id="raw_data_chunk_normalization",
                 expand_arguments=generate_chunk_processing_pod_arguments(
-                    region_code=state_code.value,
+                    region_code=tenant.value,
                     serialized_pre_import_files=filtered_chunks[CHUNKING_RESULTS],
                     target_num_normalization_airflow_tasks=DEFAULT_NORMALIZATION_NUM_TASKS,
                     max_file_chunks_per_airflow_task=MAX_FILE_CHUNKS_PER_NORMALIZATION_TASK,
@@ -446,7 +446,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             # load paths into temp table
             load_and_prep_results = load_and_prep_paths_for_batch.partial(
                 raw_data_instance=raw_data_instance,
-                region_code=state_code.value,
+                region_code=tenant.value,
                 import_run_id_dict=write_import_start.output,
             ).expand(serialized_import_ready_files=serialized_import_ready_files)
 
@@ -459,7 +459,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
 
             # append temp tables to raw data table
             append_results = append_to_raw_data_table_for_batch.partial(
-                raw_data_instance=raw_data_instance, region_code=state_code.value
+                raw_data_instance=raw_data_instance, region_code=tenant.value
             ).expand(
                 serialized_append_ready_file_batch=append_ready_file_batches_from_generate_append_batches(
                     append_batches_output
@@ -481,7 +481,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
 
             # trigger rule is ALL_DONE
             clean_and_storage_jobs = coalesce_results_and_errors(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 serialized_bq_metadata=files_to_import_this_run[
                     BQ_METADATA_TO_IMPORT_THIS_RUN
@@ -500,7 +500,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
                 task_id="write_import_completions",
                 cloud_sql_conn_id=operations_cloud_sql_conn_id,
                 query_generator=WriteImportCompletionsSqlQueryGenerator(
-                    region_code=state_code.value,
+                    region_code=tenant.value,
                     raw_data_instance=raw_data_instance,
                     coalesce_results_and_errors_task_id=clean_and_storage_jobs.operator.task_id,
                     write_import_start_task_id=write_import_start.task_id,
@@ -521,7 +521,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             # while each instance has a "storage bucket" with a subdir
             # for each state.
             renamed_imported_paths = move_successfully_imported_paths_to_storage(
-                state_code.value,
+                tenant.value,
                 raw_data_instance,
                 clean_and_storage_jobs[PROCESSED_PATHS_TO_RENAME],
             )
@@ -550,7 +550,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
             task_id="release_raw_data_resource_locks",
             cloud_sql_conn_id=operations_cloud_sql_conn_id,
             query_generator=ReleaseRawDataResourceLockSqlQueryGenerator(
-                region_code=state_code.value,
+                region_code=tenant.value,
                 raw_data_instance=raw_data_instance,
                 acquire_resource_lock_task_id=acquire_locks.task_id,
             ),
@@ -584,7 +584,7 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
         # ------------------------------------------------------------------------------
 
         maybe_new_dag_rerun = maybe_trigger_dag_rerun(
-            region_code=state_code.value,
+            tenant=tenant.value,
             raw_data_instance=raw_data_instance,
             deferred_files=files_to_import_this_run[
                 BQ_METADATA_TO_IMPORT_IN_FUTURE_RUNS
@@ -605,12 +605,12 @@ def create_single_state_code_ingest_instance_raw_data_import_branch(
                     container_name="update_managed_raw_data_views",
                     arguments=[
                         "--entrypoint=UpdateRawDataManagedViewGraphEntrypoint",
-                        f"--state_code={state_code.value}",
+                        f"--state_code={tenant.value}",
                     ],
                 )
 
                 trigger_identity_ingest = trigger_identity_ingest_dag(
-                    region_code=state_code.value,
+                    tenant=tenant.value,
                 )
 
                 imported_any_files >> [update_views, trigger_identity_ingest]
@@ -666,17 +666,17 @@ def create_raw_data_import_dag() -> None:
     # --- step 0: pipeline initialization ---------------------------------------------
     # inputs: dag parameters
     # execution layer: celery
-    # outputs: selects pipeline branches for each selected (state_code, ingest_instance)
+    # outputs: selects pipeline branches for each selected (tenant, ingest_instance)
     # pair.
 
-    # branches are created for all launched states for both primary and secondary.
-    # by default, we run w/ only primary branches selected. when state code and ingest
+    # branches are created for all launched tenants for both primary and secondary.
+    # by default, we run w/ only primary branches selected. when tenant and ingest
     # instance filters are both applied, only the specified branch will be selected
 
     with TaskGroup(RAW_DATA_BRANCHING) as raw_data_branching:
         create_branching_by_key(
             create_raw_data_branch_map(
-                create_single_state_code_ingest_instance_raw_data_import_branch
+                create_single_tenant_ingest_instance_raw_data_import_branch
             ),
             get_raw_data_branch_filter,
         )

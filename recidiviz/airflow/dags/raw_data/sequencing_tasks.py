@@ -33,8 +33,6 @@ from recidiviz.airflow.dags.utils.environment import get_project_id
 from recidiviz.common.constants.operations.direct_ingest_raw_data_resource_lock import (
     DirectIngestRawDataResourceLockResource,
 )
-from recidiviz.common.constants.states import StateCode
-from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct import direct_ingest_regions
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
@@ -76,13 +74,13 @@ def successfully_acquired_all_locks(
 @task
 def maybe_trigger_dag_rerun(
     *,
-    region_code: str,
+    tenant: str,
     raw_data_instance: DirectIngestInstance,
     deferred_files: list[str],
     has_file_import_errors: bool,
 ) -> None:
-    """Kicks off a state-specific secondary raw data import DAG re-run IFF:
-    - the current DAG run was a state-specific secondary run
+    """Kicks off a tenant-specific secondary raw data import DAG re-run IFF:
+    - the current DAG run was a tenant-specific secondary run
     - the DAG found more files in the ingest bucket that it could import in a single
       dag run
     - the DAG did not have any file import errors
@@ -100,7 +98,7 @@ def maybe_trigger_dag_rerun(
         trigger_dag(
             dag_id=get_raw_data_import_dag_id(get_project_id()),
             conf={
-                "state_code_filter": region_code.upper(),
+                TENANT_FILTER: tenant.upper(),
                 "raw_data_instance": raw_data_instance.value.upper(),
             },
         )
@@ -115,26 +113,22 @@ def has_attempted_file_imports(serialized_file_imports: list[str] | None) -> boo
 
 
 @task
-def trigger_identity_ingest_dag(*, region_code: str) -> None:
-    """Triggers the identity ingest DAG for this state's tenant once a primary raw data
+def trigger_identity_ingest_dag(*, tenant: str) -> None:
+    """Triggers the identity ingest DAG for this tenant once a primary raw data
     import completes, so identity clustering re-runs against the freshly imported data.
 
     Runs downstream of has_attempted_file_imports, so it only fires when the import
     changed the data clustering reads; re-clustering unchanged data would reproduce the
-    same result for the cost of a full pipeline run. Does nothing when the state has no
-    launchable identity ingest views in this project, since the identity DAG would only
-    short-circuit for it.
+    same result for the cost of a full pipeline run. Does nothing when the tenant's
+    region has no launchable identity ingest views in this project, since the identity
+    DAG would only short-circuit for it.
     """
-    state_code = StateCode(region_code)
-    region = direct_ingest_regions.get_direct_ingest_region(
-        region_code=state_code.value.lower()
-    )
+    region = direct_ingest_regions.get_direct_ingest_region(region_code=tenant.lower())
     if not region.has_launchable_ingest_views_for_pipeline(
         pipeline_type=IngestPipelineType.IDENTITY, project_id=get_project_id()
     ):
         return
 
-    tenant = Tenant.from_state_code(state_code).value
     triggering_run_id = get_current_context()["run_id"]
     # Name the triggered run after the tenant and the raw data run that started it, so a
     # retry or clear of this task re-requests the same run_id and is idempotent.

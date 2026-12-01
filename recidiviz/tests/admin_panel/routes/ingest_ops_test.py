@@ -37,6 +37,7 @@ from recidiviz.common.constants.operations.direct_ingest_raw_file_import import 
     DirectIngestRawFileImportStatusBucket,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.metadata.direct_ingest_raw_file_import_manager import (
     DirectIngestRawFileImportSummary,
     LatestDirectIngestRawFileImportRunSummary,
@@ -637,7 +638,7 @@ class IngestOpsEndpointTests(TestCase):
             [
                 call(
                     raw_data_instance=DirectIngestInstance.SECONDARY,
-                    state_code_filter=StateCode.US_XX,
+                    tenant_filter=Tenant.US_XX,
                 )
             ]
         )

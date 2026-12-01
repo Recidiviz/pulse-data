@@ -18,11 +18,37 @@
 
 
 from unittest import TestCase
+from unittest.mock import MagicMock
 
 from recidiviz.airflow.dags.utils.config_utils import (
     QueuingActionType,
+    get_tenant_filter_with_state_code_fallback,
     handle_queueing_result,
 )
+
+
+def _dag_run_with_conf(conf: dict) -> MagicMock:
+    dag_run = MagicMock()
+    dag_run.conf = conf
+    return dag_run
+
+
+class TestGetTenantFilterWithStateCodeFallback(TestCase):
+    """Unit tests for get_tenant_filter_with_state_code_fallback"""
+
+    def test_prefers_tenant_filter(self) -> None:
+        dag_run = _dag_run_with_conf(
+            {"tenant_filter": "US_XX", "state_code_filter": "US_YY"}
+        )
+        assert get_tenant_filter_with_state_code_fallback(dag_run) == "US_XX"
+
+    def test_falls_back_to_state_code_filter(self) -> None:
+        dag_run = _dag_run_with_conf({"state_code_filter": "us_yy"})
+        assert get_tenant_filter_with_state_code_fallback(dag_run) == "US_YY"
+
+    def test_no_filter_returns_none(self) -> None:
+        dag_run = _dag_run_with_conf({})
+        assert get_tenant_filter_with_state_code_fallback(dag_run) is None
 
 
 class TestHandleQueuingResult(TestCase):

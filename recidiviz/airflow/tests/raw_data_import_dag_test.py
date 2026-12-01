@@ -78,6 +78,7 @@ from recidiviz.common.constants.operations.direct_ingest_raw_file_import import 
     DirectIngestRawFileImportStatus,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.entrypoints.entrypoint_interface import EntrypointInterface
 from recidiviz.entrypoints.raw_data.divide_raw_file_into_chunks import (
     RawDataFileChunkingEntrypoint,
@@ -654,8 +655,8 @@ class RawDataImportOperationsRegistrationIntegrationTest(AirflowIntegrationTest)
         self.dag_id = get_raw_data_import_dag_id(_PROJECT_ID)
 
         self.ingest_states_patcher = patch(
-            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_states_launched_in_env",
-            MagicMock(return_value=[StateCode.US_XX, StateCode.US_YY]),
+            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_tenants_launched_in_env",
+            MagicMock(return_value=[Tenant.US_XX, Tenant.US_YY]),
         )
         self.ingest_states_patcher.start()
         self.region_module_patch = patch(
@@ -1255,8 +1256,8 @@ class RawDataImportDagPreImportNormalizationIntegrationTest(AirflowIntegrationTe
         self.environment_patcher.start()
 
         self.ingest_states_patcher = patch(
-            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_states_launched_in_env",
-            MagicMock(return_value=[StateCode.US_XX, StateCode.US_YY]),
+            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_tenants_launched_in_env",
+            MagicMock(return_value=[Tenant.US_XX, Tenant.US_YY]),
         )
         self.ingest_states_patcher.start()
 
@@ -2552,8 +2553,8 @@ class RawDataImportDagBigQueryLoadIntegrationTest(AirflowIntegrationTest):
         self.dag_id = get_raw_data_import_dag_id(_PROJECT_ID)
 
         self.ingest_states_patcher = patch(
-            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_states_launched_in_env",
-            MagicMock(return_value=[StateCode.US_XX, StateCode.US_YY]),
+            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_tenants_launched_in_env",
+            MagicMock(return_value=[Tenant.US_XX, Tenant.US_YY]),
         )
         self.ingest_states_patcher.start()
 
@@ -2806,8 +2807,8 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
         )
         self.project_patcher.start()
         self.ingest_states_patcher = patch(
-            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_states_launched_in_env",
-            MagicMock(return_value=[StateCode.US_XX, StateCode.US_LL]),
+            "recidiviz.airflow.dags.raw_data.raw_data_branching.get_direct_ingest_tenants_launched_in_env",
+            MagicMock(return_value=[Tenant.US_XX, Tenant.US_LL]),
         )
         self.ingest_states_patcher.start()
         self.region_module_patch = [
@@ -3164,7 +3165,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3234,7 +3235,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3346,7 +3347,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3452,7 +3453,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag=dag,
                 session=session,
-                run_conf={"ingest_instance": "SECONDARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "SECONDARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3532,7 +3533,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             self.dag_kick_off_mock.assert_called_once_with(
                 dag_id=self.dag_id,
                 conf={
-                    "state_code_filter": "US_XX",
+                    "tenant_filter": "US_XX",
                     "raw_data_instance": "SECONDARY",
                 },
             )
@@ -3543,7 +3544,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag=dag,
                 session=session,
-                run_conf={"ingest_instance": "SECONDARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "SECONDARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3657,7 +3658,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -3777,7 +3778,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # none!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -4141,7 +4142,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.pre_import_normalization.raise_file_chunking_errors"
                 ],
@@ -4254,7 +4255,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_two = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.pre_import_normalization.raise_file_chunking_errors"
                 ],
@@ -4360,7 +4361,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_three = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # noooooone!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -4491,7 +4492,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.pre_import_normalization.raise_chunk_normalization_errors"
                 ],
@@ -4604,7 +4605,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_two = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.pre_import_normalization.raise_chunk_normalization_errors"
                 ],
@@ -4706,7 +4707,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_three = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # noooooone!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -4836,7 +4837,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.big_query_load.raise_load_prep_errors"
                 ],
@@ -4955,7 +4956,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_two = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.big_query_load.raise_load_prep_errors"
                 ],
@@ -5061,7 +5062,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_three = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # noooooone!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",
@@ -5196,7 +5197,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.big_query_load.raise_append_errors"
                 ],
@@ -5298,7 +5299,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_two = self.run_dag_test(
                 dag,
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[
                     "raw_data_branching.us_xx_primary_import_branch.big_query_load.raise_append_errors"
                 ],
@@ -5400,7 +5401,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
             result_three = self.run_dag_test(
                 self._create_dag(),
                 session=session,
-                run_conf={"ingest_instance": "PRIMARY", "state_code_filter": "US_XX"},
+                run_conf={"ingest_instance": "PRIMARY", "tenant_filter": "US_XX"},
                 expected_failure_task_id_regexes=[],  # noooooone!
                 expected_skipped_task_id_regexes=[
                     "rekey_legacy_tables_to_cmek",

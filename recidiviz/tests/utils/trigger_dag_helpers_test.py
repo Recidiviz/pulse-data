@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.utils.trigger_dag_helpers import (
     _execute_and_poll,
@@ -525,18 +525,18 @@ def test_has_running_dag_run_passes_expected_cli_args(
     "recidiviz.utils.trigger_dag_helpers.project_id", return_value="recidiviz-staging"
 )
 @patch("recidiviz.utils.trigger_dag_helpers.trigger_dag_run")
-def test_trigger_raw_data_import_dag_primary_no_state_filter(
+def test_trigger_raw_data_import_dag_primary_no_tenant_filter(
     mock_trigger_dag_run: MagicMock,
     _mock_project_id: MagicMock,
 ) -> None:
     trigger_raw_data_import_dag(
         raw_data_instance=DirectIngestInstance.PRIMARY,
-        state_code_filter=None,
+        tenant_filter=None,
     )
 
     mock_trigger_dag_run.assert_called_once_with(
         "recidiviz-staging_raw_data_import_dag",
-        conf={"state_code_filter": None, "ingest_instance": "PRIMARY"},
+        conf={"tenant_filter": None, "ingest_instance": "PRIMARY"},
     )
 
 
@@ -544,18 +544,18 @@ def test_trigger_raw_data_import_dag_primary_no_state_filter(
     "recidiviz.utils.trigger_dag_helpers.project_id", return_value="recidiviz-staging"
 )
 @patch("recidiviz.utils.trigger_dag_helpers.trigger_dag_run")
-def test_trigger_raw_data_import_dag_primary_with_state_filter(
+def test_trigger_raw_data_import_dag_primary_with_tenant_filter(
     mock_trigger_dag_run: MagicMock,
     _mock_project_id: MagicMock,
 ) -> None:
     trigger_raw_data_import_dag(
         raw_data_instance=DirectIngestInstance.PRIMARY,
-        state_code_filter=StateCode.US_XX,
+        tenant_filter=Tenant.US_XX,
     )
 
     mock_trigger_dag_run.assert_called_once_with(
         "recidiviz-staging_raw_data_import_dag",
-        conf={"state_code_filter": "US_XX", "ingest_instance": "PRIMARY"},
+        conf={"tenant_filter": "US_XX", "ingest_instance": "PRIMARY"},
     )
 
 
@@ -563,29 +563,29 @@ def test_trigger_raw_data_import_dag_primary_with_state_filter(
     "recidiviz.utils.trigger_dag_helpers.project_id", return_value="recidiviz-staging"
 )
 @patch("recidiviz.utils.trigger_dag_helpers.trigger_dag_run")
-def test_trigger_raw_data_import_dag_secondary_with_state_filter(
+def test_trigger_raw_data_import_dag_secondary_with_tenant_filter(
     mock_trigger_dag_run: MagicMock,
     _mock_project_id: MagicMock,
 ) -> None:
     trigger_raw_data_import_dag(
         raw_data_instance=DirectIngestInstance.SECONDARY,
-        state_code_filter=StateCode.US_XX,
+        tenant_filter=Tenant.US_XX,
     )
 
     mock_trigger_dag_run.assert_called_once_with(
         "recidiviz-staging_raw_data_import_dag",
-        conf={"state_code_filter": "US_XX", "ingest_instance": "SECONDARY"},
+        conf={"tenant_filter": "US_XX", "ingest_instance": "SECONDARY"},
     )
 
 
 @patch("recidiviz.utils.trigger_dag_helpers.trigger_dag_run")
-def test_trigger_raw_data_import_dag_secondary_no_state_filter_raises(
+def test_trigger_raw_data_import_dag_secondary_no_tenant_filter_raises(
     mock_trigger_dag_run: MagicMock,
 ) -> None:
-    with pytest.raises(ValueError, match="state-agnostic SECONDARY"):
+    with pytest.raises(ValueError, match="tenant-agnostic SECONDARY"):
         trigger_raw_data_import_dag(
             raw_data_instance=DirectIngestInstance.SECONDARY,
-            state_code_filter=None,
+            tenant_filter=None,
         )
 
     mock_trigger_dag_run.assert_not_called()

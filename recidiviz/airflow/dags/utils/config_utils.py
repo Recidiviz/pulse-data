@@ -97,6 +97,16 @@ def get_tenant_filter(dag_run: DagRun | DagRunPydantic) -> Optional[str]:
     return tenant_filter.upper() if tenant_filter else None
 
 
+def get_tenant_filter_with_state_code_fallback(
+    dag_run: DagRun | DagRunPydantic,
+) -> Optional[str]:
+    """Returns the tenant_filter conf value, falling back to the legacy
+    state_code_filter key still sent by not-yet-updated external callers.
+    TODO(OBT-57474): Remove the fallback once no caller sends state_code_filter.
+    """
+    return get_tenant_filter(dag_run) or get_state_code_filter(dag_run)
+
+
 def get_document_collection_name_filter(
     dag_run: DagRun | DagRunPydantic,
 ) -> str | None:

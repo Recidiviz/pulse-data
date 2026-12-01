@@ -126,12 +126,12 @@ class TriggerIdentityIngestDagTest(TestCase):
 
     def test_no_launchable_identity_views_does_not_trigger(self) -> None:
         self._set_identity_views_launchable(False)
-        trigger_identity_ingest_dag.function(region_code="US_XX")
+        trigger_identity_ingest_dag.function(tenant="US_XX")
         self.trigger_dag_mock.assert_not_called()
 
     def test_triggers_identity_dag_for_tenant(self) -> None:
         self._set_identity_views_launchable(True)
-        trigger_identity_ingest_dag.function(region_code="US_XX")
+        trigger_identity_ingest_dag.function(tenant="US_XX")
         self.trigger_dag_mock.assert_called_once_with(
             dag_id=get_identity_ingest_dag_id(_TEST_PROJECT_ID),
             run_id=f"triggered_by_raw_data_import__US_XX__{_TEST_RUN_ID}",
@@ -151,7 +151,7 @@ class TriggerIdentityIngestDagTest(TestCase):
         )
         # A retry or clear re-requests our own run_id, so the existing run is ours and
         # should be treated as already triggered rather than re-raising.
-        trigger_identity_ingest_dag.function(region_code="US_XX")
+        trigger_identity_ingest_dag.function(tenant="US_XX")
         self.trigger_dag_mock.assert_called_once()
 
     def test_collision_with_different_run_id_reraises(self) -> None:
@@ -166,4 +166,4 @@ class TriggerIdentityIngestDagTest(TestCase):
         # A collision on execution_date alone matches a different run; fail loudly rather
         # than silently dropping this tenant's run.
         with self.assertRaises(DagRunAlreadyExists):
-            trigger_identity_ingest_dag.function(region_code="US_XX")
+            trigger_identity_ingest_dag.function(tenant="US_XX")

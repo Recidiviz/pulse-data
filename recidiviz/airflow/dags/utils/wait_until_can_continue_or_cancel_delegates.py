@@ -25,60 +25,58 @@ from recidiviz.airflow.dags.operators.wait_until_can_continue_or_cancel_sensor_a
 )
 from recidiviz.airflow.dags.utils.config_utils import (
     get_ingest_instance,
-    get_state_code_filter,
     get_tenant_filter,
+    get_tenant_filter_with_state_code_fallback,
 )
 
 
-class StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
+class TenantSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
     WaitUntilCanContinueOrCancelDelegate
 ):
     """Delegate for the WaitUntilCanContinueOrCancelSensorAsync that determines if a
-    dag run can continue or should be canceled for DAGs that have state_code_filter and
-    ingest_instance as parameters and want state-specific runs to be non-blocking for
-    state-agnostic runs.
+    dag run can continue or should be canceled for DAGs that have tenant_filter (or
+    the legacy state_code_filter key) and ingest_instance as parameters and want
+    tenant-specific runs to be non-blocking for tenant-agnostic runs.
 
     n.b. this delegate should only be used for DAGs that are not worried about a
-    state-specific and state-agnostic running concurrently.
+    tenant-specific and tenant-agnostic running concurrently.
     """
 
     def this_dag_run_can_continue(
         self, dag_run: DagRun | DagRunPydantic, all_active_dag_runs: List[DagRun]
     ) -> bool:
         """Returns True if this dag run can continue. If |dag_run| is a
-        state-agnostic DagRun, it will continue iff it is the first DagRun in the queue
-        of matching state-agnostic DagRuns with the same ingest_instances. If
-        |dag_run| is a state-specific DagRun, it will continue iff it is the first DagRun
-        in the queue of state-agnostic and matching state-specific DagRuns with the sane
+        tenant-agnostic DagRun, it will continue iff it is the first DagRun in the queue
+        of matching tenant-agnostic DagRuns with the same ingest_instances. If
+        |dag_run| is a tenant-specific DagRun, it will continue iff it is the first DagRun
+        in the queue of tenant-agnostic and matching tenant-specific DagRuns with the same
         ingest_instance.
         """
         ingest_instance = get_ingest_instance(dag_run)
         if not ingest_instance:
             raise ValueError("[ingest_instance] must be set in dag_run configuration")
 
-        state_code_filter = get_state_code_filter(dag_run)
-        is_state_agnostic_dag = not bool(state_code_filter)
+        tenant_filter = get_tenant_filter_with_state_code_fallback(dag_run)
+        is_tenant_agnostic_dag = not bool(tenant_filter)
 
-        if is_state_agnostic_dag:
-            state_agnostic_dag_runs = self._filter_to_state_agnostic_dag_runs(
+        if is_tenant_agnostic_dag:
+            tenant_agnostic_dag_runs = self._filter_to_tenant_agnostic_dag_runs(
                 all_active_dag_runs, ingest_instance=ingest_instance
             )
-            return state_agnostic_dag_runs[0].run_id == dag_run.run_id
+            return tenant_agnostic_dag_runs[0].run_id == dag_run.run_id
 
-        # if this is a state agnostic DAG run, we will only continue if it the first
-        # state agnostic DAG in the queue w/ a matching ingest_instance
-        state_agnostic_and_matching_state_specific_dag_runs = (
-            self._filter_to_state_agnostic_or_matching_state_specific_dag_runs(
+        tenant_agnostic_and_matching_tenant_specific_dag_runs = (
+            self._filter_to_tenant_agnostic_or_matching_tenant_specific_dag_runs(
                 all_active_dag_runs,
                 ingest_instance=ingest_instance,
-                state_code_filter=state_code_filter,
+                tenant_filter=tenant_filter,
             )
         )
 
-        # if this is a state specific DAG run, we will only continue if it the first in
-        # the queue of state agnostic and matching state specific DAG runs
+        # if this is a tenant specific DAG run, we will only continue if it the first in
+        # the queue of tenant agnostic and matching tenant specific DAG runs
         return (
-            state_agnostic_and_matching_state_specific_dag_runs[0].run_id
+            tenant_agnostic_and_matching_tenant_specific_dag_runs[0].run_id
             == dag_run.run_id
         )
 
@@ -86,50 +84,50 @@ class StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
         self, dag_run: DagRun | DagRunPydantic, all_active_dag_runs: List[DagRun]
     ) -> bool:
         """Returns True if this dag run should be canceled. If |dag_run| is a
-        state-agnostic DagRun, it will cancel iff it is not the first or last DagRun
-        in the queue of matching state-agnostic DagRuns with the same ingest_instances. If
-        |dag_run| is a state-specific DagRun, it will cancel iff it is not the first or
-        last DagRun in the queue of state-agnostic and matching state-specific DagRuns
-        with the sane ingest_instance.
+        tenant-agnostic DagRun, it will cancel iff it is not the first or last DagRun
+        in the queue of matching tenant-agnostic DagRuns with the same ingest_instances. If
+        |dag_run| is a tenant-specific DagRun, it will cancel iff it is not the first or
+        last DagRun in the queue of tenant-agnostic and matching tenant-specific DagRuns
+        with the same ingest_instance.
         """
 
         ingest_instance = get_ingest_instance(dag_run)
         if not ingest_instance:
             raise ValueError("[ingest_instance] must be set in dag_run configuration")
 
-        state_code_filter = get_state_code_filter(dag_run)
-        is_state_agnostic_dag = not bool(state_code_filter)
+        tenant_filter = get_tenant_filter_with_state_code_fallback(dag_run)
+        is_tenant_agnostic_dag = not bool(tenant_filter)
 
-        # if this is a state agnostic DAG run, we will only cancel if it is not the
-        # first or last state agnostic DAG in the queue w/ a matching ingest_instance
-        if is_state_agnostic_dag:
-            state_agnostic_dag_runs = self._filter_to_state_agnostic_dag_runs(
+        # if this is a tenant agnostic DAG run, we will only cancel if it is not the
+        # first or last tenant agnostic DAG in the queue w/ a matching ingest_instance
+        if is_tenant_agnostic_dag:
+            tenant_agnostic_dag_runs = self._filter_to_tenant_agnostic_dag_runs(
                 all_active_dag_runs, ingest_instance=ingest_instance
             )
 
             return dag_run.run_id not in {
-                state_agnostic_dag_runs[0].run_id,
-                state_agnostic_dag_runs[-1].run_id,
+                tenant_agnostic_dag_runs[0].run_id,
+                tenant_agnostic_dag_runs[-1].run_id,
             }
 
-        state_agnostic_and_matching_state_specific_dag_runs = (
-            self._filter_to_state_agnostic_or_matching_state_specific_dag_runs(
+        tenant_agnostic_and_matching_tenant_specific_dag_runs = (
+            self._filter_to_tenant_agnostic_or_matching_tenant_specific_dag_runs(
                 all_active_dag_runs,
                 ingest_instance=ingest_instance,
-                state_code_filter=state_code_filter,
+                tenant_filter=tenant_filter,
             )
         )
 
-        # if this is a state specific DAG run, we will only cancel if it is not the
-        # first or last DAG in the queue of state agnostic and matching state specific
+        # if this is a tenant specific DAG run, we will only cancel if it is not the
+        # first or last DAG in the queue of tenant agnostic and matching tenant specific
         # DAG runs
         return dag_run.run_id not in {
-            state_agnostic_and_matching_state_specific_dag_runs[0].run_id,
-            state_agnostic_and_matching_state_specific_dag_runs[-1].run_id,
+            tenant_agnostic_and_matching_tenant_specific_dag_runs[0].run_id,
+            tenant_agnostic_and_matching_tenant_specific_dag_runs[-1].run_id,
         }
 
     @staticmethod
-    def _filter_to_state_agnostic_dag_runs(
+    def _filter_to_tenant_agnostic_dag_runs(
         dag_runs: List[DagRun],
         ingest_instance: str,
     ) -> List[DagRun]:
@@ -138,26 +136,26 @@ class StateSpecificNonBlockingDagWaitUntilCanContinueOrCancelDelegate(
             for dag_run in dag_runs
             if (
                 dag_run.conf["ingest_instance"].upper() == ingest_instance.upper()
-                and not dag_run.conf.get("state_code_filter")
+                and not get_tenant_filter_with_state_code_fallback(dag_run)
             )
         ]
 
     @staticmethod
-    def _filter_to_state_agnostic_or_matching_state_specific_dag_runs(
+    def _filter_to_tenant_agnostic_or_matching_tenant_specific_dag_runs(
         dag_runs: List[DagRun],
         ingest_instance: str,
-        state_code_filter: str | None,
+        tenant_filter: str | None,
     ) -> List[DagRun]:
         return [
             dag_run
             for dag_run in dag_runs
             if (
                 _dag_run_matches_instance(dag_run, ingest_instance)
-                and not dag_run.conf.get("state_code_filter")
+                and not get_tenant_filter_with_state_code_fallback(dag_run)
             )
             or (
                 _dag_run_matches_instance(dag_run, ingest_instance)
-                and dag_run.conf.get("state_code_filter") == state_code_filter
+                and get_tenant_filter_with_state_code_fallback(dag_run) == tenant_filter
             )
         ]
 

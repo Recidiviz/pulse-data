@@ -178,10 +178,26 @@ class TestInitializeRawDataDagGroupIntegration(AirflowIntegrationTest):
             self.assertEqual(DagRunState.SUCCESS, result.dag_run_state)
             self.assertEqual(
                 result.failure_messages[_VERIFY_PARAMETERS_TASK_ID],
-                "Must supply [state_code_filter] with a SECONDARY run",
+                "Must supply [tenant_filter] with a SECONDARY run",
             )
 
     def test_successfully_initializes_dag_secondary(self) -> None:
+        test_dag = _create_test_initialize_raw_data_import_dag()
+        with Session(bind=self.engine) as session:
+            result = self.run_dag_test(
+                dag=test_dag,
+                session=session,
+                run_conf={
+                    "ingest_instance": "SECONDARY",
+                    "tenant_filter": "US_XX",
+                },
+            )
+            self.assertEqual(DagRunState.SUCCESS, result.dag_run_state)
+
+    def test_successfully_initializes_dag_secondary_legacy_state_code_filter(
+        self,
+    ) -> None:
+        # TODO(OBT-57474): Delete this test when the legacy key is removed.
         test_dag = _create_test_initialize_raw_data_import_dag()
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(
@@ -194,6 +210,32 @@ class TestInitializeRawDataDagGroupIntegration(AirflowIntegrationTest):
             )
             self.assertEqual(DagRunState.SUCCESS, result.dag_run_state)
 
+    def test_both_filter_keys_fails(self) -> None:
+        test_dag = _create_test_initialize_raw_data_import_dag()
+        with Session(bind=self.engine) as session:
+            result = self.run_dag_test(
+                dag=test_dag,
+                session=session,
+                run_conf={
+                    "ingest_instance": "PRIMARY",
+                    "tenant_filter": "US_XX",
+                    "state_code_filter": "US_XX",
+                },
+                expected_failure_task_id_regexes=[_VERIFY_PARAMETERS_TASK_ID],
+                expected_skipped_task_id_regexes=[
+                    _RECORD_PLATFORM_VERSION_TASK_ID,
+                    _WAIT_TO_CONTINUE_OR_CANCEL_TASK_ID,
+                    _HANDLE_QUEUEING_RESULT_TASK_ID,
+                    _DOWNSTREAM_TASK_ID,
+                ],
+            )
+            self.assertEqual(DagRunState.SUCCESS, result.dag_run_state)
+            self.assertEqual(
+                result.failure_messages[_VERIFY_PARAMETERS_TASK_ID],
+                "Can only supply one of [tenant_filter] and [state_code_filter], "
+                "found both [US_XX] and [US_XX]",
+            )
+
     def test_successfully_initializes_dag_primary(self) -> None:
         test_dag = _create_test_initialize_raw_data_import_dag()
         with Session(bind=self.engine) as session:
@@ -202,7 +244,7 @@ class TestInitializeRawDataDagGroupIntegration(AirflowIntegrationTest):
                 session=session,
                 run_conf={
                     "ingest_instance": "PRIMARY",
-                    "state_code_filter": "US_XX",
+                    "tenant_filter": "US_XX",
                 },
             )
             self.assertEqual(DagRunState.SUCCESS, result.dag_run_state)
@@ -214,7 +256,7 @@ class TestInitializeRawDataDagGroupIntegration(AirflowIntegrationTest):
                 dag=test_dag,
                 session=session,
                 run_conf={
-                    "state_code_filter": "US_XX",
+                    "tenant_filter": "US_XX",
                     "ingest_instance": "PRIMARY_ASDF",
                 },
                 expected_failure_task_id_regexes=[_VERIFY_PARAMETERS_TASK_ID],
@@ -232,14 +274,14 @@ class TestInitializeRawDataDagGroupIntegration(AirflowIntegrationTest):
                 result.failure_messages[_VERIFY_PARAMETERS_TASK_ID],
             )
 
-    def test_invalid_state_code_filter(self) -> None:
+    def test_invalid_tenant_filter(self) -> None:
         test_dag = _create_test_initialize_raw_data_import_dag()
         with Session(bind=self.engine) as session:
             result = self.run_dag_test(
                 dag=test_dag,
                 session=session,
                 run_conf={
-                    "state_code_filter": "US_ASDF",
+                    "tenant_filter": "US_ASDF",
                     "ingest_instance": "PRIMARY",
                 },
                 expected_failure_task_id_regexes=[_VERIFY_PARAMETERS_TASK_ID],
