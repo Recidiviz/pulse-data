@@ -62,10 +62,10 @@ write_to_file 'example' recidiviz/local/gsm/persistence_db_password
 write_to_file '5432' recidiviz/local/gsm/persistence_db_port
 
 # These secrets are used to insert contact notes for TN
-US_TN_INSERT_CONTACT_NOTE_URL=$(get_secret recidiviz-staging workflows_us_tn_insert_contact_note_url)
-US_TN_INSERT_CONTACT_NOTE_KEY=$(get_secret recidiviz-staging workflows_us_tn_insert_contact_note_key)
-write_to_file "$US_TN_INSERT_CONTACT_NOTE_URL" recidiviz/local/gsm/workflows_us_tn_insert_contact_note_url
-write_to_file "$US_TN_INSERT_CONTACT_NOTE_KEY" recidiviz/local/gsm/workflows_us_tn_insert_contact_note_key
+US_TN_TOMIS2_API_URL=$(get_secret recidiviz-staging workflows_us_tn_tomis2_api_url)
+US_TN_TOMIS2_API_CREDENTIALS=$(get_secret recidiviz-staging workflows_us_tn_tomis2_api_credentials)
+write_to_file "$US_TN_TOMIS2_API_URL" recidiviz/local/gsm/workflows_us_tn_tomis2_api_url
+write_to_file "$US_TN_TOMIS2_API_CREDENTIALS" recidiviz/local/gsm/workflows_us_tn_tomis2_api_credentials
 
 # This secret is used to validate Twilio requests for workflows
 WORKFLOWS_TWILIO_AUTH_TOKEN=$(get_secret recidiviz-staging twilio_auth_token)

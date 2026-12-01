@@ -262,7 +262,7 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
 
         for url_secret in [
             "twilio_auth_token",
-            "workflows_us_tn_insert_contact_note_key",
+            "workflows_us_tn_tomis2_api_credentials",
         ]:
             with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
                 response = self.test_client.post(
@@ -286,8 +286,8 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
                 "workflows_us_ia_early_discharge_url",
                 "workflows_us_nd_early_termination_test_url",
                 "workflows_us_nd_early_termination_url",
-                "workflows_us_tn_insert_contact_note_test_url",
-                "workflows_us_tn_insert_contact_note_url",
+                "workflows_us_tn_tomis2_api_test_url",
+                "workflows_us_tn_tomis2_api_url",
             },
             PROXY_ALLOWED_URL_SECRETS,
         )

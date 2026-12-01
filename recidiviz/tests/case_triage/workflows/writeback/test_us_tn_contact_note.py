@@ -33,22 +33,41 @@ from pydantic_core import TzInfo
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
 from recidiviz.case_triage.workflows.writeback.base import WritebackRejectedError
 from recidiviz.case_triage.workflows.writeback.us_tn_contact_note import (
+    TOMIS_TRANSPORT_CONFIG,
     TomisContactNoteRequest,
     UsTnContactNoteRequestData,
     UsTnContactNoteStatusTracker,
     UsTnContactNoteWritebackExecutor,
     UsTnContactTypeCode,
+    build_tomis_comment,
     to_tomis_ascii,
+    tomis_contact_types,
 )
 from recidiviz.common.constants.state.external_id_types import (
     US_TN_DOC,
     US_TN_STAFF_TOMIS,
 )
+from recidiviz.utils.types import assert_type
 
 PERSON_EXTERNAL_ID = "123"
 STAFF_ID = "456"
 CONTACT_NOTE_ID = "contact-note-id"
-CONTACT_NOTE_DATE_TIME = datetime.datetime(2026, 4, 10, 10, 20, 6, 563888)
+CONTACT_NOTE_DATE_TIME = datetime.datetime(
+    2026, 4, 10, 15, 20, 6, 563888, tzinfo=datetime.timezone.utc
+)
+POSTED_DATE_TIME = datetime.datetime(
+    2026, 4, 10, 15, 21, 0, tzinfo=datetime.timezone.utc
+)
+
+FAKE_URL = "http://fake-url.com"
+TOKEN_URL = "http://fake-url.com/Authentication/token"
+CONTACT_NOTE_URL = "http://fake-url.com/Recidiviz/ContactNote"
+LOGIN_RESPONSE_JSON = {
+    "token": "fake-jwt",
+    "tokenType": "Bearer",
+    "expiresAt": "2026-04-10T15:51:00Z",
+    "expiresIn": 1800,
+}
 
 MODULE = "recidiviz.case_triage.workflows.writeback.us_tn_contact_note"
 TRANSPORT_MODULE = "recidiviz.case_triage.workflows.writeback.transports.rest"
@@ -65,7 +84,9 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
     """Tests for UsTnContactNoteWritebackExecutor."""
 
     def setUp(self) -> None:
-        self.fake_url = "http://fake-url.com"
+        # The token cache lives on the module level transport config. The mocked
+        # get_secret returns FAKE_URL for the credential as well as the URL.
+        TOMIS_TRANSPORT_CONFIG.auth_strategy.discard_cached_auth(FAKE_URL, FAKE_URL)
 
     @patch(f"{MODULE}.FirestoreClientImpl")
     def test_to_cloud_task_payload(self, _mock_client: MagicMock) -> None:
@@ -90,7 +111,7 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
                 "person_external_id_type": "US_TN_DOC",
                 "staff_id": STAFF_ID,
                 "staff_id_type": "US_TN_STAFF_TOMIS",
-                "contact_note_date_time": CONTACT_NOTE_DATE_TIME.isoformat(),
+                "contact_note_date_time": "2026-04-10T15:20:06.563888Z",
                 "contact_type_codes": ["TEPE", "VRRE"],
                 "contact_note": {"1": ["line 1", "line 2"], "2": ["line 3"]},
             },
@@ -118,111 +139,105 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
             CONTACT_NOTE_ID,
         )
 
+    @freezegun.freeze_time("2026-04-10T15:21:00Z")
     @patch(f"{MODULE}.get_secret")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
-    def test_execute_success(
+    def test_execute_denial_sends_one_compliant_reporting_note(
         self,
         mock_client: MagicMock,
         mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
     ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        response_json = {"status": "OK"}
-        mock_get_secret.return_value = self.fake_url
-        mock_client = mock_client.return_value
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.DEDF, UsTnContactTypeCode.DEDU],
+            contact_note={
+                1: ["Balance is $450 and no payment has been made since", "March."]
+            },
+            contact_note_id=CONTACT_NOTE_ID,
+        )
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
-            rsps.add(responses.PUT, self.fake_url, json=response_json)
-            request_data = UsTnContactNoteRequestData(
-                person_external_id=PERSON_EXTERNAL_ID,
-                person_external_id_type=US_TN_DOC,
-                staff_id=STAFF_ID,
-                staff_id_type=US_TN_STAFF_TOMIS,
-                contact_note_date_time=CONTACT_NOTE_DATE_TIME,
-                contact_type_codes=[UsTnContactTypeCode.TEPE, UsTnContactTypeCode.VRRE],
-                contact_note={1: [], 2: []},
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
+            rsps.add(
+                responses.POST,
+                CONTACT_NOTE_URL,
+                json={"isSuccess": True, "error": None},
             )
-            writeback = UsTnContactNoteWritebackExecutor(request_data)
-            writeback.execute()
-            # set_document called 4 times: page 1 in_progress, page 1 success,
-            # page 2 in_progress, page 2 success
-            self.assertEqual(mock_client.set_document.call_count, 4)
+            UsTnContactNoteWritebackExecutor(request_data).execute()
+            note_request = rsps.calls[1].request
+
+        self.assertEqual("Bearer fake-jwt", note_request.headers["Authorization"])
+        self.assertEqual(
+            {
+                "offenderId": "test-id",
+                "contactNoteDateTime": "2026-04-10T10:20:06",
+                "comment": (
+                    "Denied, no effort to pay fees\n"
+                    "Denied, serious compliance problems\n"
+                    "Balance is $450 and no payment has been made since March."
+                ),
+                "postedByStaffId": "test-id",
+                "postedDate": "2026-04-10T10:21:00",
+                "lastUpdateUserId": "test-id",
+                "lastUpdateDate": "2026-04-10T10:21:00",
+                "contactNoteTypes": [{"contactType": "14"}],
+            },
+            json.loads(assert_type(note_request.body, str)),
+        )
+        mock_client.return_value.set_document.assert_not_called()
 
     @patch(f"{MODULE}.get_secret")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
-    def test_execute_success_denials(
+    def test_execute_reuses_token_for_later_notes(
         self,
-        mock_client: MagicMock,
+        _mock_client: MagicMock,
         mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
     ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        response_json = {"status": "OK"}
-        mock_get_secret.return_value = self.fake_url
-        mock_client = mock_client.return_value
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.REIO],
+            contact_note={1: ["Referred for compliant reporting."]},
+            contact_note_id=CONTACT_NOTE_ID,
+        )
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
-            rsps.add(responses.PUT, self.fake_url, json=response_json)
-            request_data = UsTnContactNoteRequestData(
-                person_external_id=PERSON_EXTERNAL_ID,
-                person_external_id_type=US_TN_DOC,
-                staff_id=STAFF_ID,
-                staff_id_type=US_TN_STAFF_TOMIS,
-                contact_note_date_time=CONTACT_NOTE_DATE_TIME,
-                contact_type_codes=[
-                    UsTnContactTypeCode.DECF,
-                    UsTnContactTypeCode.DECR,
-                    UsTnContactTypeCode.DEIJ,
-                ],
-                contact_note={1: [], 2: [], 3: ["foo", "bar", "baz"]},
-                contact_note_id=CONTACT_NOTE_ID,
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
+            rsps.add(
+                responses.POST,
+                CONTACT_NOTE_URL,
+                json={"isSuccess": True, "error": None},
             )
-            writeback = UsTnContactNoteWritebackExecutor(request_data)
-            writeback.execute()
-            # set_document called 6 times: page 1 in_progress, page 1 success,
-            # page 2 in_progress, page 2 success, page 3 in_progress, page 3 success
-            self.assertEqual(mock_client.set_document.call_count, 6)
+            UsTnContactNoteWritebackExecutor(request_data).execute()
+            UsTnContactNoteWritebackExecutor(request_data).execute()
+            called_urls = [c.request.url for c in rsps.calls]
+
+        self.assertEqual([TOKEN_URL, CONTACT_NOTE_URL, CONTACT_NOTE_URL], called_urls)
 
     @patch(f"{MODULE}.get_secret")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
-    def test_execute_exception_raised_during_write(
+    def test_execute_rejection_records_error(
         self,
         mock_client: MagicMock,
         mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
     ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        mock_get_secret.return_value = self.fake_url
-        mock_client = mock_client.return_value
-        with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
-            rsps.add(responses.PUT, self.fake_url, body=ConnectionRefusedError())
-            with self.assertRaises(ConnectionRefusedError):
-                request_data = UsTnContactNoteRequestData(
-                    person_external_id=PERSON_EXTERNAL_ID,
-                    person_external_id_type=US_TN_DOC,
-                    staff_id=STAFF_ID,
-                    staff_id_type=US_TN_STAFF_TOMIS,
-                    contact_note_date_time=CONTACT_NOTE_DATE_TIME,
-                    contact_type_codes=[UsTnContactTypeCode.TEPE],
-                    contact_note={1: []},
-                )
-                writeback = UsTnContactNoteWritebackExecutor(request_data)
-                writeback.execute()
-            # page 1 in_progress, page 1 failure
-            self.assertEqual(mock_client.set_document.call_count, 2)
-
-    @patch(f"{MODULE}.get_secret")
-    @patch(f"{TRANSPORT_MODULE}.get_secret")
-    @patch(f"{MODULE}.FirestoreClientImpl")
-    def test_execute_a001_rejection_records_error(
-        self,
-        mock_client: MagicMock,
-        mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
-    ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        mock_get_secret.return_value = self.fake_url
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
         mock_client = mock_client.return_value
         mock_client.timestamp_key = "serverTimestamp"
         request_data = UsTnContactNoteRequestData(
@@ -236,60 +251,57 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
             contact_note_id=CONTACT_NOTE_ID,
         )
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
             rsps.add(
-                responses.PUT,
-                self.fake_url,
-                status=404,
+                responses.POST,
+                CONTACT_NOTE_URL,
                 json={
-                    "ClassName": "System.Exception",
-                    "Message": "Fail : A001 MISSING REQUIRED PARM FOR FUNC SQL CODE: +00000",
+                    "isSuccess": False,
+                    "error": "Submitting user 'test-id' not found.",
                 },
             )
             with self.assertLogs(level="ERROR") as logs:
                 with self.assertRaisesRegex(
-                    WritebackRejectedError,
-                    r"^TOMIS rejected contact note page \[1\] with A001$",
+                    WritebackRejectedError, r"^TOMIS rejected contact note$"
                 ):
                     UsTnContactNoteWritebackExecutor(request_data).execute()
 
         self.assertEqual(
-            [
-                "ERROR:root:TOMIS rejected contact note page 1 with codes ['DEIO'] "
-                "with A001 (missing required parameter)"
-            ],
+            ["ERROR:root:TOMIS rejected contact note with codes ['DEIO']"],
             logs.output,
         )
-        # page 1 in_progress, page 1 failure, error
-        self.assertEqual(mock_client.set_document.call_count, 3)
         self.assertEqual(
-            call(
-                "clientUpdatesV2/us_tn_123/clientOpportunityUpdates/usTnCompliantReporting2025Policy",
-                {
-                    "contactNote": {
-                        CONTACT_NOTE_ID: {
-                            "submitted": {"date": CONTACT_NOTE_DATE_TIME},
-                            "serverTimestamp": ANY,
-                            "error": "A001 MISSING REQUIRED PARM FOR FUNC",
+            [
+                call(
+                    "clientUpdatesV2/us_tn_123/clientOpportunityUpdates/usTnCompliantReporting2025Policy",
+                    {
+                        "contactNote": {
+                            CONTACT_NOTE_ID: {
+                                "submitted": {"date": CONTACT_NOTE_DATE_TIME},
+                                "serverTimestamp": ANY,
+                                "error": "Submitting user 'test-id' not found.",
+                            }
                         }
-                    }
-                },
-                merge=True,
-            ),
-            mock_client.set_document.call_args,
+                    },
+                    merge=True,
+                )
+            ],
+            mock_client.set_document.call_args_list,
         )
 
     @patch(f"{MODULE}.get_secret")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
-    def test_execute_other_http_error_reraised(
+    def test_execute_http_400_rejection_records_error(
         self,
         mock_client: MagicMock,
         mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
     ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        mock_get_secret.return_value = self.fake_url
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
         mock_client = mock_client.return_value
+        mock_client.timestamp_key = "serverTimestamp"
         request_data = UsTnContactNoteRequestData(
             person_external_id=PERSON_EXTERNAL_ID,
             person_external_id_type=US_TN_DOC,
@@ -301,76 +313,196 @@ class TestUsTnContactNoteWritebackExecutor(TestCase):
             contact_note_id=CONTACT_NOTE_ID,
         )
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
             rsps.add(
-                responses.PUT,
-                self.fake_url,
-                status=500,
-                json={"Message": "Invalid Input for inserting Contact Notes to DB2."},
+                responses.POST,
+                CONTACT_NOTE_URL,
+                status=400,
+                json={
+                    "isSuccess": False,
+                    "error": "OffenderID test-id: VALIDATION:Comment is required.",
+                },
             )
+            with self.assertLogs(level="ERROR") as logs:
+                with self.assertRaisesRegex(
+                    WritebackRejectedError, r"^TOMIS rejected contact note$"
+                ):
+                    UsTnContactNoteWritebackExecutor(request_data).execute()
+
+        self.assertEqual(
+            ["ERROR:root:TOMIS rejected contact note with codes ['DEIO']"],
+            logs.output,
+        )
+        self.assertEqual(
+            [
+                call(
+                    "clientUpdatesV2/us_tn_123/clientOpportunityUpdates/usTnCompliantReporting2025Policy",
+                    {
+                        "contactNote": {
+                            CONTACT_NOTE_ID: {
+                                "submitted": {"date": CONTACT_NOTE_DATE_TIME},
+                                "serverTimestamp": ANY,
+                                "error": "OffenderID test-id: VALIDATION:Comment is required.",
+                            }
+                        }
+                    },
+                    merge=True,
+                )
+            ],
+            mock_client.set_document.call_args_list,
+        )
+
+    @patch(f"{MODULE}.get_secret")
+    @patch(f"{TRANSPORT_MODULE}.get_secret")
+    @patch(f"{MODULE}.FirestoreClientImpl")
+    def test_execute_server_error_reraised(
+        self,
+        mock_client: MagicMock,
+        mock_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
+    ) -> None:
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.DEIO],
+            contact_note={1: ["Denied for ineligible offense"]},
+            contact_note_id=CONTACT_NOTE_ID,
+        )
+        with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
+            rsps.add(responses.POST, CONTACT_NOTE_URL, status=500)
             with self.assertRaises(requests.exceptions.HTTPError):
                 UsTnContactNoteWritebackExecutor(request_data).execute()
 
-        # page 1 in_progress, page 1 failure
-        self.assertEqual(mock_client.set_document.call_count, 2)
+        mock_client.return_value.set_document.assert_not_called()
 
-    @patch("requests.put")
+    @patch(f"{MODULE}.get_secret")
+    @patch(f"{TRANSPORT_MODULE}.get_secret")
+    @patch(f"{MODULE}.FirestoreClientImpl")
+    def test_execute_connection_error_reraised(
+        self,
+        _mock_client: MagicMock,
+        mock_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
+    ) -> None:
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.TEPE],
+            contact_note={1: ["TEPE note"]},
+        )
+        with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, TOKEN_URL, body=ConnectionRefusedError())
+            with self.assertRaises(ConnectionRefusedError):
+                UsTnContactNoteWritebackExecutor(request_data).execute()
+
+    @patch("requests.post")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
     def test_execute_no_secret(
-        self, mock_client: MagicMock, mock_get_secret: MagicMock, mock_put: MagicMock
+        self, _mock_client: MagicMock, mock_get_secret: MagicMock, mock_post: MagicMock
     ) -> None:
         mock_get_secret.return_value = None
-        mock_client = mock_client.return_value
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.TEPE],
+            contact_note={1: ["TEPE note"]},
+        )
         with self.assertRaises(EnvironmentError):
-            request_data = UsTnContactNoteRequestData(
-                person_external_id=PERSON_EXTERNAL_ID,
-                person_external_id_type=US_TN_DOC,
-                staff_id=STAFF_ID,
-                staff_id_type=US_TN_STAFF_TOMIS,
-                contact_note_date_time=CONTACT_NOTE_DATE_TIME,
-                contact_type_codes=[UsTnContactTypeCode.TEPE],
-                contact_note={1: []},
-            )
-            writeback = UsTnContactNoteWritebackExecutor(request_data)
-            writeback.execute()
+            UsTnContactNoteWritebackExecutor(request_data).execute()
 
-        mock_put.assert_not_called()
+        mock_post.assert_not_called()
 
     @patch(f"{MODULE}.get_secret")
     @patch(f"{TRANSPORT_MODULE}.get_secret")
     @patch(f"{MODULE}.FirestoreClientImpl")
     @patch(f"{MODULE}.in_gcp_production")
-    def test_execute_prod_and_recidiviz(
+    def test_execute_prod_and_recidiviz_uses_test_url_and_credentials(
         self,
         mock_in_prod: MagicMock,
-        mock_client: MagicMock,
+        _mock_client: MagicMock,
         mock_get_secret: MagicMock,
-        mock_interface_get_secret: MagicMock,
+        mock_test_id_get_secret: MagicMock,
     ) -> None:
-        mock_interface_get_secret.return_value = "test-id"
-        response_json = {"status": "OK"}
-        mock_get_secret.return_value = self.fake_url
-        mock_client = mock_client.return_value
         mock_in_prod.return_value = True
+        mock_test_id_get_secret.return_value = "test-id"
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id="RECIDIVIZ",
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.TEPE],
+            contact_note={1: ["TEPE note"]},
+        )
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
-            rsps.add(responses.PUT, self.fake_url, json=response_json)
-            request_data = UsTnContactNoteRequestData(
-                person_external_id=PERSON_EXTERNAL_ID,
-                person_external_id_type=US_TN_DOC,
-                staff_id="RECIDIVIZ",
-                staff_id_type=US_TN_STAFF_TOMIS,
-                contact_note_date_time=CONTACT_NOTE_DATE_TIME,
-                contact_type_codes=[UsTnContactTypeCode.TEPE],
-                contact_note={1: [], 2: []},
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
+            rsps.add(
+                responses.POST,
+                CONTACT_NOTE_URL,
+                json={"isSuccess": True, "error": None},
             )
-            writeback = UsTnContactNoteWritebackExecutor(request_data)
-            writeback.execute()
+            UsTnContactNoteWritebackExecutor(request_data).execute()
 
-            # When use_test_url=True, transport fetches test URL secret first
-            mock_get_secret.assert_any_call(
-                "workflows_us_tn_insert_contact_note_test_url"
+        self.assertEqual(
+            [
+                call("workflows_us_tn_tomis2_api_test_url"),
+                call("workflows_us_tn_tomis2_api_test_credentials"),
+            ],
+            mock_get_secret.call_args_list,
+        )
+
+    @patch(f"{TRANSPORT_MODULE}.get_secret")
+    @patch(f"{MODULE}.FirestoreClientImpl")
+    @patch(f"{MODULE}.in_gcp_production")
+    def test_execute_prod_uses_prod_url_and_credentials(
+        self,
+        mock_in_prod: MagicMock,
+        _mock_client: MagicMock,
+        mock_get_secret: MagicMock,
+    ) -> None:
+        mock_in_prod.return_value = True
+        mock_get_secret.return_value = FAKE_URL
+        request_data = UsTnContactNoteRequestData(
+            person_external_id=PERSON_EXTERNAL_ID,
+            person_external_id_type=US_TN_DOC,
+            staff_id=STAFF_ID,
+            staff_id_type=US_TN_STAFF_TOMIS,
+            contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+            contact_type_codes=[UsTnContactTypeCode.TEPE],
+            contact_note={1: ["TEPE note"]},
+        )
+        with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, TOKEN_URL, json=LOGIN_RESPONSE_JSON)
+            rsps.add(
+                responses.POST,
+                CONTACT_NOTE_URL,
+                json={"isSuccess": True, "error": None},
             )
-            self.assertEqual(mock_client.set_document.call_count, 4)
+            UsTnContactNoteWritebackExecutor(request_data).execute()
+
+        self.assertEqual(
+            [
+                call("workflows_us_tn_tomis2_api_url"),
+                call("workflows_us_tn_tomis2_api_credentials"),
+            ],
+            mock_get_secret.call_args_list,
+        )
 
 
 class TestUsTnContactNoteRequestData(TestCase):
@@ -743,80 +875,151 @@ class TestToTomisAscii(TestCase):
         )
 
 
+class TestBuildTomisComment(TestCase):
+    """Tests for build_tomis_comment"""
+
+    def test_denial_reasons_precede_unwrapped_officer_text(self) -> None:
+        self.assertEqual(
+            "Denied, no effort to pay fine and costs\n"
+            "Denied compliant reporting due to criminal record\n"
+            "Owes $1,200 in court costs and has not set up a payment plan with the clerk.",
+            build_tomis_comment(
+                contact_type_codes=[
+                    UsTnContactTypeCode.DECF,
+                    UsTnContactTypeCode.DECR,
+                ],
+                contact_note={
+                    1: [
+                        "Owes $1,200 in court costs and has not set up a payment plan",
+                        "with the clerk.",
+                    ]
+                },
+            ),
+        )
+
+    def test_officer_paragraphs_stay_separate(self) -> None:
+        self.assertEqual(
+            "Denied, serious compliance problems\n"
+            "Missed two office visits in October.\n"
+            "Positive screen on 11/02.",
+            build_tomis_comment(
+                contact_type_codes=[UsTnContactTypeCode.DEDU],
+                contact_note={
+                    1: [
+                        "Missed two office visits in October.",
+                        "",
+                        "Positive screen on 11/02.",
+                    ]
+                },
+            ),
+        )
+
+    def test_reio_starts_with_referral_line(self) -> None:
+        self.assertEqual(
+            "Compliant Reporting referral to supervisor\n"
+            "Stable employment and housing, all fees current.",
+            build_tomis_comment(
+                contact_type_codes=[UsTnContactTypeCode.REIO],
+                contact_note={1: ["Stable employment and housing, all fees current."]},
+            ),
+        )
+
+    def test_officer_text_spans_pages(self) -> None:
+        self.assertEqual(
+            "Compliant Reporting referral to supervisor\n"
+            "Has reported as instructed for two years and completed treatment.",
+            build_tomis_comment(
+                contact_type_codes=[UsTnContactTypeCode.REIO],
+                contact_note={
+                    2: ["completed treatment."],
+                    1: ["Has reported as instructed for two years and"],
+                },
+            ),
+        )
+
+    def test_tepe_keeps_lines_in_page_order(self) -> None:
+        self.assertEqual(
+            "TEPE: Expiration of supervision\n"
+            "Sentence expires 12/01/2026\n"
+            "Fees paid in full",
+            build_tomis_comment(
+                contact_type_codes=[UsTnContactTypeCode.TEPE, UsTnContactTypeCode.VRRE],
+                contact_note={
+                    2: ["Fees paid in full"],
+                    1: [
+                        "TEPE: Expiration of supervision",
+                        "Sentence expires 12/01/2026",
+                    ],
+                },
+            ),
+        )
+
+
+class TestTomisContactTypes(TestCase):
+    """Tests for tomis_contact_types"""
+
+    def test_tepe_keeps_codes(self) -> None:
+        self.assertEqual(
+            ["TEPE", "VRRI"],
+            tomis_contact_types([UsTnContactTypeCode.TEPE, UsTnContactTypeCode.VRRI]),
+        )
+
+    def test_denial_codes_become_compliant_reporting_type(self) -> None:
+        self.assertEqual(
+            ["14"],
+            tomis_contact_types([UsTnContactTypeCode.DEIO, UsTnContactTypeCode.DEIR]),
+        )
+
+    def test_reio_becomes_compliant_reporting_type(self) -> None:
+        self.assertEqual(["14"], tomis_contact_types([UsTnContactTypeCode.REIO]))
+
+
 class TestTomisContactNoteRequestToJson(TestCase):
     """Tests for TomisContactNoteRequest.to_json() serialization."""
 
-    @freezegun.freeze_time("2000-12-30")
-    def test_basic_request(self) -> None:
+    def test_times_sent_as_tennessee_local_time(self) -> None:
         request = TomisContactNoteRequest(
             offender_id=PERSON_EXTERNAL_ID,
             staff_id=STAFF_ID,
-            contact_note_date_time=datetime.datetime.now(),
-            contact_type_codes=[UsTnContactTypeCode.TEPE],
-            page_number=1,
-            comments=["line 1", "line 2"],
+            contact_note_date_time=datetime.datetime(
+                2026, 11, 10, 21, 18, 33, 611000, tzinfo=datetime.timezone.utc
+            ),
+            posted_date_time=datetime.datetime(
+                2026, 11, 11, 20, 52, 13, tzinfo=datetime.timezone.utc
+            ),
+            contact_types=["14"],
+            comment="Denied, serious compliance problems\nOfficer will complete VOP.",
         )
-
-        actual = json.loads(request.to_json())
 
         self.assertEqual(
-            actual,
             {
-                "ContactNoteDateTime": "2000-12-30T00:00:00",
-                "OffenderId": PERSON_EXTERNAL_ID,
-                "StaffId": STAFF_ID,
-                "ContactTypeCode1": "TEPE",
-                "ContactSequenceNumber": 1,
-                "Comment1": "line 1",
-                "Comment2": "line 2",
+                "offenderId": PERSON_EXTERNAL_ID,
+                "contactNoteDateTime": "2026-11-10T15:18:33",
+                "comment": "Denied, serious compliance problems\nOfficer will complete VOP.",
+                "postedByStaffId": STAFF_ID,
+                "postedDate": "2026-11-11T14:52:13",
+                "lastUpdateUserId": STAFF_ID,
+                "lastUpdateDate": "2026-11-11T14:52:13",
+                "contactNoteTypes": [{"contactType": "14"}],
             },
+            json.loads(request.to_json()),
         )
 
-    @freezegun.freeze_time("2000-12-30")
-    def test_non_tepe_contact_type_code(self) -> None:
+    def test_naive_datetime_raises(self) -> None:
         request = TomisContactNoteRequest(
             offender_id=PERSON_EXTERNAL_ID,
             staff_id=STAFF_ID,
-            contact_note_date_time=datetime.datetime.now(),
-            contact_type_codes=[UsTnContactTypeCode.DEIO],
-            page_number=1,
-            comments=["line 1"],
+            contact_note_date_time=datetime.datetime(2026, 11, 10, 21, 18, 33),
+            posted_date_time=POSTED_DATE_TIME,
+            contact_types=["14"],
+            comment="Officer will complete VOP.",
         )
 
-        actual = json.loads(request.to_json())
-
-        self.assertEqual(actual["ContactTypeCode1"], "DEIO")
-
-    @freezegun.freeze_time("2000-12-30")
-    def test_multiple_contact_type_codes(self) -> None:
-        request = TomisContactNoteRequest(
-            offender_id=PERSON_EXTERNAL_ID,
-            staff_id=STAFF_ID,
-            contact_note_date_time=datetime.datetime.now(),
-            contact_type_codes=[UsTnContactTypeCode.TEPE, UsTnContactTypeCode.VRRE],
-            page_number=1,
-            comments=["line 1", "line 2"],
-        )
-
-        actual = json.loads(request.to_json())
-
-        self.assertEqual(actual["ContactTypeCode1"], "TEPE")
-        self.assertEqual(actual["ContactTypeCode2"], "VRRE")
-
-    @freezegun.freeze_time("2000-12-30")
-    def test_single_code_omits_second_field(self) -> None:
-        request = TomisContactNoteRequest(
-            offender_id=PERSON_EXTERNAL_ID,
-            staff_id=STAFF_ID,
-            contact_note_date_time=datetime.datetime.now(),
-            contact_type_codes=[UsTnContactTypeCode.TEPE],
-            page_number=1,
-            comments=["line 1"],
-        )
-
-        actual = json.loads(request.to_json())
-
-        self.assertNotIn("ContactTypeCode2", actual)
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Expected a timezone-aware datetime, got \[2026-11-10 21:18:33\]$",
+        ):
+            request.to_json()
 
 
 class TestTomisContactNoteRequestFromRequestData(TestCase):
@@ -840,12 +1043,20 @@ class TestTomisContactNoteRequestFromRequestData(TestCase):
         )
 
         result = TomisContactNoteRequest.from_request_data(
-            request_data, page_number=1, comments=["line 1"]
+            request_data, posted_date_time=POSTED_DATE_TIME
         )
 
-        self.assertEqual(result.offender_id, "test-id")
-        self.assertEqual(result.staff_id, "test-id")
-        self.assertEqual(result.contact_type_codes, [UsTnContactTypeCode.TEPE])
+        self.assertEqual(
+            TomisContactNoteRequest(
+                offender_id="test-id",
+                staff_id="test-id",
+                contact_note_date_time=CONTACT_NOTE_DATE_TIME,
+                posted_date_time=POSTED_DATE_TIME,
+                contact_types=["TEPE"],
+                comment="line 1",
+            ),
+            result,
+        )
 
     @patch(f"{MODULE}.get_secret")
     @patch(f"{MODULE}.in_gcp_production")
@@ -865,7 +1076,7 @@ class TestTomisContactNoteRequestFromRequestData(TestCase):
         )
 
         result = TomisContactNoteRequest.from_request_data(
-            request_data, page_number=1, comments=["line 1"]
+            request_data, posted_date_time=POSTED_DATE_TIME
         )
 
         self.assertEqual(result.offender_id, "test-id")
@@ -885,7 +1096,7 @@ class TestTomisContactNoteRequestFromRequestData(TestCase):
         )
 
         result = TomisContactNoteRequest.from_request_data(
-            request_data, page_number=1, comments=["line 1"]
+            request_data, posted_date_time=POSTED_DATE_TIME
         )
 
         self.assertEqual(result.offender_id, PERSON_EXTERNAL_ID)
@@ -910,7 +1121,7 @@ class TestTomisContactNoteRequestFromRequestData(TestCase):
 
         with self.assertRaises(ValueError):
             TomisContactNoteRequest.from_request_data(
-                request_data, page_number=1, comments=["line 1"]
+                request_data, posted_date_time=POSTED_DATE_TIME
             )
 
 
@@ -1006,67 +1217,5 @@ class TestUsTnContactNoteStatusTracker(TestCase):
         self.assertIs(
             call_args[0][1]["contactNote"][CONTACT_NOTE_ID]["error"],
             transforms.DELETE_FIELD,
-        )
-        self.assertTrue(call_args[1]["merge"])
-
-    def test_set_page_status_updates_firestore(self) -> None:
-        mock_firestore = MagicMock()
-        mock_firestore.timestamp_key = "serverTimestamp"
-        tracker = UsTnContactNoteStatusTracker(
-            "123",
-            CONTACT_NOTE_DATE_TIME,
-            [UsTnContactTypeCode.TEPE],
-            None,
-            mock_firestore,
-        )
-
-        tracker.set_page_status(1, ExternalSystemRequestStatus.SUCCESS)
-
-        mock_firestore.set_document.assert_called_once()
-        call_args = mock_firestore.set_document.call_args
-        self.assertEqual(
-            call_args[0][0],
-            "clientUpdatesV2/us_tn_123/clientOpportunityUpdates/usTnExpiration",
-        )
-        self.assertEqual(
-            call_args[0][1]["contactNote"]["noteStatus"]["1"],
-            ExternalSystemRequestStatus.SUCCESS.value,
-        )
-        self.assertEqual(
-            call_args[0][1]["contactNote"]["submitted"]["date"],
-            CONTACT_NOTE_DATE_TIME,
-        )
-        self.assertIn("serverTimestamp", call_args[0][1]["contactNote"])
-        self.assertTrue(call_args[1]["merge"])
-
-    def test_set_page_status_updates_firestore_reio(self) -> None:
-        mock_firestore = MagicMock()
-        mock_firestore.timestamp_key = "serverTimestamp"
-        tracker = UsTnContactNoteStatusTracker(
-            "123",
-            CONTACT_NOTE_DATE_TIME,
-            [UsTnContactTypeCode.REIO],
-            CONTACT_NOTE_ID,
-            mock_firestore,
-        )
-
-        tracker.set_page_status(1, ExternalSystemRequestStatus.SUCCESS)
-
-        mock_firestore.set_document.assert_called_once()
-        call_args = mock_firestore.set_document.call_args
-        self.assertEqual(
-            call_args[0][0],
-            "clientUpdatesV2/us_tn_123/clientOpportunityUpdates/usTnCompliantReporting2025Policy",
-        )
-        self.assertEqual(
-            call_args[0][1]["contactNote"][CONTACT_NOTE_ID]["noteStatus"]["1"],
-            ExternalSystemRequestStatus.SUCCESS.value,
-        )
-        self.assertEqual(
-            call_args[0][1]["contactNote"][CONTACT_NOTE_ID]["submitted"]["date"],
-            CONTACT_NOTE_DATE_TIME,
-        )
-        self.assertIn(
-            "serverTimestamp", call_args[0][1]["contactNote"][CONTACT_NOTE_ID]
         )
         self.assertTrue(call_args[1]["merge"])
