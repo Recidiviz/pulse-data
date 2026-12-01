@@ -854,14 +854,26 @@ def _us_tx_no_records_fallback_select(
 
 _US_TX_CURRENT_FEES_CRITERIA = "Current Fees"
 
+# Clients whose current supervising officer is in the second ERS/ARS fines/fees
+# pilot. Only these clients get fines/fees case notes.
+# TODO(TX-1260): Drop this constant and its join when the pilot ends.
+_US_TX_FEES_PILOT_CLIENTS_QUERY = """
+SELECT DISTINCT reporting_chain.person_id
+FROM `{project_id}.analyst_data.us_tx_supervision_staff_reporting_chain_materialized` reporting_chain
+INNER JOIN `{project_id}.static_reference_tables.us_tx_ers_ars_fines_fees_pilot_users_v2` pilot_officers
+    USING (staff_id)
+"""
+
 
 def us_tx_fines_fees_balances_case_notes(*, fallback_population_cte: str) -> str:
-    """Returns a SQL fragment selecting active fines/fees balances as case notes.
+    """Returns a SQL fragment selecting active fines/fees balances as case notes,
+    for clients of officers in the fines/fees pilot only.
 
     Produces one row per active fee type with a non-zero assessed amount. A person
     whose fee records all show $0 assessed gets a single "No balance due" row
     instead, and a person in fallback_population_cte with no fee records at all
-    gets a "No records found" row.
+    gets a "No records found" row. Clients whose current officer is not in
+    static_reference_tables.us_tx_ers_ars_fines_fees_pilot_users_v2 get no rows.
     Columns: person_id, criteria ("Current Fees"), note_title (fee type), note_body (assessed amount and remaining balance), event_date (always NULL).
 
     The fee data has no date for when a balance last changed, so every row leaves
@@ -875,7 +887,7 @@ def us_tx_fines_fees_balances_case_notes(*, fallback_population_cte: str) -> str
             the "No records found" fallback row. Should be the same CTE name passed
             as filtered_tes_cte to array_agg_case_notes_by_person_id for this view.
     """
-    return f"""
+    fines_fees_case_notes_query = f"""
     SELECT
         person_id,
         "{_US_TX_CURRENT_FEES_CRITERIA}"                                AS criteria,
@@ -921,6 +933,16 @@ def us_tx_fines_fees_balances_case_notes(*, fallback_population_cte: str) -> str
             AND CURRENT_DATE('US/Eastern') BETWEEN start_date AND {nonnull_end_date_clause('end_date')}
     ) has_fees USING (person_id)
     WHERE has_fees.person_id IS NULL"""
+
+    return f"""
+    SELECT person_id, criteria, note_title, note_body, event_date
+    FROM (
+{fix_indent(fines_fees_case_notes_query, indent_level=8)}
+    ) fines_fees_case_notes
+    INNER JOIN (
+{fix_indent(_US_TX_FEES_PILOT_CLIENTS_QUERY, indent_level=8)}
+    ) pilot_clients
+        USING (person_id)"""
 
 
 # Acronyms in US_TX employer names that INITCAP would otherwise turn into ordinary
