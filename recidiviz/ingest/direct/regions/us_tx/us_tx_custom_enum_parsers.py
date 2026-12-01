@@ -104,7 +104,8 @@ def parse_supervision_level(
 ) -> StateSupervisionLevel:
     """
     Determines the supervision level in this order:
-        1. Checking if the status indicates that the person is in custody
+        1. Checking if the status indicates that the person is in custody,
+           supervised out of state, or deported
         2. Checking the special conditions for a known special case
         3. Checking for a provided case type
         4. Checking for a provided assessment level
@@ -126,6 +127,12 @@ def parse_supervision_level(
 
     if IN_CUSTODY_REGEX.search(status) and not NOT_IN_CUSTODY_REGEX.search(status):
         return StateSupervisionLevel.IN_CUSTODY
+
+    if status == "SUPERVISED OUT OF STATE":
+        return StateSupervisionLevel.INTERSTATE_COMPACT
+
+    if status == "DEPORTED OOC":
+        return StateSupervisionLevel.UNSUPERVISED
 
     if case_type == "ANNUAL":
         return StateSupervisionLevel.LIMITED
