@@ -31,3 +31,10 @@ prompt_vars:
   input_document_orientation: |
     These notes are Colorado EOMIS supervision contact records. Each note is the
     CONTACTCOMMENTS narrative written by a supervision officer.
+
+    CWISE (also written C-WISE or CWise) is Colorado's electronic supervision
+    tracking system and 24-hour parole check-in line. Any fee tied to CWISE is a
+    supervision fee; use payment_type supervision_fee for it. A CWISE mention
+    without a fee (calling CWISE, a CWISE card, CWISE check-ins) does not by
+    itself create a supervision_fee entry; add one only when the note mentions a
+    CWISE or supervision fee.
