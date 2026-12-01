@@ -132,6 +132,7 @@ DEPLOYED_DATASETS_THAT_HAVE_EVER_BEEN_MANAGED: Set[str] = {
     "segment_events",
     "sessions",
     "sessions_validation",
+    "sentence_calculator_inputs",
     "sentence_sessions",
     "sentencing_views",
     "spark_public_output_data_most_recent",

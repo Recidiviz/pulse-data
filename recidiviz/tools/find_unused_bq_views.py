@@ -94,6 +94,9 @@ from recidiviz.calculator.query.state.views.reference.us_ne_edovo_id_match impor
 from recidiviz.calculator.query.state.views.reference.us_nyc_edovo_id_match import (
     US_NYC_EDOVO_ID_MATCH_VIEW_BUILDER,
 )
+from recidiviz.calculator.query.state.views.sentence_calculator_inputs.sentence_inputs import (
+    SENTENCE_INPUTS_VIEW_BUILDER,
+)
 from recidiviz.calculator.query.state.views.sentencing.recidivism_event import (
     RECIDIVISM_EVENT_VIEW_BUILDER,
 )
@@ -206,6 +209,11 @@ LOOKER_REFERENCED_ADDRESSES: Set[BigQueryAddress] = {
 # or be deleted - and cite a tracking issue for that follow-up work. Every entry
 # MUST cite that tracking issue, e.g. TODO(#12345).
 TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
+    SENTENCE_INPUTS_VIEW_BUILDER.address: (
+        "One row per sentence with the inputs the sentence calculator takes. The "
+        "code that reads it into the calculator lands in a later PR. Tracked in "
+        "TODO(OBT-57839). (Andrew Gaidus, 2026-11-25)"
+    ),
     PR_STAGE_TIMES_VIEW_BUILDER.address: (
         "One row per pull request with stage timestamps and durations for the "
         "engineering metrics dashboards. Its Looker view lands in a later PR. "
