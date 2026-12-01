@@ -28,7 +28,7 @@ from recidiviz.airflow.dags.monitoring.dag_registry import (
     get_identity_ingest_dag_id,
     get_raw_data_import_dag_id,
 )
-from recidiviz.airflow.dags.utils.config_utils import TENANT_FILTER
+from recidiviz.airflow.dags.utils.config_utils import INGEST_INSTANCE, TENANT_FILTER
 from recidiviz.airflow.dags.utils.environment import get_project_id
 from recidiviz.common.constants.operations.direct_ingest_raw_data_resource_lock import (
     DirectIngestRawDataResourceLockResource,
@@ -99,7 +99,7 @@ def maybe_trigger_dag_rerun(
             dag_id=get_raw_data_import_dag_id(get_project_id()),
             conf={
                 TENANT_FILTER: tenant.upper(),
-                "raw_data_instance": raw_data_instance.value.upper(),
+                INGEST_INSTANCE: raw_data_instance.value.upper(),
             },
         )
 

@@ -3534,7 +3534,7 @@ class RawDataImportDagE2ETest(AirflowIntegrationTest):
                 dag_id=self.dag_id,
                 conf={
                     "tenant_filter": "US_XX",
-                    "raw_data_instance": "SECONDARY",
+                    "ingest_instance": "SECONDARY",
                 },
             )
             self.dag_kick_off_mock.reset_mock()

@@ -20,10 +20,15 @@ from unittest.mock import MagicMock, patch
 
 from airflow.exceptions import DagRunAlreadyExists
 
-from recidiviz.airflow.dags.monitoring.dag_registry import get_identity_ingest_dag_id
+from recidiviz.airflow.dags.monitoring.dag_registry import (
+    get_identity_ingest_dag_id,
+    get_known_configuration_parameters,
+    get_raw_data_import_dag_id,
+)
 from recidiviz.airflow.dags.raw_data.sequencing_tasks import (
     has_attempted_file_imports,
     has_files_to_import,
+    maybe_trigger_dag_rerun,
     successfully_acquired_all_locks,
     trigger_identity_ingest_dag,
 )
@@ -31,6 +36,7 @@ from recidiviz.airflow.dags.utils.config_utils import TENANT_FILTER
 from recidiviz.common.constants.operations.direct_ingest_raw_data_resource_lock import (
     DirectIngestRawDataResourceLockResource,
 )
+from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.ingest.direct.types.raw_data_import_types import RawDataResourceLock
 
 _SEQUENCING_TASKS_MODULE = "recidiviz.airflow.dags.raw_data.sequencing_tasks"
@@ -167,3 +173,73 @@ class TriggerIdentityIngestDagTest(TestCase):
         # than silently dropping this tenant's run.
         with self.assertRaises(DagRunAlreadyExists):
             trigger_identity_ingest_dag.function(tenant="US_XX")
+
+
+class MaybeTriggerDagRerunTest(TestCase):
+    """Tests for maybe_trigger_dag_rerun"""
+
+    def setUp(self) -> None:
+        self.trigger_dag_patcher = patch(f"{_SEQUENCING_TASKS_MODULE}.trigger_dag")
+        self.trigger_dag_mock = self.trigger_dag_patcher.start()
+        self.project_id_patcher = patch(
+            f"{_SEQUENCING_TASKS_MODULE}.get_project_id",
+            return_value=_TEST_PROJECT_ID,
+        )
+        self.project_id_patcher.start()
+
+    def tearDown(self) -> None:
+        self.trigger_dag_patcher.stop()
+        self.project_id_patcher.stop()
+
+    def test_secondary_run_with_deferred_files_retriggers_with_accepted_conf_keys(
+        self,
+    ) -> None:
+        """Guards against the rerun conf drifting from the keys verify_parameters
+        accepts, which would make every re-triggered run fail its params check."""
+        maybe_trigger_dag_rerun.function(
+            tenant="US_XX",
+            raw_data_instance=DirectIngestInstance.SECONDARY,
+            deferred_files=["tagA"],
+            has_file_import_errors=False,
+        )
+
+        raw_data_dag_id = get_raw_data_import_dag_id(_TEST_PROJECT_ID)
+        self.trigger_dag_mock.assert_called_once_with(
+            dag_id=raw_data_dag_id,
+            conf={
+                "tenant_filter": "US_XX",
+                "ingest_instance": "SECONDARY",
+            },
+        )
+        sent_conf_keys = set(self.trigger_dag_mock.call_args.kwargs["conf"])
+        accepted_keys = get_known_configuration_parameters(
+            project_id=_TEST_PROJECT_ID, dag_id=raw_data_dag_id
+        )
+        self.assertEqual(set(), sent_conf_keys - accepted_keys)
+
+    def test_primary_run_does_not_retrigger(self) -> None:
+        maybe_trigger_dag_rerun.function(
+            tenant="US_XX",
+            raw_data_instance=DirectIngestInstance.PRIMARY,
+            deferred_files=["tagA"],
+            has_file_import_errors=False,
+        )
+        self.trigger_dag_mock.assert_not_called()
+
+    def test_secondary_run_with_import_errors_does_not_retrigger(self) -> None:
+        maybe_trigger_dag_rerun.function(
+            tenant="US_XX",
+            raw_data_instance=DirectIngestInstance.SECONDARY,
+            deferred_files=["tagA"],
+            has_file_import_errors=True,
+        )
+        self.trigger_dag_mock.assert_not_called()
+
+    def test_secondary_run_with_no_deferred_files_does_not_retrigger(self) -> None:
+        maybe_trigger_dag_rerun.function(
+            tenant="US_XX",
+            raw_data_instance=DirectIngestInstance.SECONDARY,
+            deferred_files=[],
+            has_file_import_errors=False,
+        )
+        self.trigger_dag_mock.assert_not_called()
