@@ -16,7 +16,6 @@
 # =============================================================================
 """US_AZ contact note writeback, which saves a case note in ACIS."""
 import logging
-import re
 from enum import Enum
 from typing import Literal
 
@@ -28,7 +27,9 @@ from recidiviz.case_triage.workflows.writeback.base import (
     WritebackStatusTracker,
 )
 from recidiviz.case_triage.workflows.writeback.contact_note import (
+    AUTHOR_LINE_MAX_LENGTH,
     ContactNoteRequestData,
+    author_line,
 )
 from recidiviz.case_triage.workflows.writeback.us_az_acis_client import (
     CASE_NOTE_MAX_LENGTH,
@@ -45,14 +46,7 @@ PORTAL_PASSWORD_SECRET = "workflows_us_az_adc_portal_password"  # nosec
 ACIS_TRAINING_USERNAME_SECRET = "workflows_us_az_acis_training_username"  # nosec
 ACIS_TRAINING_PASSWORD_SECRET = "workflows_us_az_acis_training_password"  # nosec
 
-AUTHOR_LINE_PREFIX = "\n\nEntered via Recidiviz"
-# Characters reserved at the end of each case note for the author line, e.g.
-# "\n\nEntered via Recidiviz by J. Smith".
-AUTHOR_LINE_MAX_LENGTH = 100
 NOTE_BODY_MAX_LENGTH = CASE_NOTE_MAX_LENGTH - AUTHOR_LINE_MAX_LENGTH
-
-_NAME_WORD_START_REGEX = re.compile(r"\b\w")
-_MC_PREFIX_REGEX = re.compile(r"\bMc(\w)")
 
 
 class UsAzContactCode(Enum):
@@ -209,35 +203,6 @@ class UsAzContactNoteStatusTracker(WritebackStatusTracker):
 
     def set_status(self, status: ExternalSystemRequestStatus) -> None:
         logging.info("US_AZ ACIS case note writeback status: [%s]", status.value)
-
-
-def name_in_title_case(name: str) -> str:
-    """Returns name with each word capitalized when name is all capitals or all
-    lowercase, e.g. "MCDONALD-O'BRIEN" becomes "McDonald-O'Brien". Returns a
-    mixed-case name unchanged, since its casing may be deliberate, as in "DeLuca".
-    Most AZ users' names are stored in all capitals."""
-    if name not in (name.upper(), name.lower()):
-        return name
-    capitalized = _NAME_WORD_START_REGEX.sub(
-        lambda match: match.group().upper(), name.lower()
-    )
-    return _MC_PREFIX_REGEX.sub(
-        lambda match: f"Mc{match.group(1).upper()}", capitalized
-    )
-
-
-def author_line(*, given_names: str, surname: str) -> str:
-    """Returns the line appended to each case note to credit the officer who asked
-    for it, e.g. "\n\nEntered via Recidiviz by J. Smith". Without a surname the line
-    names no one. Without a given name, the line uses only the officer's surname."""
-    if not surname.strip():
-        return AUTHOR_LINE_PREFIX
-    first_initial = given_names.strip()[:1].upper()
-    officer_surname = name_in_title_case(surname.strip())
-    officer = (
-        f"{first_initial}. {officer_surname}" if first_initial else officer_surname
-    )
-    return f"{AUTHOR_LINE_PREFIX} by {officer}"
 
 
 class UsAzContactNoteWritebackExecutor(

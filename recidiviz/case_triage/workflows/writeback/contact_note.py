@@ -14,11 +14,20 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Shared request data model for contact note writebacks."""
+"""Shared request data model and author line for contact note writebacks."""
+import re
 from datetime import datetime
 
 from recidiviz.case_triage.workflows.writeback.base import WritebackRequestData
 from recidiviz.workflows.types import WorkflowsSystemType
+
+AUTHOR_LINE_PREFIX = "\n\nEntered via Recidiviz"
+# Characters reserved at the end of each note for the author line, e.g.
+# "\n\nEntered via Recidiviz by J. Smith".
+AUTHOR_LINE_MAX_LENGTH = 100
+
+_NAME_WORD_START_REGEX = re.compile(r"\b\w")
+_MC_PREFIX_REGEX = re.compile(r"\bMc(\w)")
 
 
 class ContactNoteRequestData(WritebackRequestData):
@@ -38,3 +47,32 @@ class ContactNoteRequestData(WritebackRequestData):
     # The system the person is in, which decides which executor writes the note
     # and whether the caller needs supervision or facilities access.
     system_type: WorkflowsSystemType = WorkflowsSystemType.SUPERVISION
+
+
+def name_in_title_case(name: str) -> str:
+    """Returns name with each word capitalized when name is all capitals or all
+    lowercase, e.g. "MCDONALD-O'BRIEN" becomes "McDonald-O'Brien". Returns a
+    mixed-case name unchanged, since its casing may be deliberate, as in "DeLuca".
+    Many states store staff names in all capitals."""
+    if name not in (name.upper(), name.lower()):
+        return name
+    capitalized = _NAME_WORD_START_REGEX.sub(
+        lambda match: match.group().upper(), name.lower()
+    )
+    return _MC_PREFIX_REGEX.sub(
+        lambda match: f"Mc{match.group(1).upper()}", capitalized
+    )
+
+
+def author_line(*, given_names: str, surname: str) -> str:
+    """Returns the line appended to each note to credit the officer who asked for
+    it, e.g. "\n\nEntered via Recidiviz by J. Smith". Without a surname the line
+    names no one. Without a given name, the line uses only the officer's surname."""
+    if not surname.strip():
+        return AUTHOR_LINE_PREFIX
+    first_initial = given_names.strip()[:1].upper()
+    officer_surname = name_in_title_case(surname.strip())
+    officer = (
+        f"{first_initial}. {officer_surname}" if first_initial else officer_surname
+    )
+    return f"{AUTHOR_LINE_PREFIX} by {officer}"

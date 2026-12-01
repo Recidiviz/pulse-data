@@ -30,8 +30,6 @@ from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzContactCode,
     UsAzContactNoteRequestData,
     UsAzContactNoteWritebackExecutor,
-    author_line,
-    name_in_title_case,
 )
 
 MODULE = "recidiviz.case_triage.workflows.writeback.us_az_contact_note"
@@ -211,34 +209,6 @@ class TestUsAzContactNoteRequestDataWithAuthorName(TestCase):
         )
 
 
-class TestAuthorLine(TestCase):
-    """Tests for author_line."""
-
-    def test_first_initial_and_surname(self) -> None:
-        self.assertEqual(
-            "\n\nEntered via Recidiviz by J. Smith",
-            author_line(given_names="Jane Marie", surname="Smith"),
-        )
-
-    def test_no_given_names_uses_surname_alone(self) -> None:
-        self.assertEqual(
-            "\n\nEntered via Recidiviz by Smith",
-            author_line(given_names="", surname="Smith"),
-        )
-
-    def test_all_caps_name_is_title_cased(self) -> None:
-        self.assertEqual(
-            "\n\nEntered via Recidiviz by J. Smith",
-            author_line(given_names="JANE", surname="SMITH"),
-        )
-
-    def test_no_surname_names_no_one(self) -> None:
-        self.assertEqual(
-            "\n\nEntered via Recidiviz",
-            author_line(given_names="Jane", surname=" "),
-        )
-
-
 @patch("recidiviz.utils.secrets.get_secret", side_effect=SECRETS.get)
 @patch(f"{MODULE}.UsAzAcisClient")
 class TestUsAzContactNoteWritebackExecutor(TestCase):
@@ -382,22 +352,3 @@ class TestUsAzContactNoteWritebackExecutor(TestCase):
                 )
             ).execute()
         mock_client.assert_not_called()
-
-
-class TestNameInTitleCase(TestCase):
-    """Tests for name_in_title_case."""
-
-    def test_all_caps(self) -> None:
-        self.assertEqual("Garcia Lopez", name_in_title_case("GARCIA LOPEZ"))
-
-    def test_all_lowercase(self) -> None:
-        self.assertEqual("Garcia Lopez", name_in_title_case("garcia lopez"))
-
-    def test_hyphen_and_apostrophe(self) -> None:
-        self.assertEqual("Smith-O'Brien", name_in_title_case("SMITH-O'BRIEN"))
-
-    def test_mc_prefix(self) -> None:
-        self.assertEqual("McDonald", name_in_title_case("MCDONALD"))
-
-    def test_mixed_case_is_unchanged(self) -> None:
-        self.assertEqual("DeLuca", name_in_title_case("DeLuca"))

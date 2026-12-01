@@ -19,8 +19,13 @@
 from typing import Annotated, Union
 from unittest import TestCase
 
+import freezegun
 from pydantic import Discriminator, TypeAdapter, ValidationError
 
+from recidiviz.case_triage.workflows.writeback.contact_note import (
+    author_line,
+    name_in_title_case,
+)
 from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzContactNoteRequestData,
 )
@@ -78,6 +83,7 @@ class TestContactNoteDiscriminatedUnion(TestCase):
         self.assertIsInstance(data, UsTnContactNoteRequestData)
         self.assertEqual(data.contact_note_id, "contact-note-id")
 
+    @freezegun.freeze_time("2026-01-15 18:00:00")
     def test_dispatches_to_co(self) -> None:
         data = _contact_note_adapter.validate_python(
             {
@@ -85,8 +91,12 @@ class TestContactNoteDiscriminatedUnion(TestCase):
                 "personExternalId": "456",
                 "personExternalIdType": "US_CO_OFFENDERID",
                 "staffId": "789",
-                "staffIdType": "US_CO_DOC_BADGE_NUMBER",
+                "staffIdType": "US_CO_PARTYID",
+                "contactOffice": "100000001",
                 "contactNoteDateTime": "2026-01-15T10:00:00",
+                "contactLocation": "OV2",
+                "contactMethod": "2",
+                "contactDurationMinutes": 30,
                 "noteBody": "some note",
             }
         )
@@ -132,3 +142,50 @@ class TestContactNoteDiscriminatedUnion(TestCase):
                     "noteBody": "some note",
                 }
             )
+
+
+class TestAuthorLine(TestCase):
+    """Tests for author_line."""
+
+    def test_first_initial_and_surname(self) -> None:
+        self.assertEqual(
+            "\n\nEntered via Recidiviz by J. Smith",
+            author_line(given_names="Jane Marie", surname="Smith"),
+        )
+
+    def test_no_given_names_uses_surname_alone(self) -> None:
+        self.assertEqual(
+            "\n\nEntered via Recidiviz by Smith",
+            author_line(given_names="", surname="Smith"),
+        )
+
+    def test_all_caps_name_is_title_cased(self) -> None:
+        self.assertEqual(
+            "\n\nEntered via Recidiviz by J. Smith",
+            author_line(given_names="JANE", surname="SMITH"),
+        )
+
+    def test_no_surname_names_no_one(self) -> None:
+        self.assertEqual(
+            "\n\nEntered via Recidiviz",
+            author_line(given_names="Jane", surname=" "),
+        )
+
+
+class TestNameInTitleCase(TestCase):
+    """Tests for name_in_title_case."""
+
+    def test_all_caps(self) -> None:
+        self.assertEqual("Garcia Lopez", name_in_title_case("GARCIA LOPEZ"))
+
+    def test_all_lowercase(self) -> None:
+        self.assertEqual("Garcia Lopez", name_in_title_case("garcia lopez"))
+
+    def test_hyphen_and_apostrophe(self) -> None:
+        self.assertEqual("Smith-O'Brien", name_in_title_case("SMITH-O'BRIEN"))
+
+    def test_mc_prefix(self) -> None:
+        self.assertEqual("McDonald", name_in_title_case("MCDONALD"))
+
+    def test_mixed_case_is_unchanged(self) -> None:
+        self.assertEqual("DeLuca", name_in_title_case("DeLuca"))

@@ -49,6 +49,10 @@ from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzContactCode,
     UsAzContactNoteRequestData,
 )
+from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
 )
@@ -673,6 +677,7 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         )
         self.assertEqual(response.status_code, HTTPStatus.INTERNAL_SERVER_ERROR)
 
+    @freeze_time("2023-01-01 01:23:45")
     def test_insert_contact_note_state_mismatch(self) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
             "us_tn", external_id=STAFF_ID, routes={"workflowsSupervision": True}
@@ -683,8 +688,12 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             "personExternalId": PERSON_EXTERNAL_ID,
             "personExternalIdType": "US_CO_OFFENDERID",
             "staffId": STAFF_ID,
-            "staffIdType": "US_CO_DOC_BADGE_NUMBER",
-            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "staffIdType": "US_CO_PARTYID",
+            "contactOffice": "100000001",
+            "contactNoteDateTime": "2022-12-31T18:00:00",
+            "contactLocation": "OV2",
+            "contactMethod": "2",
+            "contactDurationMinutes": 30,
             "noteBody": "Test note",
         }
 
@@ -891,8 +900,12 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             "personExternalId": PERSON_EXTERNAL_ID,
             "personExternalIdType": "US_CO_OFFENDERID",
             "staffId": STAFF_ID,
-            "staffIdType": "US_CO_DOC_BADGE_NUMBER",
-            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "staffIdType": "US_CO_PARTYID",
+            "contactOffice": "100000001",
+            "contactNoteDateTime": "2022-12-31T18:00:00",
+            "contactLocation": "OV2",
+            "contactMethod": "2",
+            "contactDurationMinutes": 30,
             "noteBody": "Test note body",
             "shouldQueueTask": False,
         }
@@ -910,8 +923,12 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             person_external_id=PERSON_EXTERNAL_ID,
             person_external_id_type="US_CO_OFFENDERID",
             staff_id=STAFF_ID,
-            staff_id_type="US_CO_DOC_BADGE_NUMBER",
-            contact_note_date_time=datetime.datetime(2023, 1, 1, 1, 23, 45),
+            staff_id_type="US_CO_PARTYID",
+            contact_office="100000001",
+            contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+            contact_location=UsCoContactLocation.OFFICE,
+            contact_method=UsCoContactMethod.OFFENDER_FTF,
+            contact_duration_minutes=30,
             note_body="Test note body",
         )
         mock_task_manager.return_value.create_task.assert_not_called()
@@ -1222,8 +1239,12 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             "personExternalId": PERSON_EXTERNAL_ID,
             "personExternalIdType": "US_CO_OFFENDERID",
             "staffId": staff_id,
-            "staffIdType": "US_CO_DOC_BADGE_NUMBER",
+            "staffIdType": "US_CO_PARTYID",
+            "contactOffice": "100000001",
             "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactLocation": "OV2",
+            "contactMethod": "2",
+            "contactDurationMinutes": 30,
             "noteBody": "Test note body",
             "shouldQueueTask": False,
         }

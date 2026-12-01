@@ -14,59 +14,962 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for the US_CO contact note writeback stub and discriminated union."""
+"""Tests for the US_CO contact note request model, status tracker and executor stub."""
 from datetime import datetime
 from unittest import TestCase
 
 from pydantic import ValidationError
 
+from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
+from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+    UsCoEmploymentStatus,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
+    UsCoContactNoteStatusTracker,
     UsCoContactNoteWritebackExecutor,
 )
 
 
 class TestUsCoContactNoteRequestData(TestCase):
-    """Tests for UsCoContactNoteRequestData pydantic model."""
+    """Tests for UsCoContactNoteRequestData."""
 
-    def test_valid_request(self) -> None:
-        data = UsCoContactNoteRequestData.model_validate(
-            {
-                "personExternalId": "456",
-                "personExternalIdType": "US_CO_OFFENDERID",
-                "staffId": "789",
-                "staffIdType": "US_CO_DOC_BADGE_NUMBER",
-                "contactNoteDateTime": "2026-01-15T10:00:00",
-                "noteBody": "Routine check-in with client.",
-            }
-        )
-        self.assertEqual(data.person_external_id, "456")
-        self.assertEqual(data.staff_id, "789")
-        self.assertEqual(data.note_body, "Routine check-in with client.")
-
-    def test_missing_required_field(self) -> None:
-        with self.assertRaises(ValidationError):
+    def test_parses_frontend_request(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
             UsCoContactNoteRequestData.model_validate(
                 {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_parses_request_without_employment_status(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_parses_request_dated_decades_ago(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(1991, 1, 8, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "1991-01-08T00:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_drops_fraction_of_a_second_from_contact_time(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(1991, 1, 8, 10, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "1991-01-08T10:00:00.250",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_parses_request_at_min_duration(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=1,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 1,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_parses_request_at_max_duration(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=999,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 999,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_parses_request_at_note_body_limit(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="a" * 9900,
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "a" * 9900,
+                }
+            ),
+        )
+
+    def test_parses_any_contact_location_and_method(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.DRIVE_BY_VISIT,
+                contact_method=UsCoContactMethod.ATTEMPT_NO_CONTACT,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Drove by the residence; no one answered.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "DB",
+                    "contactMethod": "6",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Drove by the residence; no one answered.",
+                }
+            ),
+        )
+
+    def test_rejects_unknown_location(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactLocation\n"
+            r"  Input should be 'AH', 'BIC', 'HW2', 'JV2', 'CT2', 'DB', 'FM', 'FC2', 'HP2', "
+            r"'HV2', 'LP', 'NR', 'OV2', 'PL', 'PR2', 'RHS', 'SCH', 'AT2', 'SS', 'TPX', 'VV' or "
+            r"'WAG' \[type=enum, input_value='XX', input_type=str\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/enum$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "XX",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_unknown_method(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactMethod\n"
+            r"  Input should be '1', '2', '3', '4', '5', '6', '7', '8', 'A', 'B' or 'C' "
+            r"\[type=enum, input_value='9', input_type=str\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/enum$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "9",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_unknown_employment_status(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"employmentStatus\n"
+            r"  Input should be 'A', 'E', 'H', 'J', 'M', 'Q', 'U', 'V' or 'Z' \[type=enum, "
+            r"input_value='B', input_type=str\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/enum$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "B",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_blank_note_body(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"noteBody\n"
+            r"  Value error, Note body must be non-empty\. \[type=value_error, input_value='  \\n "
+            r"', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "  \n ",
+                }
+            )
+
+    def test_rejects_over_limit_note_body(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"noteBody\n"
+            r"  Value error, Note body has \[9901\] characters; at most \[9900\] are allowed, "
+            r"leaving room in the eOMIS comment, which Recidiviz caps at \[10000\] characters, "
+            r"for the officer to be credited\. \[type=value_error, "
+            r"input_value='aaaaaaaaaaaaaaaaaaaaaaaa\.\.\.aaaaaaaaaaaaaaaaaaaaaaa', "
+            r"input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "a" * 9901,
+                }
+            )
+
+    def test_converts_utc_date_time_to_colorado_standard_time(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T16:30:00Z",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_converts_utc_date_time_to_colorado_daylight_time(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2025, 7, 1, 10, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2025-07-01T16:30:00Z",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_converts_date_time_with_other_offset(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T11:30:00-05:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            ),
+        )
+
+    def test_rejects_zero_duration(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactDurationMinutes\n"
+            r"  Value error, Contact duration must be between 1 and \[999\] minutes; got \[0\]\. "
+            r"\[type=value_error, input_value=0, input_type=int\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 0,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_over_limit_duration(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactDurationMinutes\n"
+            r"  Value error, Contact duration must be between 1 and \[999\] minutes; got "
+            r"\[1000\]\. \[type=value_error, input_value=1000, input_type=int\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 1000,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_person_external_id_with_letter(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"personExternalId\n"
+            r"  Value error, Person external ID must be a numeric OFFENDERID\. "
+            r"\[type=value_error, input_value='A456', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "A456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_person_external_id_with_non_ascii_digits(self) -> None:
+        # Arabic-Indic digits, which str.isdigit accepts.
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"personExternalId\n"
+            r"  Value error, Person external ID must be a numeric OFFENDERID\. "
+            r"\[type=value_error, input_value='\u0664\u0665\u0666', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "\u0664\u0665\u0666",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_wrong_person_external_id_type(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"personExternalIdType\n"
+            r"  Input should be 'US_CO_OFFENDERID' \[type=literal_error, "
+            r"input_value='US_CO_ADCNUMBER', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/literal_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_ADCNUMBER",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_wrong_staff_id_type(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"staffIdType\n"
+            r"  Input should be 'US_CO_PARTYID' \[type=literal_error, "
+            r"input_value='US_CO_DOC_BADGE_NUMBER', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/literal_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
                     "personExternalId": "456",
                     "personExternalIdType": "US_CO_OFFENDERID",
                     "staffId": "789",
                     "staffIdType": "US_CO_DOC_BADGE_NUMBER",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_missing_contact_office(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactOffice\n"
+            r"  Field required \[type=missing, input_value=\{'stateCode': 'US_CO', 'p\.\.\. "
+            r"check-in with client\.'\}, input_type=dict\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_recidiviz_staff_id(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"staffId\n"
+            r"  Value error, Staff ID must be a numeric eOMIS PARTYID\. \[type=value_error, "
+            r"input_value='RECIDIVIZ', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "RECIDIVIZ",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_contact_office_name(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactOffice\n"
+            r"  Value error, Contact office must be a numeric eOMIS organization ID \(PARTYID\)\. "
+            r"\[type=value_error, input_value='Springfield Parole Office', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "Springfield Parole Office",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_contact_office_with_non_ascii_digits(self) -> None:
+        # Arabic-Indic digits, which str.isdigit accepts.
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactOffice\n"
+            r"  Value error, Contact office must be a numeric eOMIS organization ID \(PARTYID\)\. "
+            r"\[type=value_error, input_value='\u0661\u0662\u0663', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "\u0661\u0662\u0663",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_missing_contact_location(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactLocation\n"
+            r"  Field required \[type=missing, input_value=\{'stateCode': 'US_CO', 'p\.\.\. "
+            r"check-in with client\.'\}, input_type=dict\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_missing_contact_method(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactMethod\n"
+            r"  Field required \[type=missing, input_value=\{'stateCode': 'US_CO', 'p\.\.\. "
+            r"check-in with client\.'\}, input_type=dict\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_missing_contact_duration_minutes(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactDurationMinutes\n"
+            r"  Field required \[type=missing, input_value=\{'stateCode': 'US_CO', 'p\.\.\. "
+            r"check-in with client\.'\}, input_type=dict\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "employmentStatus": "A",
+                    "noteBody": "Routine check-in with client.",
+                }
+            )
+
+    def test_rejects_missing_note_body(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"noteBody\n"
+            r"  Field required \[type=missing, input_value=\{'stateCode': 'US_CO', "
+            r"'p\.\.\.'employmentStatus': 'A'\}, input_type=dict\]\n"
+            r"    For further information visit https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    "stateCode": "US_CO",
+                    "personExternalId": "456",
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": "789",
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2026-01-15T09:30:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "employmentStatus": "A",
                 }
             )
 
 
+class TestUsCoContactNoteStatusTracker(TestCase):
+    """Tests for UsCoContactNoteStatusTracker."""
+
+    def test_set_status_logs_status(self) -> None:
+        with self.assertLogs(level="INFO") as logs:
+            UsCoContactNoteStatusTracker().set_status(
+                ExternalSystemRequestStatus.SUCCESS
+            )
+        self.assertEqual(
+            ["INFO:root:US_CO eOMIS contact note writeback status: [SUCCESS]"],
+            logs.output,
+        )
+
+
 class TestUsCoContactNoteWritebackExecutor(TestCase):
-    """Tests for UsCoContactNoteWritebackExecutor stub."""
+    """Tests for UsCoContactNoteWritebackExecutor."""
+
+    def test_cloud_task_payload_round_trips(self) -> None:
+        executor = UsCoContactNoteWritebackExecutor(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            )
+        )
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                should_queue_task=False,
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(executor.to_cloud_task_payload()),
+        )
 
     def test_execute_raises_not_implemented(self) -> None:
         request_data = UsCoContactNoteRequestData(
             person_external_id="456",
             person_external_id_type="US_CO_OFFENDERID",
             staff_id="789",
-            staff_id_type="US_CO_DOC_BADGE_NUMBER",
-            contact_note_date_time=datetime(2026, 1, 15, 10, 0, 0),
-            note_body="some note",
+            staff_id_type="US_CO_PARTYID",
+            contact_office="100000001",
+            contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+            contact_location=UsCoContactLocation.OFFICE,
+            contact_method=UsCoContactMethod.OFFENDER_FTF,
+            contact_duration_minutes=30,
+            employment_status=UsCoEmploymentStatus.FULL_TIME,
+            note_body="Routine check-in with client.",
         )
         executor = UsCoContactNoteWritebackExecutor(request_data)
         with self.assertRaises(NotImplementedError):
@@ -77,9 +980,139 @@ class TestUsCoContactNoteWritebackExecutor(TestCase):
             person_external_id="456",
             person_external_id_type="US_CO_OFFENDERID",
             staff_id="789",
-            staff_id_type="US_CO_DOC_BADGE_NUMBER",
-            contact_note_date_time=datetime(2026, 1, 15, 10, 0, 0),
-            note_body="some note",
+            staff_id_type="US_CO_PARTYID",
+            contact_office="100000001",
+            contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+            contact_location=UsCoContactLocation.OFFICE,
+            contact_method=UsCoContactMethod.OFFENDER_FTF,
+            contact_duration_minutes=30,
+            employment_status=UsCoEmploymentStatus.FULL_TIME,
+            note_body="Routine check-in with client.",
         )
         executor = UsCoContactNoteWritebackExecutor.for_request(request_data)
         self.assertIsInstance(executor, UsCoContactNoteWritebackExecutor)
+
+    def test_create_status_tracker(self) -> None:
+        request_data = UsCoContactNoteRequestData(
+            person_external_id="456",
+            person_external_id_type="US_CO_OFFENDERID",
+            staff_id="789",
+            staff_id_type="US_CO_PARTYID",
+            contact_office="100000001",
+            contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+            contact_location=UsCoContactLocation.OFFICE,
+            contact_method=UsCoContactMethod.OFFENDER_FTF,
+            contact_duration_minutes=30,
+            employment_status=UsCoEmploymentStatus.FULL_TIME,
+            note_body="Routine check-in with client.",
+        )
+        executor = UsCoContactNoteWritebackExecutor(request_data)
+        self.assertIsInstance(
+            executor.create_status_tracker(), UsCoContactNoteStatusTracker
+        )
+
+
+class TestUsCoContactNoteRequestDataWithAuthorName(TestCase):
+    """Tests for UsCoContactNoteRequestData.with_author_name."""
+
+    def test_replaces_author_name_from_request_with_token_name(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                author_given_names="Jane",
+                author_surname="Smith",
+            ),
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                author_given_names="Robert",
+                author_surname="Jones",
+            ).with_author_name(
+                is_recidiviz_user=False, given_names="Jane", surname="Smith"
+            ),
+        )
+
+    def test_missing_token_name_becomes_empty_strings(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                author_given_names="",
+                author_surname="",
+            ),
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+            ).with_author_name(is_recidiviz_user=False, given_names=None, surname=None),
+        )
+
+    def test_recidiviz_user_is_left_unnamed(self) -> None:
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                author_given_names="",
+                author_surname="",
+            ),
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+            ).with_author_name(
+                is_recidiviz_user=True, given_names="Jane", surname="Smith"
+            ),
+        )
