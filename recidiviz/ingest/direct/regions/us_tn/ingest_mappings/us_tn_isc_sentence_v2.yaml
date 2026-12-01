@@ -89,6 +89,8 @@ output:
           # consumers that read it directly from sentence_metadata rather
           # than the imposed_date field. CASE_NUMBER is also stored here
           # for consumers that read it directly from sentence_metadata.
+          # TODO(TN-3566): Set Life_Prison_Flag here, as us_tn_isc_sentence does.
+          # CS_OMS_SENTENCE_INFO has no sentence text to derive it from.
           sentence_metadata:
             $normalized_values_json_dict:
               SENTENCE_SOURCE: $literal("ISC")
