@@ -120,6 +120,8 @@ locals {
 }
 
 resource "google_compute_security_policy" "us-co-pb-public-calendar-waf-policy" {
+  depends_on = [google_project_service.compute]
+
   project = var.project_id
   name    = "${var.project_id}-waf"
 
