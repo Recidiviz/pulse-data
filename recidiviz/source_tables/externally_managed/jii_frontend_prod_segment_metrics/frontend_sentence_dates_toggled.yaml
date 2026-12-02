@@ -95,6 +95,12 @@ schema:
     description: Timestamp when the Segment server received the event
     type: TIMESTAMP
     mode: NULLABLE
+  - name: section
+    description:
+      "Which sentence-dates section the resident toggled, such as sentenceDates or
+      scheduledCourtDates. Null for events sent before this column was added."
+    type: STRING
+    mode: NULLABLE
   - name: sent_at
     description: Timestamp when the client sent the event
     type: TIMESTAMP
