@@ -63,6 +63,12 @@ meets_home_visit_or_address_changes_triggers = StateSpecificTaskCriteriaGroupBig
         # verification isn't hidden behind the routine cadence.
         "earliest_unmet_due_date": "MIN",
     },
+    # A satisfied routine cadence still emits its period's due date. Without this, a
+    # residence verification opened by a move would take that earlier date, and
+    # supervision_contact_due would count the met routine deadline as missed.
+    # TODO(ID-712): Split residence verification into its own task so the met
+    # routine deadline counts as met instead of dropping out.
+    reasons_aggregate_prefer_meets_criteria={"contact_due_date"},
 )
 VIEW_BUILDER = ComplianceTaskEligibilitySpansBigQueryViewBuilder(
     state_code=StateCode.US_IX,

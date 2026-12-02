@@ -186,6 +186,7 @@ class TaskCriteriaGroupQueryBuilder:
         reasons_aggregate_function_override: dict[str, str],
         reasons_aggregate_function_use_ordering_clause: set[str],
         reasons_aggregate_pick_latest_by: dict[str, str],
+        reasons_aggregate_prefer_meets_criteria: set[str],
     ) -> str:
         """Returns query fragment that combines all fields across sub-criteria
         reason blobs into a single flat json, with an aggregation function that
@@ -229,6 +230,20 @@ class TaskCriteriaGroupQueryBuilder:
                     f"Reason '{value_field}' cannot be in both reasons_aggregate_pick_latest_by and "
                     f"reasons_aggregate_function_override."
                 )
+        for reason_field_name in reasons_aggregate_prefer_meets_criteria:
+            if reason_field_name not in criteria_group_reasons_field_names:
+                field_names_str = ", ".join(criteria_group_reasons_field_names)
+                raise ValueError(
+                    f"Cannot prefer sub-criteria that meet criteria for reason "
+                    f"[{reason_field_name}] since it is not in the "
+                    f"[{criteria_group_name}] reasons fields list: {field_names_str}"
+                )
+            if reason_field_name in reasons_aggregate_pick_latest_by:
+                raise ValueError(
+                    f"Reason [{reason_field_name}] cannot be in both "
+                    f"reasons_aggregate_pick_latest_by and "
+                    f"reasons_aggregate_prefer_meets_criteria."
+                )
         reasons_query_fragment = ", ".join(
             [
                 cls._get_reason_aggregate_expression(
@@ -237,6 +252,7 @@ class TaskCriteriaGroupQueryBuilder:
                     reasons_aggregate_function_override=reasons_aggregate_function_override,
                     reasons_aggregate_function_use_ordering_clause=reasons_aggregate_function_use_ordering_clause,
                     reasons_aggregate_pick_latest_by=reasons_aggregate_pick_latest_by,
+                    reasons_aggregate_prefer_meets_criteria=reasons_aggregate_prefer_meets_criteria,
                 )
                 for reason in reasons_fields
             ]
@@ -252,11 +268,14 @@ class TaskCriteriaGroupQueryBuilder:
         reasons_aggregate_function_override: dict[str, str],
         reasons_aggregate_function_use_ordering_clause: set[str],
         reasons_aggregate_pick_latest_by: dict[str, str],
+        reasons_aggregate_prefer_meets_criteria: set[str],
     ) -> str:
         """Returns the per-field aggregation expression used in the flattened reason
         blob. Fields listed in `reasons_aggregate_pick_latest_by` resolve to the
         value associated with the latest (MAX) value of the named key field; all
-        others use their (possibly overridden) aggregate function.
+        others use their (possibly overridden) aggregate function. Fields listed in
+        reasons_aggregate_prefer_meets_criteria aggregate over the sub-criteria that
+        meet criteria first, and over all sub-criteria when none do.
         """
         value_expr = extract_object_from_json(
             reason.name, str(reason.type.value), "reason_v2"
@@ -272,10 +291,22 @@ class TaskCriteriaGroupQueryBuilder:
                 f"ARRAY_AGG({value_expr} IGNORE NULLS "
                 f"ORDER BY {key_expr} DESC, {value_expr})[SAFE_OFFSET(0)] AS {reason.name}"
             )
+        aggregate_function = cls._get_reason_aggregate_function(
+            reason, reasons_aggregate_function_override
+        )
+        ordering_clause = cls._get_reason_aggregate_ordering_clause(
+            reason, reasons_aggregate_function_use_ordering_clause
+        )
+        all_criteria_aggregate = f"{aggregate_function}({value_expr}{ordering_clause})"
+        if reason.name not in reasons_aggregate_prefer_meets_criteria:
+            return f"{all_criteria_aggregate} AS {reason.name}"
+        meets_criteria_aggregate = (
+            f"{aggregate_function}("
+            f"IF(criteria.meets_criteria, {value_expr}, NULL){ordering_clause})"
+        )
         return (
-            f"{cls._get_reason_aggregate_function(reason, reasons_aggregate_function_override)}("
-            + value_expr
-            + f"""{cls._get_reason_aggregate_ordering_clause(reason, reasons_aggregate_function_use_ordering_clause)}) AS {reason.name}"""
+            f"COALESCE({meets_criteria_aggregate}, {all_criteria_aggregate}) "
+            f"AS {reason.name}"
         )
 
     @staticmethod
@@ -322,6 +353,7 @@ class TaskCriteriaGroupQueryBuilder:
         reasons_aggregate_function_override: dict[str, str],
         reasons_aggregate_function_use_ordering_clause: set[str],
         reasons_aggregate_pick_latest_by: dict[str, str],
+        reasons_aggregate_prefer_meets_criteria: set[str],
     ) -> str:
         """Returns a query template that performs the appropriate aggregation
         over component criteria.
@@ -356,6 +388,7 @@ FROM `{sub_criteria.table_for_query.format_address_for_query_template()}`{cls._g
             reasons_aggregate_function_override=reasons_aggregate_function_override,
             reasons_aggregate_function_use_ordering_clause=reasons_aggregate_function_use_ordering_clause,
             reasons_aggregate_pick_latest_by=reasons_aggregate_pick_latest_by,
+            reasons_aggregate_prefer_meets_criteria=reasons_aggregate_prefer_meets_criteria,
         )
 
         reasons_fields = _deduplicated_reasons_fields(
@@ -541,6 +574,7 @@ class StateAgnosticTaskCriteriaGroupBigQueryViewBuilder(
         reasons_aggregate_function_override: dict[str, str] | None = None,
         reasons_aggregate_function_use_ordering_clause: set[str] | None = None,
         reasons_aggregate_pick_latest_by: dict[str, str] | None = None,
+        reasons_aggregate_prefer_meets_criteria: set[str] | None = None,
     ) -> None:
         """
         Args:
@@ -564,6 +598,12 @@ class StateAgnosticTaskCriteriaGroupBigQueryViewBuilder(
                 value of the named field (e.g. {"criteria_name": "causal_date"} surfaces
                 the criteria_name of the most recent causal_date), with the value itself
                 as a deterministic tiebreaker.
+            reasons_aggregate_prefer_meets_criteria: Set of reasons field names to
+                aggregate only across the sub-criteria with meets_criteria = TRUE on
+                the span, falling back to all sub-criteria when none meet. Use it in
+                an OR group where a sub-criteria that does not meet still emits a
+                value (e.g. a satisfied contact cadence's due date) that should not
+                win over the value of the sub-criteria that made the group meet.
         """
 
         allowed_duplicate_reasons_keys = allowed_duplicate_reasons_keys or []
@@ -572,6 +612,9 @@ class StateAgnosticTaskCriteriaGroupBigQueryViewBuilder(
             reasons_aggregate_function_use_ordering_clause or set()
         )
         reasons_aggregate_pick_latest_by = reasons_aggregate_pick_latest_by or {}
+        reasons_aggregate_prefer_meets_criteria = (
+            reasons_aggregate_prefer_meets_criteria or set()
+        )
 
         logic_config = TaskCriteriaGroupLogicConfig.for_logic_type(logic_type)
         query_template = TaskCriteriaGroupQueryBuilder.get_query_template(
@@ -583,6 +626,7 @@ class StateAgnosticTaskCriteriaGroupBigQueryViewBuilder(
             reasons_aggregate_function_override=reasons_aggregate_function_override,
             reasons_aggregate_function_use_ordering_clause=reasons_aggregate_function_use_ordering_clause,
             reasons_aggregate_pick_latest_by=reasons_aggregate_pick_latest_by,
+            reasons_aggregate_prefer_meets_criteria=reasons_aggregate_prefer_meets_criteria,
         )
         super().__init__(
             criteria_name=criteria_name,
@@ -653,6 +697,7 @@ class StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
         reasons_aggregate_function_override: dict[str, str] | None = None,
         reasons_aggregate_function_use_ordering_clause: set[str] | None = None,
         reasons_aggregate_pick_latest_by: dict[str, str] | None = None,
+        reasons_aggregate_prefer_meets_criteria: set[str] | None = None,
     ) -> None:
         """
         Args:
@@ -676,6 +721,12 @@ class StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
                 value of the named field (e.g. {"criteria_name": "causal_date"} surfaces
                 the criteria_name of the most recent causal_date), with the value itself
                 as a deterministic tiebreaker.
+            reasons_aggregate_prefer_meets_criteria: Set of reasons field names to
+                aggregate only across the sub-criteria with meets_criteria = TRUE on
+                the span, falling back to all sub-criteria when none meet. Use it in
+                an OR group where a sub-criteria that does not meet still emits a
+                value (e.g. a satisfied contact cadence's due date) that should not
+                win over the value of the sub-criteria that made the group meet.
         """
 
         state_codes = {
@@ -705,6 +756,9 @@ class StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
             reasons_aggregate_function_use_ordering_clause or set()
         )
         reasons_aggregate_pick_latest_by = reasons_aggregate_pick_latest_by or {}
+        reasons_aggregate_prefer_meets_criteria = (
+            reasons_aggregate_prefer_meets_criteria or set()
+        )
 
         logic_config = TaskCriteriaGroupLogicConfig.for_logic_type(logic_type)
         query_template = TaskCriteriaGroupQueryBuilder.get_query_template(
@@ -716,6 +770,7 @@ class StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
             reasons_aggregate_function_override=reasons_aggregate_function_override,
             reasons_aggregate_function_use_ordering_clause=reasons_aggregate_function_use_ordering_clause,
             reasons_aggregate_pick_latest_by=reasons_aggregate_pick_latest_by,
+            reasons_aggregate_prefer_meets_criteria=reasons_aggregate_prefer_meets_criteria,
         )
         super().__init__(
             criteria_name=criteria_name,

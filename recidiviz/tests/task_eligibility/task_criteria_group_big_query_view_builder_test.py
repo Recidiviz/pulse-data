@@ -813,6 +813,49 @@ WHERE state_code = 'US_KY'
                 reasons_aggregate_pick_latest_by={"violations": "nonexistent_date"},
             )
 
+    def test_criteria_group_prefer_meets_criteria(self) -> None:
+        """Checks that reasons_aggregate_prefer_meets_criteria aggregates over the
+        sub-criteria that meet criteria first, falling back to all sub-criteria."""
+        criteria_group = StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
+            logic_type=TaskCriteriaGroupLogicType.OR,
+            criteria_name="US_KY_PREFER_MEETS_CRITERIA",
+            sub_criteria_list=[
+                CRITERIA_4_STATE_SPECIFIC,
+                CRITERIA_5_STATE_SPECIFIC,
+            ],
+            reasons_aggregate_function_override={"latest_violation_date": "MIN"},
+            reasons_aggregate_prefer_meets_criteria={"latest_violation_date"},
+        )
+        self.assertIn(
+            "COALESCE("
+            "MIN(IF(criteria.meets_criteria, "
+            "SAFE_CAST(JSON_VALUE(reason_v2, '$.latest_violation_date') AS DATE), NULL)), "
+            "MIN(SAFE_CAST(JSON_VALUE(reason_v2, '$.latest_violation_date') AS DATE))"
+            ") AS latest_violation_date",
+            criteria_group.view_query_template,
+        )
+        self.assertIn(
+            "MAX(SAFE_CAST(JSON_VALUE(reason_v2, '$.violations') AS FLOAT64)) AS violations",
+            criteria_group.view_query_template,
+        )
+
+    def test_criteria_group_prefer_meets_criteria_invalid_field(self) -> None:
+        """Checks that preferring sub-criteria that meet criteria for a field that is
+        not a reasons field raises a descriptive error."""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Cannot prefer sub-criteria that meet criteria for reason \[nonexistent_date\]",
+        ):
+            StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
+                logic_type=TaskCriteriaGroupLogicType.OR,
+                criteria_name="US_KY_PREFER_MEETS_CRITERIA_BAD_FIELD",
+                sub_criteria_list=[
+                    CRITERIA_4_STATE_SPECIFIC,
+                    CRITERIA_5_STATE_SPECIFIC,
+                ],
+                reasons_aggregate_prefer_meets_criteria={"nonexistent_date"},
+            )
+
     def test_criteria_group_duplicate_array_reasons_with_aggregators_and_ordering_clause(
         self,
     ) -> None:
