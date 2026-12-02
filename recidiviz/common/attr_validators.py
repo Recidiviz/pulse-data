@@ -603,6 +603,19 @@ is_opt_str = is_opt(str)
 is_opt_non_empty_str = attr.validators.optional(is_non_empty_str)
 
 
+def is_ascii_digit_str(instance: Any, attribute: attr.Attribute, value: str) -> None:
+    """Validator that ensures the field value is a non-empty string of ASCII digits.
+
+    The error message leaves the value out, since fields like this often hold
+    identifiers.
+    """
+    if not isinstance(value, str) or not (value.isascii() and value.isdigit()):
+        raise ValueError(
+            f"Field [{attribute.name}] on [{type(instance).__name__}] must be a "
+            f"non-empty string of ASCII digits."
+        )
+
+
 # Int field validators
 is_int = attr.validators.instance_of(int)
 is_opt_int = is_opt(int)
@@ -787,6 +800,16 @@ def is_str_iso_formatted_date(
 # Datetime field validators
 is_datetime = attr.validators.instance_of(datetime.datetime)
 is_opt_datetime = is_opt(datetime.datetime)
+
+
+def is_naive_datetime(instance: Any, attribute: attr.Attribute, value: Any) -> None:
+    """Validator that ensures the field value is a datetime with no tzinfo."""
+    if not isinstance(value, datetime.datetime) or value.tzinfo is not None:
+        raise ValueError(
+            f"Field [{attribute.name}] on [{type(instance).__name__}] must be a "
+            f"datetime with no time zone. Found type [{type(value)}]."
+        )
+
 
 # Boolean field validators
 is_bool = attr.validators.instance_of(bool)

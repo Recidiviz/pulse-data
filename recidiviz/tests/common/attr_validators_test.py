@@ -542,6 +542,48 @@ class AttrValidatorsTest(unittest.TestCase):
         _ = _TestClass(my_required_int=1, my_optional_int=None)
         _ = _TestClass(my_required_int=1000, my_optional_int=3000)
 
+    def test_is_ascii_digit_str(self) -> None:
+        @attr.define
+        class _TestClass:
+            my_id: str = attr.ib(validator=attr_validators.is_ascii_digit_str)
+
+        _ = _TestClass(my_id="0012345")
+
+        for bad_value in ["", "12a45", "12 45", "١٢٣", 12345]:
+            with self.subTest(bad_value=bad_value), self.assertRaisesRegex(
+                ValueError,
+                r"^Field \[my_id\] on \[_TestClass\] must be a non-empty string of "
+                r"ASCII digits\.$",
+            ):
+                _ = _TestClass(my_id=bad_value)  # type: ignore[arg-type]
+
+    def test_is_naive_datetime(self) -> None:
+        @attr.define
+        class _TestClass:
+            my_datetime: datetime.datetime = attr.ib(
+                validator=attr_validators.is_naive_datetime
+            )
+
+        _ = _TestClass(my_datetime=datetime.datetime(2030, 3, 15, 14, 5, 9))
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Field \[my_datetime\] on \[_TestClass\] must be a datetime with no "
+            r"time zone\. Found type \[<class 'datetime\.datetime'>\]\.$",
+        ):
+            _ = _TestClass(
+                my_datetime=datetime.datetime(
+                    2030, 3, 15, 14, 5, 9, tzinfo=datetime.timezone.utc
+                )
+            )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Field \[my_datetime\] on \[_TestClass\] must be a datetime with no "
+            r"time zone\. Found type \[<class 'datetime\.date'>\]\.$",
+        ):
+            _ = _TestClass(my_datetime=datetime.date(2030, 3, 15))  # type: ignore[arg-type]
+
     def test_is_non_negative_integer_validator(self) -> None:
         @attr.s
         class _TestClass:
