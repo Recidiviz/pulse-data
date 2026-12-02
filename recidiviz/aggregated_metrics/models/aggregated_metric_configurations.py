@@ -800,6 +800,20 @@ AVG_DAILY_POPULATION_CUSTODY_LEVEL_METRICS = [
     for level, conditions in _CUSTODY_LEVEL_SPAN_ATTRIBUTE_DICT.items()
 ]
 
+AVG_DAILY_POPULATION_INCARCERATION_SUB_SESSIONS = DailyAvgSpanCountMetric(
+    name="avg_population_incarceration_sub_sessions",
+    display_name="Average Population: Incarceration (By Sub-Session Attributes)",
+    description="Average daily count of incarcerated residents, counted from "
+    "compartment sub-sessions so it can be sliced by age, custody level "
+    "(correctional_level), and sex",
+    span_selector=SpanSelector(
+        span_type=SpanType.COMPARTMENT_SUB_SESSION,
+        span_conditions_dict={
+            "compartment_level_1": ["INCARCERATION", "INCARCERATION_OUT_OF_STATE"],
+        },
+    ),
+)
+
 AVG_DAILY_POPULATION_UNKNOWN_CASE_TYPE = DailyAvgSpanCountMetric(
     name="avg_population_unknown_case_type",
     display_name="Average Population: Unknown Case Type",

@@ -50,6 +50,7 @@ from recidiviz.aggregated_metrics.models.aggregated_metric_configurations import
     AVG_DAILY_POPULATION_GENERAL_INCARCERATION,
     AVG_DAILY_POPULATION_HIGH_RISK_LEVEL,
     AVG_DAILY_POPULATION_HOUSING_TYPE_METRICS,
+    AVG_DAILY_POPULATION_INCARCERATION_SUB_SESSIONS,
     AVG_DAILY_POPULATION_LIMITED_SUPERVISION_JUSTICE_IMPACT,
     AVG_DAILY_POPULATION_LOW_RISK_LEVEL,
     AVG_DAILY_POPULATION_MAXIMUM_CUSTODY_JUSTICE_IMPACT,
@@ -229,6 +230,9 @@ METRICS_BY_POPULATION_TYPE: dict[MetricPopulationType, list[AggregatedMetric]] =
         *AVG_DAILY_POPULATION_HOUSING_TYPE_METRICS,
         # Average daily population, facility custody level
         *AVG_DAILY_POPULATION_CUSTODY_LEVEL_METRICS,
+        # Average daily population from sub-sessions, sliceable in Looker by age,
+        # correctional_level, and sex
+        AVG_DAILY_POPULATION_INCARCERATION_SUB_SESSIONS,
         # Average daily population, sentence info
         AVG_DAILY_POPULATION_PAST_FULL_TERM_RELEASE_DATE,
         AVG_DAILY_POPULATION_PAST_PAROLE_ELIGIBILITY_DATE,

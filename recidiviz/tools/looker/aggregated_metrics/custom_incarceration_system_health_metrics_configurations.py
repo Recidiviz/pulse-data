@@ -149,4 +149,6 @@ INCARCERATION_SYSTEM_HEALTH_JSON_FIELD_FILTERS_WITH_SUGGESTIONS: dict[
     "incident_type": _INCIDENT_TYPE_SUGGESTIONS,
     # Raw incident type labels differ by state, so there is no fixed list.
     "incident_type_raw_text": [],
+    "age": [],
+    "correctional_level": [],
 }
