@@ -99,7 +99,7 @@ def infer_imposed_sentence_type_from_raw_text(raw_text: str) -> StateSentenceTyp
     # We're more confident in supsended_to_probation than sentenced_to
     # and initial status given how they change over time.
 
-    if suspended_to_probation or (initial_status == TnSentenceStatus.PROBATION):
+    if suspended_to_probation:
         return StateSentenceType.PROBATION
 
     if (
@@ -114,9 +114,9 @@ def infer_imposed_sentence_type_from_raw_text(raw_text: str) -> StateSentenceTyp
     ):
         return StateSentenceType.STATE_PRISON
 
-    # At this point, this individual was not sentenced to prison, probation, or community corrections.
+    # At this point, this individual was not sentenced to prison or community corrections.
     # They also did not have a sentence suspended to probation.
-    # The remaining cases all have an "INACTIVE" earliest known status. When the earliest
+    # The remaining cases have an "INACTIVE" or "PROBATION" earliest known status. When the earliest
     # known SentencedTo value was jail or workhouse, this is most likely due to an individual
     # completing their sentence before we began ingesting data in TN.
 
@@ -130,6 +130,12 @@ def infer_imposed_sentence_type_from_raw_text(raw_text: str) -> StateSentenceTyp
         TnSentencedTo.WORKHOUSE,
     }:
         return StateSentenceType.COUNTY_JAIL
+
+    # A PROBATION earliest status decides the type only when nothing above did. The status
+    # changes over time, so a sentence first seen during a probation stretch can still be
+    # served in prison, jail, or community corrections.
+    if initial_status == TnSentenceStatus.PROBATION:
+        return StateSentenceType.PROBATION
 
     # The only combination left is an INACTIVE earliest status with no SentencedTo
     # value at all, which happens when TN back-enters an already terminated sentence
