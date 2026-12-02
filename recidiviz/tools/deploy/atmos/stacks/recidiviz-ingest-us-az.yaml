@@ -1,0 +1,54 @@
+# Infrastructure configuration for components that will be deployed to the recidiviz-ingest-us-az project
+
+import:
+  - ../catalogs/terraform-backend # Import Terraform backend configuration
+  - ../catalogs/organization-settings # Import billing_account and organization_id `settings.context`
+
+settings:
+  context:
+    project_id: recidiviz-ingest-us-az
+    state_code: US_AZ
+
+# The variables set here are automatically provided to any components used in this stack.
+vars:
+  project_id: "{{ .settings.context.project_id }}"
+
+components:
+  terraform:
+    # Provisions the recidiviz-ingest-us-az project
+    vendor/core-project-factory:
+      vars:
+        name: "{{ .settings.context.project_id }}"
+        org_id: "{{ .settings.context.organization_id }}"
+        folder_id: "{{ .settings.context.hipaa_folder_id }}"
+        billing_account: "{{ .settings.context.billing_account }}"
+        default_service_account: deprivilege
+        deletion_policy: PREVENT
+        domain: "{{ .settings.context.organization_domain }}"
+        # Grant the owner security group owner access (can be gained with go/jit)
+        group_name: "s-{{ .settings.context.project_id }}-owner"
+        group_role: roles/owner
+        activate_apis:
+          - secretmanager.googleapis.com
+          - storagetransfer.googleapis.com
+
+    # AR pushes data to this bucket daily, then the replication rules defined for this bucket cause the data to be
+    # pushed to the recidiviz-staging-direct-ingest-state-us-az and recidiviz-123-direct-ingest-state-us-az buckets in
+    # the recidiviz-staging and recidiviz-123 projects, respectively.
+    isolated-direct-ingest-bucket-with-replication:
+      vars:
+        project_id: "{{ .settings.context.project_id }}"
+        region: us-central1
+        state_code: "{{ .settings.context.state_code }}"
+      providers:
+        google:
+          # Storage Transfer Service requires a quota project, set that explicitly
+          billing_project: "{{ .settings.context.project_id }}"
+          user_project_override: true
+
+    # This is the service account with permissions
+    direct-ingest-gcs-service-account:
+      vars:
+        project_id: "{{ .settings.context.project_id }}"
+        state_code: "{{ .settings.context.state_code }}"
+        ingest_bucket_name: !terraform.output isolated-direct-ingest-bucket-with-replication recidiviz-ingest-us-az bucket_name
