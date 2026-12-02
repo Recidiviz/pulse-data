@@ -33,7 +33,7 @@ output:
           external_id: V4P_PIN
           assessment_class: $literal_enum(StateAssessmentClass.RISK)
           # TN stopped giving the original STRONG-R in 2025, and this view only
-          # ingests assessments completed on or after the TOMIS 2.0 go-live.
+          # ingests assessments completed after TOMIS 1.0 went read-only.
           assessment_type: $literal_enum(StateAssessmentType.STRONG_R2)
           assessment_date: DATE_COMPLETED
           assessment_level:
@@ -56,9 +56,6 @@ output:
               # The reason the assessment was given, e.g. Annual Reassessment or
               # Parole Intake.
               ASSESSMENT_SUBTYPE: ASSESSMENT_TYPE
-              # TODO(TN-3351): Check that the first real post-go-live assessments fill in
-              # these need levels and LOW_COMPLIANT_ELIGIBLE; MiCase held only test
-              # assessments before go-live.
               V2_EDUCATION_EMPLOYMENT_NEED_LEVEL: V2EducationEmploymentNeedLevel
               V2_FRIENDS_RESIDENTIAL_NEED_LEVEL: V2FriendsAssociatesResidentialNeedLevel
               V2_ALCOHOL_DRUG_NEED_LEVEL: V2AlcoholDrugsNeedLevel
