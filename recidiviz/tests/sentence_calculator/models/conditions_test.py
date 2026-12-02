@@ -92,6 +92,7 @@ class TestSentenceConditionFieldTypes(unittest.TestCase):
                 "sentence_type": SentenceType,
                 "start_date": date,
                 "parent_sentence_id": str,
+                "actual_end_date_exclusive": date,
                 "offense_category": NevadaOffenseCategory,
                 "offense_group": NevadaOffenseGroup,
                 "offense_id": int,
@@ -166,7 +167,14 @@ class TestSentenceNullableFieldNames(unittest.TestCase):
 
     def test_nevada_sentence_fields(self) -> None:
         self.assertEqual(
-            frozenset({"sentence_type", "start_date", "parent_sentence_id"}),
+            frozenset(
+                {
+                    "sentence_type",
+                    "start_date",
+                    "parent_sentence_id",
+                    "actual_end_date_exclusive",
+                }
+            ),
             sentence_nullable_field_names(NevadaSentence),
         )
 

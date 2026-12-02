@@ -24,16 +24,23 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
     CreditTarget,
     EarnedCredit,
+    Term,
     TermType,
 )
 from recidiviz.sentence_calculator.models.state_inputs import (
     create_earned_credit,
+    create_sentence,
     credit_type_class,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaCreditType,
 )
-from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaCreditType
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
+    NevadaOffenseCategory,
+    NevadaOffenseGroup,
+    NevadaSentence,
+)
 from recidiviz.utils.types import assert_type
 
 
@@ -47,6 +54,35 @@ class TestCreditTypeClass(unittest.TestCase):
     def test_unregistered_state_raises(self) -> None:
         with self.assertRaisesRegex(ValueError, r"Unsupported state code"):
             credit_type_class(StateCode.US_XX)
+
+
+class TestCreateSentence(unittest.TestCase):
+    """Tests for create_sentence."""
+
+    def test_builds_the_states_sentence_with_its_actual_end(self) -> None:
+        self.assertEqual(
+            NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                sentence_id="S1",
+                min_term=Term(years=1),
+                max_term=Term(years=3),
+                start_date=date(2020, 1, 1),
+                actual_end_date_exclusive=date(2022, 6, 1),
+                offense_category=NevadaOffenseCategory.CATEGORY_B,
+                offense_group=NevadaOffenseGroup.PROPERTY,
+                offense_id=1234,
+            ),
+            create_sentence(
+                state_code=StateCode.US_NV,
+                sentence_id="S1",
+                min_term=Term(years=1),
+                max_term=Term(years=3),
+                raw_offense_category="B",
+                raw_offense_group="PROPERTY",
+                offense_id=1234,
+                start_date=date(2020, 1, 1),
+                actual_end_date_exclusive=date(2022, 6, 1),
+            ),
+        )
 
 
 class TestCreateEarnedCredit(unittest.TestCase):

@@ -75,6 +75,7 @@ class TestArizonaSentence(unittest.TestCase):
                 "sentence_type": SentenceType,
                 "start_date": date,
                 "parent_sentence_id": str,
+                "actual_end_date_exclusive": date,
                 "offense_category": ArizonaOffenseCategory,
                 "offense_group": ArizonaOffenseGroup,
                 "offense_date": date,

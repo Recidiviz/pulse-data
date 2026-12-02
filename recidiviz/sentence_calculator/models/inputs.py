@@ -213,6 +213,13 @@ class Sentence(abc.ABC):
     )
     """ID of the sentence this sentence runs consecutive to. None if it's a root sentence."""
 
+    actual_end_date_exclusive: date | None = attr.ib(
+        default=None, validator=attr_validators.is_opt_date
+    )
+    """The day after the last day the person served this sentence, if they have
+    stopped serving it, whether through parole or expiration. None if they're still
+    serving it or haven't started it."""
+
     initial_time_served: Term = attr.ib(
         factory=Term, validator=attr.validators.instance_of(Term)
     )
