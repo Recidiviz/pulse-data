@@ -9,6 +9,8 @@ input_columns:
   parole_eligibility_date: DATE
   projected_expiration_date: DATE
   current_earned_expiration_date: DATE
+  mandatory_parole_release_date: DATE
+  bottom_parole_eligibility_date: DATE
   max_term_years: INTEGER
   max_term_months: INTEGER
   max_term_days: INTEGER
@@ -18,9 +20,14 @@ input_columns:
   raw_parole_eligibility_date: DATE
   raw_projected_expiration_date: DATE
   raw_current_earned_expiration_date: DATE
+  raw_mandatory_parole_release_date: DATE
+  raw_bottom_parole_eligibility_date: DATE
   raw_max_term_days: INTEGER
   raw_min_term_days: INTEGER
-unused_columns: []
+unused_columns:
+  # StateSentenceLength has no field for the bottom parole eligibility date (BPED),
+  # so sentence_length_metadata keeps it as NDOC sends it.
+  - bottom_parole_eligibility_date
 output:
   StatePerson:
     external_ids:
@@ -40,6 +47,9 @@ output:
                 # The current earned expiration date (CEXD) counts only the credits
                 # earned so far, so it is the latest projected end.
                 projected_completion_date_max_external: current_earned_expiration_date
+                # The mandatory parole release date (MPR) is the date NDOC must release
+                # the person to parole if the parole board has not done so earlier.
+                projected_parole_release_date_external: mandatory_parole_release_date
                 max_term_years: max_term_years
                 max_term_months: max_term_months
                 max_term_days: max_term_days
@@ -47,12 +57,14 @@ output:
                 min_term_months: min_term_months
                 min_term_days: min_term_days
                 # The values as NDOC sends them, before the ingest view sets
-                # out-of-bounds dates, a CEXD before the sentence starts, and negative
-                # term days to NULL.
+                # out-of-bounds dates, a CEXD before the sentence starts, an MPR after
+                # the PEXD or CEXD, and negative term days to NULL.
                 sentence_length_metadata:
                   $normalized_values_json_dict:
                     PAROLE_ELIGIBILITY_DATE: raw_parole_eligibility_date
                     PROJECTED_EXPIRATION_DATE: raw_projected_expiration_date
                     CURRENT_EARNED_EXPIRATION_DATE: raw_current_earned_expiration_date
+                    MANDATORY_PAROLE_RELEASE_DATE: raw_mandatory_parole_release_date
+                    BOTTOM_PAROLE_ELIGIBILITY_DATE: raw_bottom_parole_eligibility_date
                     MAX_TERM_DAYS: raw_max_term_days
                     MIN_TERM_DAYS: raw_min_term_days

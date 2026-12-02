@@ -69,8 +69,8 @@ output:
             $equal:
               - is_capital_punishment
               - $literal("True")
-          # is_parole_possible is NULL for a sentence with no term rows and no parole
-          # eligibility date.
+          # is_parole_possible is NULL for a sentence with no term rows, no parole
+          # eligibility date, and no mandatory parole release date.
           parole_possible:
             $conditional:
               - $if:
