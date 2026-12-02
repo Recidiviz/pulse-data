@@ -1,5 +1,8 @@
 # yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
 manifest_language: 1.0.0
+launch_env:
+  $not:
+    $env: feature__tomis_2_0_enabled
 input_columns:
   StaffID: STRING
   LastName: STRING

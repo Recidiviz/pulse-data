@@ -62,7 +62,7 @@ unused_columns:
   - INVOLVEMENT_DESCRIPTION
   - SANCTION_START_DATE
 launch_env:
-  $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 output:
   StatePerson:
     external_ids:
@@ -362,8 +362,51 @@ output:
                   - AIE # **ATTEMPT TO INTIMIDATE EMPLOYEE
                   - AMS # ARREST –MISDEMEANOR-STAFF
                   - ANM # ARREST-PROBATIONER-NEWS MEDIA
-                  - RPS # REF TO ADEQUATELY PARTIC.- SAIU
-                  - UFT # UNAUTH FIN OBLIG/TRANS
+                  - RPS # **REFSD TO ADEQ PARTICI - SAIU
+                  - UFT # Unauthorized Financial Obligations/Transaction
+                  # A handful of real MiCase VIOLENCE_CODE values are observed in real data
+                  # but have no description in LOOKUPS (the DESCRIPTION column just repeats
+                  # the code back). We can't tell what they mean, so they're mapped as
+                  # INTERNAL_UNKNOWN by their literal code rather than guessed at:
+                  - "101"
+                  - "103"
+                  - "105"
+                  - "107"
+                  - "109"
+                  - "110"
+                  - "112"
+                  - "113"
+                  - "114"
+                  - "115"
+                  - "116"
+                  - "117"
+                  - "119"
+                  - "120"
+                  - "121"
+                  - "202"
+                  - "203"
+                  - "205"
+                  - "206"
+                  - "207"
+                  - "209"
+                  - "210"
+                  - "213"
+                  - "216"
+                  - "217"
+                  - "302"
+                  - "304"
+                  - "308"
+                  - "310"
+                  - "314"
+                  - "316"
+                  - "317"
+                  - "318"
+                  - "319"
+                  - "323"
+                  # LOOKUPS also defines ~167 other undescribed VIOLENCE_CODE values (within the
+                  # same numeric 100-476 range and the J1xx/J2xx/J3xx-prefixed codes, likely a
+                  # newer or juvenile-specific taxonomy) that have never appeared in real staff
+                  # review data as of 2026-11. Deliberately not enumerating those here.
 
           incident_severity:
             $enum_mapping:
@@ -494,6 +537,7 @@ output:
                               - ST # STATUS/ASSIGNMENT CHANGE
                               - TR # TEAM REFERRAL
                               - TS # TIME SERVED
+                              - TSV # Time Served (Legacy TOMIS 1)
                               - WC # WORK ASSIGNMENT CHANGE
 
                             StateIncarcerationIncidentOutcomeType.PRIVILEGE_LOSS:

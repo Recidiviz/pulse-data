@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
-# This file associates the columns outputted from the query in `view_VantagePointAssessments_v2` to corresponding
+# This file associates the columns outputted from the query in `view_VantagePointAssessments_tomis_2` to corresponding
 # Ingest Object fields.
 manifest_language: 1.0.0
 launch_env:
-  $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   OffenderID: STRING
   V4P_PIN: STRING
@@ -19,7 +19,9 @@ input_columns:
   V2AttitudesBehaviorsNeedLevel: STRING
   V2PartnerFamilyChildrenNeedLevel: STRING
   LOW_COMPLIANT_ELIGIBLE: STRING
-unused_columns: []
+unused_columns:
+  # TODO(TN-1954): Can't be resolved to a StateStaff today
+  - COMPLETED_BY_EXTERNAL_ID
 output:
   StatePerson:
     external_ids:
@@ -48,6 +50,7 @@ output:
                   - HV # High Violent Felony Risk
                   - HVPD # High Violent, Property, and Drug Felony Risk
                   - HIGH # New High Value for Strong R 2.0
+                  - HIGH VIOLENT # Spelled-out High Violent Felony Risk value seen post-go-live
           assessment_metadata:
             $normalized_values_json_dict:
               # The reason the assessment was given, e.g. Annual Reassessment or
@@ -64,9 +67,3 @@ output:
               V2_ATTITUDE_BEHAVIOR_NEED_LEVEL: V2AttitudesBehaviorsNeedLevel
               V2_FAMILY_NEED_LEVEL: V2PartnerFamilyChildrenNeedLevel
               LOW_COMPLIANT_ELIGIBLE: LOW_COMPLIANT_ELIGIBLE
-          conducting_staff_external_id: COMPLETED_BY_EXTERNAL_ID
-          conducting_staff_external_id_type:
-            $conditional:
-              - $if:
-                  $not_null: COMPLETED_BY_EXTERNAL_ID
-                $then: $literal("US_TN_STAFF_TOMIS")

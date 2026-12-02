@@ -64,6 +64,9 @@ from recidiviz.calculator.query.state.views.jii_texting.jii_texting_messages imp
 from recidiviz.calculator.query.state.views.jii_texting.jii_texting_welcome_messages import (
     JII_TEXTING_WELCOME_MESSAGES_VIEW_BUILDER,
 )
+from recidiviz.calculator.query.state.views.us_tn_tomis_1_0_analog_views.us_tn_tomis_analog_view_builder import (
+    UsTnTomisAnalogViewBuilder,
+)
 from recidiviz.common.constants.states import StateCode
 from recidiviz.documents.views.view_config import (
     collect_document_extraction_sessions_view_builders,
@@ -222,6 +225,15 @@ class DeployedViewsTest(unittest.TestCase):
             # We expect the list of parent views unioned together by these builders
             # to vary by project, so the view template may change.
             if isinstance(staging_builder, UnionAllBigQueryViewBuilder):
+                continue
+
+            # Skip the check for identical templates for UsTnTomisAnalogViewBuilders.
+            # TODO(TN-1947): These deliberately bake in one of two query templates
+            # based on the tomis_2_0_enabled feature flag at build time, so that
+            # downstream consumers are repointed at MiCase data by redeploying views
+            # rather than changing code. Delete this skip once that migration is
+            # complete and the builder is deleted.
+            if isinstance(staging_builder, UsTnTomisAnalogViewBuilder):
                 continue
 
             self.assertEqual(

@@ -8,7 +8,7 @@ manifest_language: 1.0.0
 # Runs in tests/local only until the Sec 6 open questions below are resolved
 # and this view is deliberately promoted to staging/production.
 launch_env:
-  $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   PERSON_ID: STRING
   OffenderID: STRING

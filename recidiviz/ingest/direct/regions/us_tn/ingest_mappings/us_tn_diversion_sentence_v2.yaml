@@ -5,7 +5,7 @@
 # `us_tn_diversion_sentence.yaml` (TOMIS 1.0).
 manifest_language: 1.0.0
 launch_env:
-  $env: is_local # TODO(TN-1945): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   OffenderID: STRING
   PERSON_ID: STRING

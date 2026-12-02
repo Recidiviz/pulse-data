@@ -35,7 +35,7 @@ from recidiviz.common.constants.state.state_supervision_sentence import (
 from recidiviz.common.str_field_utils import parse_days_from_duration_pieces
 from recidiviz.ingest.direct.regions.us_tn.constants import (
     CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES,
-    MEA_PROFILES_FIRST_DATA_DATE,
+    TOMIS_2_0_GO_LIVE_DATE,
 )
 
 
@@ -154,14 +154,13 @@ def role_period_is_included_given_tomis_2_0_status(
     """Whether this legacy TOMIS 1.0 role or location period should still be emitted
     (shared by both us_tn_StaffRoleLocationPeriods.yaml's role_periods and
     location_periods blocks). Once TOMIS 2.0 is enabled, periods starting on or after
-    MEA_PROFILES_FIRST_DATA_DATE are covered by view_StaffRolePeriods_v2 or
+    TOMIS_2_0_GO_LIVE_DATE are covered by view_StaffRolePeriods_v2 or
     view_StaffLocationPeriods_v2 instead.
     """
     if not tomis_2_0_enabled:
         return True
-    # TODO(TN-1961): swap this to be TOMIS_2_0_GO_LIVE_DATE before go-live date
     return datetime.date.fromisoformat(start_date[:10]) < datetime.date.fromisoformat(
-        MEA_PROFILES_FIRST_DATA_DATE
+        TOMIS_2_0_GO_LIVE_DATE
     )
 
 
@@ -169,7 +168,7 @@ def end_date_for_tomis_2_0_status(end_date: str, tomis_2_0_enabled: bool) -> str
     """This role or location period's end date (shared by both
     us_tn_StaffRoleLocationPeriods.yaml's role_periods and location_periods blocks).
     Unchanged unless TOMIS 2.0 is enabled, in which case it is clamped to
-    MEA_PROFILES_FIRST_DATA_DATE so it does not overlap with view_StaffRolePeriods_v2's
+    TOMIS_2_0_GO_LIVE_DATE so it does not overlap with view_StaffRolePeriods_v2's
     or view_StaffLocationPeriods_v2's periods.
     """
     if not tomis_2_0_enabled:
@@ -177,7 +176,6 @@ def end_date_for_tomis_2_0_status(end_date: str, tomis_2_0_enabled: bool) -> str
     # TODO(TN-1961): swap this to be TOMIS_2_0_GO_LIVE_DATE before go-live date
     if not end_date or datetime.date.fromisoformat(
         end_date[:10]
-    ) > datetime.date.fromisoformat(MEA_PROFILES_FIRST_DATA_DATE):
-        # TODO(TN-1961): swap this to be TOMIS_2_0_GO_LIVE_DATE before go-live date
-        return MEA_PROFILES_FIRST_DATA_DATE
+    ) > datetime.date.fromisoformat(TOMIS_2_0_GO_LIVE_DATE):
+        return TOMIS_2_0_GO_LIVE_DATE
     return end_date

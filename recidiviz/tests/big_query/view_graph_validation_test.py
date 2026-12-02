@@ -42,6 +42,8 @@ from recidiviz.big_query.view_update_manager import (
     create_managed_dataset_and_deploy_views_for_view_builders,
 )
 from recidiviz.common import attr_validators
+from recidiviz.common.constants.tenants import Tenant
+from recidiviz.ingest.direct import feature_flags_registry
 from recidiviz.ingest.views.dataset_config import (
     VIEWS_DATASET as INGEST_METADATA_VIEWS_DATASET,
 )
@@ -332,9 +334,19 @@ class BaseViewGraphTest(BigQueryEmulatorTestCase):
         )
         self.view_update_client_patcher.start()
 
+        # TODO(TN-1947): remove patch once tomis 2.0 is enabled everywhere
+        self.feature_flag_patcher = patch(
+            "recidiviz.ingest.direct.feature_flags_registry.is_tomis_2_0_enabled",
+            return_value=feature_flags_registry.is_tomis_2_0_enabled(
+                assert_type(self.gcp_project_id, str), Tenant.US_TN
+            ),
+        )
+        self.feature_flag_patcher.start()
+
     def tearDown(self) -> None:
         super().tearDown()
         self.view_update_client_patcher.stop()
+        self.feature_flag_patcher.stop()
 
     def _verify_declared_schemas_match_actual_schemas(
         self, process_dag_result: ProcessDagResult[CreateOrUpdateViewResult]

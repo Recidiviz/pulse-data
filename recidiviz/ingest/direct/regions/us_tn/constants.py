@@ -49,7 +49,6 @@ CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES: list[str] = [
     "SXB",  # SEXUAL BATTERY
 ]
 TOMIS_2_0_GO_LIVE_DATE = "2026-11-16"
-MEA_PROFILES_FIRST_DATA_DATE = "2026-09-01"
 
 # Facilities participating in the 2026 classification (RCAF/DCAF) pilot, mapped
 # to the date each facility switched over to the new classification scheme.

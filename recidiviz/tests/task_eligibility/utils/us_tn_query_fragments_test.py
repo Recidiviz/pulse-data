@@ -29,7 +29,9 @@ from recidiviz.task_eligibility.utils.us_tn_query_fragments import (
 from recidiviz.utils.yaml_dict import YAMLDict
 
 _VANTAGE_POINT_ASSESSMENTS_MAPPING_FILE = "us_tn_VantagePointAssessments.yaml"
-_VANTAGE_POINT_ASSESSMENTS_V2_MAPPING_FILE = "us_tn_VantagePointAssessments_v2.yaml"
+_VANTAGE_POINT_ASSESSMENTS_V2_MAPPING_FILE = (
+    "us_tn_VantagePointAssessments_tomis_2.yaml"
+)
 
 # Other assessment_metadata keys, such as LOW_COMPLIANT_ELIGIBLE and
 # ASSESSMENT_SUBTYPE, are not StrongR domains.

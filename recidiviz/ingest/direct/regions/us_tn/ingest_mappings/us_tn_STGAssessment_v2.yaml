@@ -3,7 +3,7 @@
 # corresponding Ingest Object fields.
 manifest_language: 1.0.0
 launch_env:
-  $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   OffenderID: STRING
   STGID: STRING

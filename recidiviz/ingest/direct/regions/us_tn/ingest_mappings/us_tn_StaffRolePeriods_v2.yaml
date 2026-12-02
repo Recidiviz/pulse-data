@@ -6,7 +6,7 @@
 # view_StaffLocationPeriods_v2 / us_tn_StaffLocationPeriods_v2.yaml.
 manifest_language: 1.0.0
 launch_env:
-  $env: is_local # TODO(TN-1943): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   USERID: STRING
   STAFF_ID: STRING

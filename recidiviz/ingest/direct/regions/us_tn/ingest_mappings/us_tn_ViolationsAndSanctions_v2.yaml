@@ -32,7 +32,7 @@ manifest_language: 1.0.0
 # open questions on view_ViolationsAndSanctions_v2.py are resolved and this view is
 # deliberately promoted to staging/production.
 launch_env:
-  $env: is_local # TODO(TN-1948): change this to feature__tomis_2_0_enabled
+  $env: feature__tomis_2_0_enabled
 input_columns:
   OffenderID: STRING
   TriggerNumber: STRING

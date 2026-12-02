@@ -36,19 +36,17 @@ from recidiviz.ingest.direct.activity_pipeline_identity_source import (
     ActivityPipelineIdentitySource,
     activity_pipeline_identity_source,
 )
+from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION
 
 
-def is_tomis_2_0_enabled(
-    project_id: str,  # pylint: disable=unused-argument
-    tenant: Tenant,  # pylint: disable=unused-argument
-) -> bool:
+def is_tomis_2_0_enabled(project_id: str, tenant: Tenant) -> bool:
     """Returns whether the data platform should read TOMIS 2.0 data (rather than
     TOMIS 1.0 data) for the given project.
 
     TODO(TN-1892): Delete this flag, and any logic gated on it, once TOMIS
     2.0 has fully rolled out in production.
     """
-    return False
+    return tenant == Tenant.US_TN and project_id != GCP_PROJECT_PRODUCTION
 
 
 def is_coms_2026_enabled(
