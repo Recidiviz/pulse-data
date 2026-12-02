@@ -50,6 +50,10 @@ USER recidiviz
 RUN curl -s https://bootstrap.pypa.io/get-pip.py 2>&1 | python3.11
 ENV PATH=/home/recidiviz/.local/bin:$PATH
 RUN pip install "uv>=0.11.8" --user
+# `uv run` must not sync when a container starts: a sync that finds anything to
+# install or build downloads it from the package index, which makes startup slower
+# and makes it fail whenever the index is unreachable.
+ENV UV_NO_SYNC=1
 WORKDIR /app
 
 FROM recidiviz-init AS recidiviz-dev
@@ -122,6 +126,9 @@ COPY --chown=recidiviz uv.lock /app/
 RUN uv sync --frozen --no-install-project --python python3.11
 # Add the rest of the application code once all dependencies are installed
 COPY --chown=recidiviz . /app
+# Install the project itself now that its source is here. The lock file records it
+# as an editable install, which needs the hatchling build backend from the package index. 
+RUN uv sync --frozen --python python3.11
 # Add the built Admin Panel frontend to the image
 COPY --chown=recidiviz --from=admin-panel-build /usr/admin-panel/build /app/frontends/admin-panel/build
 # Add the current commit SHA as an env variable

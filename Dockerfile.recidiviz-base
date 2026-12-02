@@ -65,6 +65,13 @@ USER recidiviz
 RUN curl -s https://bootstrap.pypa.io/get-pip.py 2>&1 | python3.11
 ENV PATH=/home/recidiviz/.local/bin:$PATH
 RUN pip install "uv>=0.11.8" --user
+# `uv run` must not sync when a container starts: a sync that finds anything to
+# install or build downloads it from the package index, which makes startup fail
+# whenever the index is unreachable or requires a credential the container does not
+# have. That includes the project itself, which is never installed here because its
+# source is only added by the images that build FROM this one. Their code is
+# importable as long as they run from /app, where it is copied.
+ENV UV_NO_SYNC=1
 
 # Add only the pyproject.toml/uv.lock first to ensure we cache `uv sync` when application code is updated but not the lock file
 COPY --chown=recidiviz pyproject.toml /app/
