@@ -101,10 +101,11 @@ latest crawl, with the time it entered each stage and how long each stage took i
 raw hours and business hours. Every PR is a row, labeled by author_kind; filter to
 human for headline numbers. Stage columns are null until the stage completes.
 Ready time is the start of the PR's first ready interval. First feedback is the
-earliest human review or comment that arrives while the PR is ready and open.
-Durations are summed over the PR's ready, draft and closed intervals (see
-pr_state_intervals) clipped to the stage, and the weekend window is applied to
-each interval, so closed time pauses the clock.
+earliest human review or comment that arrives while the PR is ready and open, and
+pickup is the ready time spent waiting for it. Durations are summed over the PR's
+ready, draft and closed intervals (see pr_state_intervals) clipped to the stage,
+and the weekend window is applied to each interval, so closed time pauses the
+clock.
 
 pr_first_feedback also reports first feedback, and the two can disagree. It reads
 webhook delivery times from the archived events, counts an inline review comment
@@ -175,9 +176,11 @@ def _interval_hours_sql(
 
 def _build_query_template() -> str:
     """Returns the view query template."""
-    # Draft time and ready time both count toward the draft stage, and closed
-    # time never counts.
+    # Draft time and ready time both count toward the draft stage, and closed time
+    # never counts.
     open_states = [PR_STATE_READY, PR_STATE_DRAFT]
+    # Pickup pauses draft time too: a PR in draft is not waiting on a reviewer.
+    pickup_states = [PR_STATE_READY]
     query_template = f"""
 WITH prs AS (
     SELECT
@@ -325,7 +328,9 @@ stage_hours AS (
         repository_full_name,
         pr_number,
 {fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=False), indent_level=8)} AS draft_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours
+{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours,
+{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=False), indent_level=8)} AS pickup_hours,
+{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=True), indent_level=8)} AS pickup_business_hours
     FROM {_PR_STAGES_CTE}
     LEFT JOIN {_INTERVALS_CTE}
     USING (repository_full_name, pr_number)
@@ -333,7 +338,8 @@ stage_hours AS (
         repository_full_name,
         pr_number,
         {_PR_STAGES_CTE}.created_at,
-        {_PR_STAGES_CTE}.ready_at
+        {_PR_STAGES_CTE}.ready_at,
+        {_PR_STAGES_CTE}.first_feedback_at
 )
 SELECT
     {_PR_ALIAS}.repository_full_name,
@@ -382,7 +388,9 @@ SELECT
         NULL
     ) AS coding_business_hours,
     stage_hours.draft_hours,
-    stage_hours.draft_business_hours
+    stage_hours.draft_business_hours,
+    stage_hours.pickup_hours,
+    stage_hours.pickup_business_hours
 FROM {_PR_STAGES_CTE} AS {_PR_ALIAS}
 JOIN stage_hours
 USING (repository_full_name, pr_number)
@@ -593,6 +601,20 @@ def _schema() -> list[BigQueryViewColumn]:
         Float(
             name="draft_business_hours",
             description="draft_hours outside the weekend window.",
+            mode="NULLABLE",
+        ),
+        Float(
+            name="pickup_hours",
+            description=(
+                "Hours the PR waited for first_feedback_at while ready and open, "
+                "from ready_at. Draft and closed time pause the clock. Null when "
+                "there is no first feedback."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="pickup_business_hours",
+            description="pickup_hours outside the weekend window.",
             mode="NULLABLE",
         ),
     ]

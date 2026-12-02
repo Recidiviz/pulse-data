@@ -206,11 +206,19 @@ _READY_FROM_5_10 = _interval(
     interval_end_exclusive=None,
 )
 
-_FEEDBACK_COLUMNS = ["first_feedback_at", "first_feedback_login", "first_feedback_kind"]
+_FEEDBACK_AND_PICKUP_COLUMNS = [
+    "first_feedback_at",
+    "first_feedback_login",
+    "first_feedback_kind",
+    "pickup_hours",
+    "pickup_business_hours",
+]
 _NO_FEEDBACK = {
     "first_feedback_at": None,
     "first_feedback_login": None,
     "first_feedback_kind": None,
+    "pickup_hours": None,
+    "pickup_business_hours": None,
 }
 
 
@@ -1201,7 +1209,7 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
         expected_result: list[dict],
     ) -> None:
         """Runs _run_view_test with _ALICE_PR as the only pull_requests row and
-        checks _FEEDBACK_COLUMNS.
+        checks _FEEDBACK_AND_PICKUP_COLUMNS.
         """
         self._run_view_test(
             input_rows={
@@ -1211,7 +1219,7 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                 ISSUE_COMMENTS_ADDRESS: list(issue_comments),
                 REVIEW_COMMENTS_ADDRESS: list(review_comments),
             },
-            columns=_FEEDBACK_COLUMNS,
+            columns=_FEEDBACK_AND_PICKUP_COLUMNS,
             expected_result=expected_result,
         )
 
@@ -1282,6 +1290,8 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     "first_feedback_at": _utc(5, 17),
                     "first_feedback_login": "carol",
                     "first_feedback_kind": "review",
+                    "pickup_hours": 3.0,
+                    "pickup_business_hours": 3.0,
                 }
             ],
         )
@@ -1391,19 +1401,23 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=["pr_number", *_FEEDBACK_COLUMNS],
+            columns=["pr_number", *_FEEDBACK_AND_PICKUP_COLUMNS],
             expected_result=[
                 {
                     "pr_number": 1,
                     "first_feedback_at": _utc(5, 12),
                     "first_feedback_login": "bob",
                     "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 0.0,
+                    "pickup_business_hours": 0.0,
                 },
                 {
                     "pr_number": 2,
                     "first_feedback_at": None,
                     "first_feedback_login": None,
                     "first_feedback_kind": None,
+                    "pickup_hours": None,
+                    "pickup_business_hours": None,
                 },
             ],
         )
@@ -1464,6 +1478,8 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     "first_feedback_at": _utc(5, 13),
                     "first_feedback_login": "bob",
                     "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 3.0,
+                    "pickup_business_hours": 3.0,
                 }
             ],
         )
@@ -1496,12 +1512,14 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=_FEEDBACK_COLUMNS,
+            columns=_FEEDBACK_AND_PICKUP_COLUMNS,
             expected_result=[
                 {
                     "first_feedback_at": _utc(5, 11),
                     "first_feedback_login": None,
                     "first_feedback_kind": "review",
+                    "pickup_hours": 1.0,
+                    "pickup_business_hours": 1.0,
                 }
             ],
         )
@@ -1532,13 +1550,15 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=["author_kind", *_FEEDBACK_COLUMNS],
+            columns=["author_kind", *_FEEDBACK_AND_PICKUP_COLUMNS],
             expected_result=[
                 {
                     "author_kind": "agent",
                     "first_feedback_at": _utc(5, 11),
                     "first_feedback_login": "bob",
                     "first_feedback_kind": "review",
+                    "pickup_hours": 1.0,
+                    "pickup_business_hours": 1.0,
                 }
             ],
         )
@@ -1581,6 +1601,8 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     "first_feedback_at": _utc(5, 11),
                     "first_feedback_login": "bob",
                     "first_feedback_kind": "review",
+                    "pickup_hours": 1.0,
+                    "pickup_business_hours": 1.0,
                 }
             ],
         )
@@ -1623,6 +1645,8 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     "first_feedback_at": _utc(5, 12),
                     "first_feedback_login": "bob",
                     "first_feedback_kind": "review",
+                    "pickup_hours": 2.0,
+                    "pickup_business_hours": 2.0,
                 }
             ],
         )
@@ -1681,12 +1705,14 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=_FEEDBACK_COLUMNS,
+            columns=_FEEDBACK_AND_PICKUP_COLUMNS,
             expected_result=[
                 {
                     "first_feedback_at": _utc(5, 13),
                     "first_feedback_login": "carol",
                     "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 3.0,
+                    "pickup_business_hours": 3.0,
                 }
             ],
         )
@@ -1719,6 +1745,390 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
                     "first_feedback_at": _utc(5, 13),
                     "first_feedback_login": "carol",
                     "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 3.0,
+                    "pickup_business_hours": 3.0,
+                }
+            ],
+        )
+
+    def test_pickup_opened_ready(self) -> None:
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 12),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                    "pickup_hours": 2.0,
+                    "pickup_business_hours": 2.0,
+                }
+            ],
+        )
+
+    def test_pickup_worked_example_stops_at_first_feedback(self) -> None:
+        # Ready 10:00, comment 14:00, back to draft 16:00, ready next day 10:00,
+        # comment 14:00. Only the first comment ends the wait.
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 16),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="draft",
+                    interval_start=_utc(5, 16),
+                    interval_end_exclusive=_utc(6, 10),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(6, 10),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 14),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i2",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(6, 14),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 14),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 4.0,
+                    "pickup_business_hours": 4.0,
+                }
+            ],
+        )
+
+    def test_worked_example_from_timeline_events(self) -> None:
+        """A PR opened ready at 10:00 on the 5th, went back to draft at 16:00 and
+        was ready again at 10:00 on the 6th, with a comment at 14:00 on each day.
+        The test builds it from raw timeline events through the real
+        pr_latest_crawl and pr_state_intervals queries.
+        """
+        self.load_rows_into_table(
+            address=PULL_REQUESTS_ADDRESS,
+            data=[
+                _pull_request(
+                    pr_number=1,
+                    crawl_id="c1",
+                    crawled_at=_utc(20, 2),
+                    author_login=_ALICE,
+                    author_type="User",
+                    created_at=_utc(5, 10),
+                    is_draft=False,
+                ),
+            ],
+        )
+        self.load_rows_into_table(
+            address=TIMELINE_ITEMS_ADDRESS,
+            data=[
+                _timeline_item(
+                    pr_number=1,
+                    crawl_id="c1",
+                    item_type="ConvertToDraftEvent",
+                    occurred_at=_utc(5, 16),
+                ),
+                _timeline_item(
+                    pr_number=1,
+                    crawl_id="c1",
+                    item_type="ReadyForReviewEvent",
+                    occurred_at=_utc(6, 10),
+                ),
+            ],
+        )
+        self.load_rows_into_table(
+            address=ISSUE_COMMENTS_ADDRESS,
+            data=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 14),
+                ),
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i2",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(6, 14),
+                ),
+            ],
+        )
+        self._materialize(PR_LATEST_CRAWL_VIEW_BUILDER)
+        self._materialize(PR_STATE_INTERVALS_VIEW_BUILDER)
+        self.run_query_test(
+            query_str=f"""
+SELECT
+    ready_at,
+    ready_at_source,
+    ready_event_count,
+    draft_return_count,
+    first_feedback_at,
+    pickup_hours,
+    pickup_business_hours
+FROM ({PR_STAGE_TIMES_VIEW_BUILDER.build().view_query})
+""",
+            expected_result=[
+                {
+                    "ready_at": _utc(5, 10),
+                    "ready_at_source": "opened_ready",
+                    "ready_event_count": 1,
+                    "draft_return_count": 1,
+                    "first_feedback_at": _utc(5, 14),
+                    "pickup_hours": 4.0,
+                    "pickup_business_hours": 4.0,
+                }
+            ],
+        )
+
+    def test_pickup_skips_draft_time_before_feedback(self) -> None:
+        # Opened as a draft, readied at 12:00, returned to draft 14:00 to 18:00,
+        # readied again; feedback at 20:00 follows 2 + 2 hours of ready time.
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="draft",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="ready",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 14),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="draft",
+                    interval_start=_utc(5, 14),
+                    interval_end_exclusive=_utc(5, 18),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=3,
+                    pr_state="ready",
+                    interval_start=_utc(5, 18),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 20),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 20),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                    "pickup_hours": 4.0,
+                    "pickup_business_hours": 4.0,
+                }
+            ],
+        )
+
+    def test_pickup_skips_two_returns_to_draft(self) -> None:
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 11),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="draft",
+                    interval_start=_utc(5, 11),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 13),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=3,
+                    pr_state="draft",
+                    interval_start=_utc(5, 13),
+                    interval_end_exclusive=_utc(5, 15),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=4,
+                    pr_state="ready",
+                    interval_start=_utc(5, 15),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_utc(5, 16),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 16),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                    "pickup_hours": 3.0,
+                    "pickup_business_hours": 3.0,
+                }
+            ],
+        )
+
+    def test_pickup_pauses_across_a_closed_interval(self) -> None:
+        # One hour ready before the close and one hour ready after the reopen.
+        self._run_feedback_test(
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 11),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 11),
+                    interval_end_exclusive=_utc(5, 13),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 13),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[
+                _issue_comment(
+                    pr_number=1,
+                    crawl_id="c1",
+                    comment_id="i1",
+                    author_login=_BOB,
+                    author_type="User",
+                    created_at=_utc(5, 14),
+                ),
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(5, 14),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "issue_comment",
+                    "pickup_hours": 2.0,
+                    "pickup_business_hours": 2.0,
+                }
+            ],
+        )
+
+    def test_pickup_without_feedback_is_null(self) -> None:
+        self._run_feedback_test(
+            intervals=[_READY_FROM_5_10], expected_result=[_NO_FEEDBACK]
+        )
+
+    def test_pickup_business_hours_skip_the_weekend(self) -> None:
+        # Ready Friday 14:00 Pacific, first review Monday 07:00 Pacific.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(9, 21),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(9, 21),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=_BOB,
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_utc(12, 14),
+                    ),
+                ],
+            },
+            columns=_FEEDBACK_AND_PICKUP_COLUMNS,
+            expected_result=[
+                {
+                    "first_feedback_at": _utc(12, 14),
+                    "first_feedback_login": "bob",
+                    "first_feedback_kind": "review",
+                    "pickup_hours": 65.0,
+                    "pickup_business_hours": 14.0,
                 }
             ],
         )
