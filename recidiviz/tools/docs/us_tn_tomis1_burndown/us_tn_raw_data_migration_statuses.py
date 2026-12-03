@@ -54,5 +54,5 @@ US_TN_RAW_DATA_MIGRATION_STATUSES: dict[str, RawDataMigrationStatus] = {
     "SentenceAction": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "SentenceMiscellaneous": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "StaffEmailByAlias": RawDataMigrationStatus.NO_MIGRATION_NEEDED,
-    "SupervisionPlan": RawDataMigrationStatus.NEEDS_INVESTIGATION,
+    "SupervisionPlan": RawDataMigrationStatus.REQUIRES_MIGRATION,
 }
