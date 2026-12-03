@@ -35,6 +35,7 @@ from recidiviz.airflow.dags.hooks.sftp_hook import (
     SFTP_SOCKET_PACKET_READ_TIMEOUT,
     RecidivizSFTPHook,
 )
+from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 
 _HOOK_MODULE = "recidiviz.airflow.dags.hooks.sftp_hook"
 _CONN_ID = "us_xx_sftp_conn_id"
@@ -106,10 +107,16 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         )
         self.mock_get_connection = self.get_connection_patcher.start()
 
+        self.project_id_patcher = patch(
+            f"{_HOOK_MODULE}.get_project_id", return_value=GCP_PROJECT_PRODUCTION
+        )
+        self.mock_get_project_id = self.project_id_patcher.start()
+
     def tearDown(self) -> None:
         self.transport_patcher.stop()
         self.from_transport_patcher.stop()
         self.get_connection_patcher.stop()
+        self.project_id_patcher.stop()
 
     def _get_connection(self, conn_id: str) -> Connection:
         self.assertEqual(_CONN_ID, conn_id)
@@ -434,3 +441,63 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         key_types = transports[0].get_security_options().key_types
         self.assertEqual("ssh-ed25519", key_types[0])
         self.assertIn("rsa-sha2-256", key_types)
+
+    def test_get_conn_enforced_without_host_key_raises_before_connecting(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+
+        with self.assertRaisesRegex(
+            ConnectionError, "No host_key configured for connection"
+        ):
+            self._build_hook().get_conn()
+
+        self.mock_transport_cls.assert_not_called()
+
+    def test_get_conn_enforced_matching_host_key_connects(self) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+        self._set_up_real_transport(presented_host_key=self.server_host_key)
+        self.connection = self._build_connection(
+            extra={
+                "private_key": _serialize_private_key(self.private_key),
+                "host_key": _host_key_extra(self.server_host_key),
+            }
+        )
+
+        with self.assertNoLogs(level=logging.WARNING):
+            client = self._build_hook().get_conn()
+
+        self.assertIs(self.mock_client, client)
+
+    def test_get_conn_enforced_mismatched_host_key_raises_before_auth(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+        self._set_up_real_transport(presented_host_key=self.other_host_key)
+        self.connection = self._build_connection(
+            extra={
+                "private_key": _serialize_private_key(self.private_key),
+                "host_key": _host_key_extra(self.server_host_key),
+            }
+        )
+
+        with patch.object(
+            paramiko.Transport, "auth_password"
+        ) as mock_auth_password, patch.object(
+            paramiko.Transport, "close"
+        ) as mock_close, self.assertRaises(
+            ConnectionError
+        ) as context:
+            self._build_hook().get_conn()
+
+        cause = context.exception.__cause__
+        self.assertIsInstance(cause, ConnectionError)
+        self.assertIn("SFTP host key mismatch for connection", str(cause))
+        self.assertIn(
+            f"[ssh-rsa {_openssh_sha256_fingerprint(self.other_host_key)}]",
+            str(cause),
+        )
+        paramiko.Transport.auth_publickey.assert_not_called()  # type: ignore[attr-defined]
+        mock_auth_password.assert_not_called()
+        self.mock_from_transport.assert_not_called()
+        mock_close.assert_called_once_with()

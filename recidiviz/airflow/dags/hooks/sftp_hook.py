@@ -24,7 +24,13 @@ import paramiko
 from airflow.providers.sftp.hooks.sftp import SFTPHook
 from paramiko.transport import Transport
 
+from recidiviz.airflow.dags.utils.environment import get_project_id
+from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.types import assert_type
+
+# Projects where a missing or mismatched SFTP host key blocks the connection instead
+# of only logging a warning.
+HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING}
 
 # Timeout set on the SFTPClient's socket (paramiko.Channel class). This timeout is used
 # each time the underlying socket is reading or writing a single packet (which is, at most,
@@ -80,10 +86,19 @@ class RecidivizSFTPHook(SFTPHook):
         """Retrieves the SFTP connection. This is overridden from the base class in order
         to support private key and password two-factor authentication. The server's host
         key is compared against the connection's `host_key` extra, which the base
-        SSHHook parses into self.host_key. A missing or mismatched key is logged but
-        does not block the connection.
+        SSHHook parses into self.host_key. In the projects listed in
+        HOST_KEY_ENFORCED_PROJECTS, a missing or mismatched key raises before any
+        credentials are sent; elsewhere it is logged and the connection proceeds.
         """
         if self.conn is None:
+            host_key_enforced = get_project_id() in HOST_KEY_ENFORCED_PROJECTS
+            if host_key_enforced and self.host_key is None:
+                raise ConnectionError(
+                    f"No host_key configured for connection [{self.ssh_conn_id}]. "
+                    "Host keys are enforced in this project, so the SFTP server "
+                    "cannot be verified and no connection was attempted."
+                )
+
             connection = self.get_connection(assert_type(self.ssh_conn_id, str))
             raw_private_key = connection.extra_dejson.get("private_key", None)
             private_key = (
@@ -114,7 +129,7 @@ class RecidivizSFTPHook(SFTPHook):
             try:
                 transport.connect()
                 if self.host_key is not None:
-                    self._log_host_key_audit(transport.get_remote_server_key())
+                    self._check_host_key(transport, host_key_enforced=host_key_enforced)
                 if private_key:
                     logging.info("starting public key auth flow...")
                     next_steps = transport.auth_publickey(connection.login, private_key)
@@ -153,7 +168,15 @@ class RecidivizSFTPHook(SFTPHook):
             self.conn = client
         return self.conn
 
-    def _log_host_key_audit(self, server_key: paramiko.PKey) -> None:
+    def _check_host_key(
+        self, transport: paramiko.Transport, *, host_key_enforced: bool
+    ) -> None:
+        """Compares the host key that |transport|'s server presented with the
+        configured host_key. It runs after key exchange and before authentication,
+        so on an enforced mismatch it closes |transport| and raises before the
+        password or private key signature reaches the server.
+        """
+        server_key = transport.get_remote_server_key()
         configured_key = assert_type(self.host_key, paramiko.PKey)
         if (
             server_key.get_name() == configured_key.get_name()
@@ -167,13 +190,21 @@ class RecidivizSFTPHook(SFTPHook):
                 configured_key.fingerprint,
             )
             return
+        mismatch = (
+            f"SFTP host key mismatch for connection [{self.ssh_conn_id}]: configured "
+            f"host_key is [{configured_key.get_name()} {configured_key.fingerprint}] "
+            f"but the server presented [{server_key.get_name()} "
+            f"{server_key.fingerprint}]."
+        )
+        if host_key_enforced:
+            transport.close()
+            raise ConnectionError(
+                f"{mismatch} Host keys are enforced in this project, so the "
+                "connection was closed before authentication. If the state "
+                "rotated its host key, confirm the new fingerprint with the state "
+                "out of band before updating the connection's host_key extra."
+            )
         logging.warning(
-            "SFTP host key mismatch for connection [%s]: configured host_key is "
-            "[%s %s] but the server presented [%s %s]. Connecting anyway because "
-            "host keys are not enforced yet.",
-            self.ssh_conn_id,
-            configured_key.get_name(),
-            configured_key.fingerprint,
-            server_key.get_name(),
-            server_key.fingerprint,
+            "%s Connecting anyway because host keys are not enforced in this project.",
+            mismatch,
         )
