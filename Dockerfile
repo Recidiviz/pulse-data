@@ -1,4 +1,4 @@
-FROM ubuntu:noble AS recidiviz-init
+FROM python:3.11-slim-trixie AS recidiviz-init
 ENV DEBIAN_FRONTEND=noninteractive
 # NOTE: It is is extremely important that we do not delete this
 # variable. One of our dependencies, dateparser, seems to require
@@ -13,10 +13,7 @@ ENV TZ=America/New_York
 # `apt upgrade` alone does not actually pick up new patches release to
 # release — this line's content is new, so it can't hit that cache.
 RUN apt-get update -y && apt-get install --only-upgrade -y libc6 libc-bin
-# Add a package repo to get archived python versions.
-RUN apt update -y && apt upgrade -y && \
-    apt install -y software-properties-common && \
-    add-apt-repository ppa:deadsnakes/ppa
+RUN apt update -y && apt upgrade -y
 RUN apt-get update -y && apt install -y \
     locales \
     git \
@@ -24,7 +21,6 @@ RUN apt-get update -y && apt install -y \
     libpq-dev \
     libgeos-dev \
     build-essential \
-    python3.11-dev \
     curl && rm -rf /var/lib/apt/lists/* && \
     apt-get clean
 # Install dependencies for pymssql 
@@ -36,7 +32,9 @@ RUN apt-get update -y && \
 RUN apt-get update -y && \
     apt-get install -y --only-upgrade libbrotli1 libbrotli-dev && \
     rm -rf /var/lib/apt/lists/*
-RUN locale-gen en_US.UTF-8
+# Debian's locale-gen ignores its arguments and builds only what is uncommented
+# in /etc/locale.gen, so without the sed the LC_ALL below is never generated.
+RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && locale-gen
 ENV LC_ALL=en_US.UTF-8
 ENV LC_CTYPE=en_US.UTF-8
 ENV LANG=en_US.UTF-8
@@ -58,18 +56,24 @@ WORKDIR /app
 
 FROM recidiviz-init AS recidiviz-dev
 USER root
+# lsb-release and gnupg used to arrive via software-properties-common, which the
+# base image no longer installs. The repo setup below needs both.
 RUN apt update -y &&    \
     apt install -y      \
     apt-transport-https \
+    gnupg               \
     iproute2            \
+    lsb-release         \
     npm                 \
     vim                 \
     wget
+# Debian 13 ships apt 3.0, which removed apt-key, so dearmor the key into
+# /usr/share/keyrings directly and point signed-by at it.
 RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg]"              \
     "http://packages.cloud.google.com/apt cloud-sdk main" |             \
     tee -a /etc/apt/sources.list.d/google-cloud-sdk.list &&                  \
-    curl https://packages.cloud.google.com/apt/doc/apt-key.gpg |             \
-    apt-key --keyring /usr/share/keyrings/cloud.google.gpg add /dev/stdin && \
+    curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg |       \
+    gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg &&                 \
     apt-get update -y && apt-get install google-cloud-cli -y
 RUN wget -O /dev/stdout https://apt.releases.hashicorp.com/gpg             | \
     gpg --dearmor                                                          | \
@@ -84,8 +88,9 @@ RUN wget -O /dev/stdout https://apt.releases.hashicorp.com/gpg             | \
     apt-mark hold terraform
 # Install postgres to be used by tests that need to write to a database from multiple threads.
 ARG PG_VERSION=18
-RUN wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add - && \
-    echo "deb http://apt.postgresql.org/pub/repos/apt/ `lsb_release -cs`-pgdg main" | tee /etc/apt/sources.list.d/pgdg.list && \
+RUN wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | \
+    gpg --dearmor -o /usr/share/keyrings/pgdg.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt/ `lsb_release -cs`-pgdg main" | tee /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && apt-get install postgresql-${PG_VERSION} -y
 ENV PATH=/usr/lib/postgresql/${PG_VERSION}/bin/:$PATH
 RUN apt-get update -y && apt-get upgrade -y
