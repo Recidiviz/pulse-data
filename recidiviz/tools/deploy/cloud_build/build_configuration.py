@@ -221,7 +221,10 @@ def create_deployment_build_api_obj(
     for secret_name, env_name in build_configuration.secrets.items():
         available_secrets.secret_manager.append(
             SecretManagerSecret(
-                version_name=f"projects/$_PROJECT_ID/secrets/{secret_name}/versions/latest",
+                # Use the project id directly rather than the _PROJECT_ID
+                # substitution: Terraform-managed triggers built from these
+                # configs don't all define _PROJECT_ID.
+                version_name=f"projects/{deployment_context.project_id}/secrets/{secret_name}/versions/latest",
                 env=env_name,
             )
         )

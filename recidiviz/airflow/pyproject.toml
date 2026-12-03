@@ -513,7 +513,6 @@ packages = ["dags"]
 
 [tool.uv]
 required-version = ">=0.11.8"
-index-url = "https://pypi.org/simple"
 exclude-newer = "7 days"
 # certifi 2026.10.19 removes the emSign root CA in response to the eMudhra
 # certificate incident. It was published 2026-10-20, so the rolling
@@ -526,3 +525,14 @@ exclude-newer-package = { certifi = "2026-10-22T00:00:00Z", pip = "2026-10-22T00
 # relaxes it to <14. Safe to delete once the Composer image ships a Beam release that allows
 # pillow>=13.
 override-dependencies = ["pillow>=13.0.0"]
+
+# Resolve and download every package through StepSecurity's PyPI proxy. It takes
+# one shared basic-auth credential, which uv reads from
+# UV_INDEX_STEPSECURITY_USERNAME and UV_INDEX_STEPSECURITY_PASSWORD, or from the
+# uv auth login store that initial_setup.sh fills in. authenticate = "always"
+# makes a missing credential fail up front rather than as a 401 mid-resolve.
+[[tool.uv.index]]
+name = "stepsecurity"
+url = "https://registry.stepsecurity.io/python/simple"
+default = true
+authenticate = "always"

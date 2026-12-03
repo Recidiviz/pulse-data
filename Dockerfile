@@ -95,7 +95,14 @@ COPY pyproject.toml /app/
 COPY uv.lock /app/
 # --no-install-project avoids installing the project itself (source code isn't copied yet)
 # --python specifies Python 3.11 since the system default may be different
-RUN uv sync --all-extras --frozen --no-install-project --python python3.11
+# The StepSecurity registry credential arrives as BuildKit secrets, which exist only
+# for this RUN and never land in a layer or the pushed build cache. mode=0444 lets the
+# non-root recidiviz user read them.
+RUN --mount=type=secret,id=uv_index_username,required=true,mode=0444 \
+    --mount=type=secret,id=uv_index_password,required=true,mode=0444 \
+    UV_INDEX_STEPSECURITY_USERNAME="$(cat /run/secrets/uv_index_username)" \
+    UV_INDEX_STEPSECURITY_PASSWORD="$(cat /run/secrets/uv_index_password)" \
+    uv sync --all-extras --frozen --no-install-project --python python3.11
 EXPOSE 8888
 
 # Pin this stage to the native build platform so it always runs on the host
@@ -123,12 +130,21 @@ COPY --chown=recidiviz uv.lock /app/
 # --frozen ensures we use exactly what's in the lock file without updating it
 # --no-install-project avoids installing the project itself (source code isn't copied yet)
 # --python specifies Python 3.11 since the system default may be different
-RUN uv sync --frozen --no-install-project --python python3.11
+# See the recidiviz-dev stage for how the registry credential secrets are used.
+RUN --mount=type=secret,id=uv_index_username,required=true,mode=0444 \
+    --mount=type=secret,id=uv_index_password,required=true,mode=0444 \
+    UV_INDEX_STEPSECURITY_USERNAME="$(cat /run/secrets/uv_index_username)" \
+    UV_INDEX_STEPSECURITY_PASSWORD="$(cat /run/secrets/uv_index_password)" \
+    uv sync --frozen --no-install-project --python python3.11
 # Add the rest of the application code once all dependencies are installed
 COPY --chown=recidiviz . /app
 # Install the project itself now that its source is here. The lock file records it
 # as an editable install, which needs the hatchling build backend from the package index. 
-RUN uv sync --frozen --python python3.11
+RUN --mount=type=secret,id=uv_index_username,required=true,mode=0444 \
+    --mount=type=secret,id=uv_index_password,required=true,mode=0444 \
+    UV_INDEX_STEPSECURITY_USERNAME="$(cat /run/secrets/uv_index_username)" \
+    UV_INDEX_STEPSECURITY_PASSWORD="$(cat /run/secrets/uv_index_password)" \
+    uv sync --frozen --python python3.11
 # Add the built Admin Panel frontend to the image
 COPY --chown=recidiviz --from=admin-panel-build /usr/admin-panel/build /app/frontends/admin-panel/build
 # Add the current commit SHA as an env variable

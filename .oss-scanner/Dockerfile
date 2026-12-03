@@ -47,8 +47,19 @@ COPY --chown=recidiviz . /src
 WORKDIR /src
 USER recidiviz
 
-# --frozen installs exactly what uv.lock pins. --all-extras adds the test and lint tools.
-RUN uv sync --all-extras --frozen --python python3.11
+# uv.lock points at the StepSecurity registry, which needs a credential the scanner can't
+# pass in. Export the lock as a hash-pinned requirements file and install it from public
+# PyPI, which serves byte-identical files. --require-hashes makes any mismatch fail, and
+# --no-deps installs exactly the locked set rather than re-resolving it, so pyproject's
+# override-dependencies still apply. --no-config skips the registry index in pyproject.toml.
+# --all-extras adds the test and lint tools.
+RUN uv export --frozen --all-extras --no-emit-project --format requirements-txt \
+      -o /tmp/requirements.txt \
+    && uv venv --no-config --python python3.11 /src/.venv \
+    && uv pip install --no-config --python /src/.venv \
+      --index-url https://pypi.org/simple --require-hashes --no-deps -r /tmp/requirements.txt \
+    && uv pip install --no-config --python /src/.venv --no-deps -e /src \
+    && rm /tmp/requirements.txt
 ENV PATH=/src/.venv/bin:$PATH
 
 # Run one cheap test package so a broken image shows up in the build log, without letting a

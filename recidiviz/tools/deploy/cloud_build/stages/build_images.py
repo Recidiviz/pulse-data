@@ -27,6 +27,7 @@ from recidiviz.tools.deploy.cloud_build.build_configuration import (
     BuildConfiguration,
     DeploymentContext,
     build_step_for_shell_command,
+    secret_substitution_name,
 )
 from recidiviz.tools.deploy.cloud_build.constants import (
     BUILDER_ALPINE,
@@ -35,7 +36,12 @@ from recidiviz.tools.deploy.cloud_build.constants import (
     IMAGE_BUILD_DEPENDENCIES,
     IMAGE_BUILD_PLATFORMS,
     IMAGE_DOCKERFILES,
+    IMAGE_KINDS_USING_PYPI_REGISTRY,
     PLATFORM_LINUX_ARM64,
+    STEPSECURITY_REGISTRY_PASSWORD_SECRET_NAME,
+    STEPSECURITY_REGISTRY_USERNAME_SECRET_NAME,
+    UV_INDEX_PASSWORD_DOCKER_SECRET_ID,
+    UV_INDEX_USERNAME_DOCKER_SECRET_ID,
 )
 from recidiviz.tools.deploy.cloud_build.deployment_stage_interface import (
     DeploymentStageInterface,
@@ -44,6 +50,13 @@ from recidiviz.utils.params import str_to_list
 from recidiviz.utils.types import assert_type
 
 DOCKER_CREDENTIAL_PATH = "/workspace/gcloud"
+
+# Maps each BuildKit secret id that the Dockerfiles mount to the Secret Manager
+# secret whose value it carries.
+_PYPI_REGISTRY_DOCKER_SECRET_IDS_BY_SECRET_NAME = {
+    STEPSECURITY_REGISTRY_USERNAME_SECRET_NAME: UV_INDEX_USERNAME_DOCKER_SECRET_ID,
+    STEPSECURITY_REGISTRY_PASSWORD_SECRET_NAME: UV_INDEX_PASSWORD_DOCKER_SECRET_ID,
+}
 
 # Downloads the docker-credential-gcr binary which configures a Docker credential helper that allows us to
 # authenticate with Artifact Registry for pulling / pushing images
@@ -144,6 +157,19 @@ def _generate_build_image_build_step(
         # Target the specified multi-stage build stage when applicable
         build_and_push_image_command += f"--target={build_stage} "
 
+    uses_pypi_registry = repository.image_kind in IMAGE_KINDS_USING_PYPI_REGISTRY
+    if uses_pypi_registry:
+        # Name the env var holding each value rather than the value itself, so the
+        # credential stays out of the command line and build logs.
+        for (
+            secret_name,
+            docker_secret_id,
+        ) in _PYPI_REGISTRY_DOCKER_SECRET_IDS_BY_SECRET_NAME.items():
+            build_and_push_image_command += (
+                f"--secret id={docker_secret_id},"
+                f"env={secret_substitution_name(secret_name)} "
+            )
+
     wait_for_steps = [_DOWNLOAD_DOCKER_CREDENTIAL_BUILD_STEP.id]
     if needs_arm64:
         wait_for_steps.append(_SETUP_QEMU_BUILD_STEP.id)
@@ -169,6 +195,14 @@ def _generate_build_image_build_step(
             id_=_build_step_id_for_repository(repository),
             wait_for=[create_build_context.id, *extra_build_wait_for_steps],
             command=build_and_push_image_command,
+            secret_env=(
+                [
+                    secret_substitution_name(secret_name)
+                    for secret_name in _PYPI_REGISTRY_DOCKER_SECRET_IDS_BY_SECRET_NAME
+                ]
+                if uses_pypi_registry
+                else None
+            ),
         ),
     ]
 
@@ -247,8 +281,18 @@ class BuildImages(DeploymentStageInterface):
             else BuildOptions.MachineType.E2_HIGHCPU_8
         )
 
+        secrets = (
+            {
+                secret_name: secret_substitution_name(secret_name)
+                for secret_name in _PYPI_REGISTRY_DOCKER_SECRET_IDS_BY_SECRET_NAME
+            }
+            if images_set & IMAGE_KINDS_USING_PYPI_REGISTRY
+            else {}
+        )
+
         return BuildConfiguration(
             steps=build_steps,
+            secrets=secrets,
             uses_source=True,
             machine_type=assert_type(machine_type, BuildOptions.MachineType),
         )

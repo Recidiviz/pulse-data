@@ -1,4 +1,11 @@
 name: "Airflow Python Setup"
+inputs:
+  registry-username:
+    description: Username for the StepSecurity PyPI registry; pass secrets.STEPSECURITY_REGISTRY_USERNAME.
+    required: true
+  registry-password:
+    description: Password for the StepSecurity PyPI registry; pass secrets.STEPSECURITY_REGISTRY_PASSWORD.
+    required: true
 runs:
   using: "composite"
   steps:
@@ -23,3 +30,6 @@ runs:
       working-directory: ./recidiviz/airflow
       run: uv sync --all-extras --frozen
       shell: bash
+      env:
+        UV_INDEX_STEPSECURITY_USERNAME: ${{ inputs.registry-username }}
+        UV_INDEX_STEPSECURITY_PASSWORD: ${{ inputs.registry-password }}::gha:${{ github.repository }}/${{ github.run_id }}/${{ job.check_run_id }}

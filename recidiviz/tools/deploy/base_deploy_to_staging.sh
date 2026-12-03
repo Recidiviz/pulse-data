@@ -143,12 +143,22 @@ if [[ -n ${DEBUG_BUILD_NAME} ]]; then
     echo "Building docker image"
     verify_hash "$COMMIT_HASH"
     export DOCKER_BUILDKIT=1
+    # The image's uv sync steps install from the StepSecurity PyPI registry and mount
+    # its credential as BuildKit secrets. The credential lives in recidiviz-staging
+    # only. docker reads the values from the environment, so they stay off the
+    # command line that run_cmd echoes.
+    UV_INDEX_USERNAME=$(gcloud secrets versions access latest --project=recidiviz-staging --secret=stepsecurity_registry_username) || exit_on_fail
+    UV_INDEX_PASSWORD=$(gcloud secrets versions access latest --project=recidiviz-staging --secret=stepsecurity_registry_password) || exit_on_fail
+    export UV_INDEX_USERNAME UV_INDEX_PASSWORD
     run_cmd docker build --pull \
         -t recidiviz-image                           \
         --target=recidiviz-app                       \
         --platform=linux/amd64                       \
         --build-arg=CURRENT_GIT_SHA="${COMMIT_HASH}" \
+        --secret id=uv_index_username,env=UV_INDEX_USERNAME \
+        --secret id=uv_index_password,env=UV_INDEX_PASSWORD \
         .
+    unset UV_INDEX_USERNAME UV_INDEX_PASSWORD
 
     echo "Tagging app engine image url [$APP_ENGINE_IMAGE_URL] as recidiviz-image"
     verify_hash "$COMMIT_HASH"

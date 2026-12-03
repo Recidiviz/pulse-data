@@ -74,4 +74,28 @@ IMAGE_BUILD_DEPENDENCIES: dict[ImageKind, list[ImageKind]] = {
     ImageKind.CASE_TRIAGE_PATHWAYS: [ImageKind.RECIDIVIZ_BASE],
 }
 
+# Secret Manager secrets holding the shared credential for the StepSecurity PyPI
+# registry that uv installs packages from. They exist in recidiviz-staging only;
+# see recidiviz/tools/deploy/terraform/stepsecurity-registry.tf.
+STEPSECURITY_REGISTRY_USERNAME_SECRET_NAME = (
+    "stepsecurity_registry_username"  # nosec B105
+)
+STEPSECURITY_REGISTRY_PASSWORD_SECRET_NAME = (
+    "stepsecurity_registry_password"  # nosec B105
+)
+
+# BuildKit secret ids that Dockerfiles mount to read that credential during uv sync.
+# Dockerfile, Dockerfile.recidiviz-base, the Makefile docker-build targets, and
+# .github/workflows/docker-test.yml spell these out too and must match.
+UV_INDEX_USERNAME_DOCKER_SECRET_ID = "uv_index_username"  # nosec B105
+UV_INDEX_PASSWORD_DOCKER_SECRET_ID = "uv_index_password"  # nosec B105
+
+# Images whose Dockerfile runs uv sync and so needs the registry credential.
+# CASE_TRIAGE_PATHWAYS builds FROM RECIDIVIZ_BASE and installs nothing itself, and
+# the Dataflow images install with pip from public PyPI.
+IMAGE_KINDS_USING_PYPI_REGISTRY: set[ImageKind] = {
+    ImageKind.APP_ENGINE,
+    ImageKind.RECIDIVIZ_BASE,
+}
+
 RECIDIVIZ_SOURCE_VOLUME = Volume(name="git-source", path="/app/recidiviz/")

@@ -182,6 +182,64 @@ class DeploymentStepRunnerTest(unittest.TestCase):
                 build_command,
             )
 
+    def test_uv_image_build_mounts_registry_credential_secrets(self) -> None:
+        with local_project_id_override(GCP_PROJECT_STAGING):
+            build = BuildImages().configure_build(
+                DeploymentContext(
+                    project_id="test-project",
+                    commit_ref="1a2b3c4d",
+                    version_tag="v1.0",
+                    stage="Stage",
+                ),
+                argparse.Namespace(
+                    images=[ImageKind.APP_ENGINE], cache_scope_key="$BRANCH_NAME"
+                ),
+            )
+            build_step = next(s for s in build.steps if s.id == "build-appengine")
+            build_command = " ".join(build_step.args)
+
+            self.assertIn(
+                "--secret id=uv_index_username,env=_STEPSECURITY_REGISTRY_USERNAME",
+                build_command,
+            )
+            self.assertIn(
+                "--secret id=uv_index_password,env=_STEPSECURITY_REGISTRY_PASSWORD",
+                build_command,
+            )
+            self.assertEqual(
+                [
+                    "_STEPSECURITY_REGISTRY_USERNAME",
+                    "_STEPSECURITY_REGISTRY_PASSWORD",
+                ],
+                list(build_step.secret_env),
+            )
+            self.assertEqual(
+                {
+                    "stepsecurity_registry_username": "_STEPSECURITY_REGISTRY_USERNAME",
+                    "stepsecurity_registry_password": "_STEPSECURITY_REGISTRY_PASSWORD",
+                },
+                build.secrets,
+            )
+
+    def test_pip_image_build_does_not_request_registry_credential(self) -> None:
+        with local_project_id_override(GCP_PROJECT_STAGING):
+            build = BuildImages().configure_build(
+                DeploymentContext(
+                    project_id="test-project",
+                    commit_ref="1a2b3c4d",
+                    version_tag="v1.0",
+                    stage="Stage",
+                ),
+                argparse.Namespace(
+                    images=[ImageKind.DATAFLOW], cache_scope_key="$BRANCH_NAME"
+                ),
+            )
+            build_step = next(s for s in build.steps if s.id == "build-dataflow")
+
+            self.assertNotIn("--secret", " ".join(build_step.args))
+            self.assertEqual([], list(build_step.secret_env))
+            self.assertEqual({}, build.secrets)
+
     def test_all_image_kinds_have_build_platforms(self) -> None:
         """Every ImageKind must have an entry in IMAGE_BUILD_PLATFORMS."""
         for image_kind in ImageKind:

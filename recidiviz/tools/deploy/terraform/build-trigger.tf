@@ -35,6 +35,16 @@ resource "google_cloudbuild_trigger" "staging_release_build_trigger" {
   }
 
   build {
+    available_secrets {
+      dynamic "secret_manager" {
+        for_each = local.image_build_config.available_secrets.secret_manager
+        content {
+          env          = secret_manager.value.env
+          version_name = secret_manager.value.version_name
+        }
+      }
+    }
+
     dynamic "step" {
       for_each = local.image_build_config.steps
       content {
@@ -43,6 +53,7 @@ resource "google_cloudbuild_trigger" "staging_release_build_trigger" {
         args       = lookup(step.value, "args", null)
         entrypoint = lookup(step.value, "entrypoint", null)
         env        = lookup(step.value, "env", null)
+        secret_env = lookup(step.value, "secret_env", null)
         wait_for   = lookup(step.value, "wait_for", null)
 
         dynamic "volumes" {

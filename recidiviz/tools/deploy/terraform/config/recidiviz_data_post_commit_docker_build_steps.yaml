@@ -43,11 +43,14 @@ steps:
       - CACHE_SCOPE_KEY=$BRANCH_NAME
     args:
       - -c
-      - 'export PATH="/workspace/gcloud:$${PATH}" && /workspace/gcloud/docker-credential-gcr configure-docker --registries=us-docker.pkg.dev && SAFE_CACHE_SCOPE_KEY=$$(echo "$$CACHE_SCOPE_KEY" | tr "/." "--") && docker buildx build . -f Dockerfile --builder appengine --tag=us-docker.pkg.dev/$PROJECT_ID/appengine/build:$COMMIT_SHA --cache-to type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-$${SAFE_CACHE_SCOPE_KEY},mode=max --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-$${SAFE_CACHE_SCOPE_KEY} --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-main --push --platform=linux/amd64,linux/arm64 --target=recidiviz-app '
+      - 'export PATH="/workspace/gcloud:$${PATH}" && /workspace/gcloud/docker-credential-gcr configure-docker --registries=us-docker.pkg.dev && SAFE_CACHE_SCOPE_KEY=$$(echo "$$CACHE_SCOPE_KEY" | tr "/." "--") && docker buildx build . -f Dockerfile --builder appengine --tag=us-docker.pkg.dev/$PROJECT_ID/appengine/build:$COMMIT_SHA --cache-to type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-$${SAFE_CACHE_SCOPE_KEY},mode=max --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-$${SAFE_CACHE_SCOPE_KEY} --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/appengine/build:cache-main --push --platform=linux/amd64,linux/arm64 --target=recidiviz-app --secret id=uv_index_username,env=_STEPSECURITY_REGISTRY_USERNAME --secret id=uv_index_password,env=_STEPSECURITY_REGISTRY_PASSWORD '
     id: build-appengine
     wait_for:
       - create-build-context-appengine
     entrypoint: sh
+    secret_env:
+      - _STEPSECURITY_REGISTRY_USERNAME
+      - _STEPSECURITY_REGISTRY_PASSWORD
   - name: gcr.io/cloud-builders/docker
     args:
       - buildx
@@ -64,11 +67,14 @@ steps:
       - CACHE_SCOPE_KEY=$BRANCH_NAME
     args:
       - -c
-      - 'export PATH="/workspace/gcloud:$${PATH}" && /workspace/gcloud/docker-credential-gcr configure-docker --registries=us-docker.pkg.dev && SAFE_CACHE_SCOPE_KEY=$$(echo "$$CACHE_SCOPE_KEY" | tr "/." "--") && docker buildx build . -f Dockerfile.recidiviz-base --builder recidiviz-base --tag=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:$COMMIT_SHA --cache-to type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-$${SAFE_CACHE_SCOPE_KEY},mode=max --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-$${SAFE_CACHE_SCOPE_KEY} --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-main --push --platform=linux/amd64,linux/arm64 '
+      - 'export PATH="/workspace/gcloud:$${PATH}" && /workspace/gcloud/docker-credential-gcr configure-docker --registries=us-docker.pkg.dev && SAFE_CACHE_SCOPE_KEY=$$(echo "$$CACHE_SCOPE_KEY" | tr "/." "--") && docker buildx build . -f Dockerfile.recidiviz-base --builder recidiviz-base --tag=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:$COMMIT_SHA --cache-to type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-$${SAFE_CACHE_SCOPE_KEY},mode=max --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-$${SAFE_CACHE_SCOPE_KEY} --cache-from type=registry,ref=us-docker.pkg.dev/$PROJECT_ID/recidiviz-base/build:cache-main --push --platform=linux/amd64,linux/arm64 --secret id=uv_index_username,env=_STEPSECURITY_REGISTRY_USERNAME --secret id=uv_index_password,env=_STEPSECURITY_REGISTRY_PASSWORD '
     id: build-recidiviz-base
     wait_for:
       - create-build-context-recidiviz-base
     entrypoint: sh
+    secret_env:
+      - _STEPSECURITY_REGISTRY_USERNAME
+      - _STEPSECURITY_REGISTRY_PASSWORD
   - name: gcr.io/cloud-builders/docker
     args:
       - buildx
@@ -104,3 +110,9 @@ tags:
   - $COMMIT_SHA
   - $COMMIT_SHA
   - BuildImages
+available_secrets:
+  secret_manager:
+    - version_name: projects/$PROJECT_ID/secrets/stepsecurity_registry_username/versions/latest
+      env: _STEPSECURITY_REGISTRY_USERNAME
+    - version_name: projects/$PROJECT_ID/secrets/stepsecurity_registry_password/versions/latest
+      env: _STEPSECURITY_REGISTRY_PASSWORD

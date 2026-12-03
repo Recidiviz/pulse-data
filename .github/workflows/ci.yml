@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - name: Airflow Python Setup
         uses: ./.github/actions/airflow-python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Run airflow tests in parallel
         working-directory: ./recidiviz/airflow
         run: |
@@ -46,6 +49,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-python-airflow-mypy
       - name: Airflow Python Setup
         uses: ./.github/actions/airflow-python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Airflow Mypy
         working-directory: ./recidiviz/airflow
         run: uv run mypy . --cache-dir ${{ github.workspace }}/.cache/airflow-mypy
@@ -63,6 +69,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Check uv is locked
         run: uv lock --check
       - name: Check uv is synced
@@ -86,6 +95,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Pull emulator Docker image
         run: uv run python -m recidiviz.tests.utils.big_query_emulator_control pull_image
       - name: Run unittests
@@ -115,6 +127,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Pull emulator Docker image
         run: uv run python -m recidiviz.tests.utils.big_query_emulator_control pull_image
       - name: Load view graph to emulator
@@ -154,6 +169,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-python-pylint
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Pylint
         run: uv run --no-sync ./recidiviz/tools/lint/run_pylint.sh
         env:
@@ -176,6 +194,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-python-mypy
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Mypy
         run: uv run mypy recidiviz --cache-dir ${{ github.workspace }}/.cache/mypy
 
@@ -196,6 +217,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-python-black
       - name: Python Setup
         uses: ./.github/actions/python-setup
+        with:
+          registry-username: ${{ secrets.STEPSECURITY_REGISTRY_USERNAME }}
+          registry-password: ${{ secrets.STEPSECURITY_REGISTRY_PASSWORD }}
       - name: Black
         run: uv run black . --check
         env:

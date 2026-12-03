@@ -82,7 +82,14 @@ WORKDIR /app
 # --frozen ensures we use exactly what's in the lock file without updating it
 # --no-install-project avoids installing the project itself (source code isn't copied yet)
 # --python specifies Python 3.11 since the system default may be different
-RUN uv sync --frozen --no-install-project --python python3.11 $(if [ "$DEV_MODE" = "True" ]; then echo "--all-extras"; fi)
+# The StepSecurity registry credential arrives as BuildKit secrets, which exist only
+# for this RUN and never land in a layer or the pushed build cache. mode=0444 lets the
+# non-root recidiviz user read them.
+RUN --mount=type=secret,id=uv_index_username,required=true,mode=0444 \
+    --mount=type=secret,id=uv_index_password,required=true,mode=0444 \
+    UV_INDEX_STEPSECURITY_USERNAME="$(cat /run/secrets/uv_index_username)" \
+    UV_INDEX_STEPSECURITY_PASSWORD="$(cat /run/secrets/uv_index_password)" \
+    uv sync --frozen --no-install-project --python python3.11 $(if [ "$DEV_MODE" = "True" ]; then echo "--all-extras"; fi)
 
 # Add the current commit SHA as an env variable
 ARG CURRENT_GIT_SHA=""
