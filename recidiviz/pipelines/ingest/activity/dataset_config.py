@@ -19,6 +19,7 @@ from typing import Optional
 
 from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 
 
 def ingest_view_materialization_results_dataset(
@@ -46,6 +47,20 @@ def normalized_state_dataset_for_state_code(
     stored.
     """
     base_dataset = f"{state_code.value.lower()}_normalized_state"
+    if not sandbox_dataset_prefix:
+        return base_dataset
+    return BigQueryAddressOverrides.format_sandbox_dataset(
+        sandbox_dataset_prefix, base_dataset
+    )
+
+
+def activity_dropped_identities_dataset_for_tenant(
+    tenant: Tenant, sandbox_dataset_prefix: str | None = None
+) -> str:
+    """Where the activity ingest pipeline records the identities it
+    dropped and staff references it cleared.
+    """
+    base_dataset = f"{tenant.value.lower()}_activity_dropped_identities"
     if not sandbox_dataset_prefix:
         return base_dataset
     return BigQueryAddressOverrides.format_sandbox_dataset(

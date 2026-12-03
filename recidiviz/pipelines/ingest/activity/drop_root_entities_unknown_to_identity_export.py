@@ -26,7 +26,6 @@ import apache_beam as beam
 import attr
 from apache_beam.metrics import Metrics
 
-from recidiviz.common import attr_validators
 from recidiviz.common.attr_utils import is_optional_type
 from recidiviz.persistence.entity.activity.entities import StateStaff
 from recidiviz.persistence.entity.base_entity import (
@@ -46,6 +45,10 @@ from recidiviz.pipelines.ingest.activity.associate_with_primary_keys import (
     MERGED_ROOT_ENTITIES_WITH_DATES,
     PRIMARY_KEYS,
     JoinedRootEntitiesElement,
+)
+from recidiviz.pipelines.ingest.activity.identity_export_drop import (
+    ClearedStaffReferenceRecord,
+    DroppedRootEntityRecord,
 )
 from recidiviz.pipelines.ingest.types import (
     ExternalIdKey,
@@ -67,63 +70,6 @@ CLEARED_STAFF_REFERENCE_RECORDS = "cleared_staff_reference_records"
 _DROPPED_TAG = "dropped"
 _CLEARED_TAG = "cleared"
 _KEPT_TAG = "kept"
-
-
-@attr.define(frozen=True, kw_only=True)
-class DroppedRootEntityRecord:
-    """Records one dropped fragment row. A fragment row is the entity tree one
-    ingest view produced for one external ID at one upper-bound date; it is
-    dropped when the identity export holds no primary key for that external ID,
-    meaning the identity service rejected that person or staff member."""
-
-    external_id: str = attr.ib(validator=attr_validators.is_str)
-    """External ID of the dropped fragment."""
-
-    id_type: str = attr.ib(validator=attr_validators.is_str)
-    """ID type of the dropped fragment's external ID."""
-
-    upper_bound_date: float = attr.ib(validator=attr_validators.is_float)
-    """Upper-bound date (as a UTC timestamp) of the dropped fragment row."""
-
-    ingest_view_name: str = attr.ib(validator=attr_validators.is_str)
-    """Ingest view that produced the dropped fragment row."""
-
-    root_entity_class_name: str = attr.ib(validator=attr_validators.is_str)
-    """Class name of the dropped root entity (StatePerson or StateStaff)."""
-
-
-@attr.define(frozen=True, kw_only=True)
-class ClearedStaffReferenceRecord:
-    """Records one reference to a dropped staff external ID cleared from a
-    surviving root entity's tree, so normalization does not raise on a staff
-    reference it cannot resolve."""
-
-    staff_external_id: str = attr.ib(validator=attr_validators.is_str)
-    """External ID of the dropped staff member the cleared reference pointed to."""
-
-    staff_external_id_type: str = attr.ib(validator=attr_validators.is_str)
-    """ID type of the dropped staff member's external ID."""
-
-    referencing_external_id: str = attr.ib(validator=attr_validators.is_str)
-    """External ID under which the surviving root entity's fragment was keyed."""
-
-    referencing_id_type: str = attr.ib(validator=attr_validators.is_str)
-    """ID type of the surviving fragment's external ID."""
-
-    upper_bound_date: float = attr.ib(validator=attr_validators.is_float)
-    """Upper-bound date (as a UTC timestamp) of the fragment row the reference
-    was cleared from."""
-
-    ingest_view_name: str = attr.ib(validator=attr_validators.is_str)
-    """Ingest view that produced the fragment row the reference was cleared from."""
-
-    entity_class_name: str = attr.ib(validator=attr_validators.is_str)
-    """Class name of the entity that carried the cleared reference."""
-
-    was_entity_pruned: bool = attr.ib(validator=attr_validators.is_bool)
-    """Whether the whole referencing entity was pruned from its parent (True,
-    for entities whose staff reference is required and non-nullable) or only the
-    reference fields were nulled out (False)."""
 
 
 class DropRootEntitiesUnknownToIdentityExport(beam.PTransform):

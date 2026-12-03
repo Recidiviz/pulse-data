@@ -82,6 +82,10 @@ class TestIngestPipelineParameters(unittest.TestCase):
         self.assertEqual(
             "us_oz_normalized_state", pipeline_parameters.normalized_output
         )
+        self.assertEqual(
+            "us_oz_activity_dropped_identities",
+            pipeline_parameters.dropped_identities_output,
+        )
         self.assertFalse(pipeline_parameters.is_sandbox_pipeline)
         self.assertFalse(pipeline_parameters.pre_normalization_only)
 
@@ -124,6 +128,10 @@ class TestIngestPipelineParameters(unittest.TestCase):
         )
         self.assertEqual(
             "my_prefix_us_oz_state", pipeline_parameters.pre_normalization_output
+        )
+        self.assertEqual(
+            "my_prefix_us_oz_activity_dropped_identities",
+            pipeline_parameters.dropped_identities_output,
         )
         self.assertTrue(pipeline_parameters.is_sandbox_pipeline)
 

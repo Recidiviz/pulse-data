@@ -30,6 +30,7 @@ from recidiviz.ingest.direct.activity_pipeline_identity_source import (
 from recidiviz.ingest.direct.dataset_config import raw_tables_dataset_for_region
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.pipelines.ingest.activity.dataset_config import (
+    activity_dropped_identities_dataset_for_tenant,
     ingest_view_materialization_results_dataset,
     normalized_state_dataset_for_state_code,
     state_dataset_for_state_code,
@@ -87,6 +88,14 @@ class IngestPipelineParameters(PipelineParameters):
         return self.get_output_dataset(
             default_dataset_id=normalized_state_dataset_for_state_code(
                 StateCode(self.state_code)
+            )
+        )
+
+    @property
+    def dropped_identities_output(self) -> str:
+        return self.get_output_dataset(
+            default_dataset_id=activity_dropped_identities_dataset_for_tenant(
+                Tenant(assert_type(self.tenant, str))
             )
         )
 
@@ -193,4 +202,5 @@ class IngestPipelineParameters(PipelineParameters):
             "ingest_view_results_output",
             "pre_normalization_output",
             "normalized_output",
+            "dropped_identities_output",
         ]

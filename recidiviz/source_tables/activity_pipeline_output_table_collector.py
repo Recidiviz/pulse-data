@@ -18,6 +18,7 @@
 outputs.
 """
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct import direct_ingest_regions
 from recidiviz.ingest.direct.ingest_mappings.activity_ingest_view_manifest_compiler_delegate import (
     ActivityIngestViewManifestCompilerDelegate,
@@ -27,6 +28,7 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest_collector impo
 )
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
     get_direct_ingest_states_existing_in_env,
+    get_direct_ingest_tenants_existing_in_env,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
 from recidiviz.persistence.entity.activity import entities, normalized_entities
@@ -34,9 +36,14 @@ from recidiviz.persistence.entity.entities_bq_schema import (
     get_bq_schema_for_entities_module,
 )
 from recidiviz.pipelines.ingest.activity.dataset_config import (
+    activity_dropped_identities_dataset_for_tenant,
     ingest_view_materialization_results_dataset,
     normalized_state_dataset_for_state_code,
     state_dataset_for_state_code,
+)
+from recidiviz.pipelines.ingest.activity.identity_export_drop import (
+    IDENTITY_EXPORT_DROP_TABLE_ID,
+    identity_export_drop_schema_fields,
 )
 from recidiviz.pipelines.pipeline_names import INGEST_PIPELINE_NAME
 from recidiviz.source_tables.ingest_pipeline_output_helpers import (
@@ -131,6 +138,36 @@ def build_normalized_state_output_source_table_collection(
     return collection
 
 
+def build_activity_dropped_identities_source_table_collection(
+    tenant: Tenant,
+) -> SourceTableCollection:
+    """Build the source table collection for the us_xx_activity_dropped_identities
+    ingest pipeline output dataset for a given tenant.
+    """
+    collection = SourceTableCollection(
+        update_groups=CALC_UPDATE_GROUPS,
+        dataset_id=activity_dropped_identities_dataset_for_tenant(tenant),
+        update_config=SourceTableCollectionUpdateConfig.regenerable(),
+        labels=[
+            DataflowPipelineOutputSourceTableLabel(INGEST_PIPELINE_NAME),
+            StateSpecificSourceTableLabel(state_code=tenant.to_state_code()),
+        ],
+        description=(
+            f"Records the rows the ingest pipeline for {tenant.value} dropped, "
+            f"and the staff references it cleared."
+        ),
+    )
+    collection.add_source_table(
+        table_id=IDENTITY_EXPORT_DROP_TABLE_ID,
+        schema_fields=identity_export_drop_schema_fields(),
+        description=(
+            "Records the fragment rows the ingest pipeline dropped and the staff "
+            "references it cleared, from the latest run only."
+        ),
+    )
+    return collection
+
+
 def _build_ingest_view_results_output_source_table_collections() -> list[
     SourceTableCollection
 ]:
@@ -166,4 +203,8 @@ def build_activity_pipeline_output_source_table_collections() -> list[
         *_build_ingest_view_results_output_source_table_collections(),
         *_build_state_output_source_table_collections(),
         *_build_normalized_state_output_source_table_collections(),
+        *(
+            build_activity_dropped_identities_source_table_collection(tenant)
+            for tenant in get_direct_ingest_tenants_existing_in_env()
+        ),
     ]

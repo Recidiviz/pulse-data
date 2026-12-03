@@ -20,6 +20,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.direct_ingest_regions import get_direct_ingest_region
 from recidiviz.pipelines.pipeline_names import (
     INGEST_PIPELINE_NAME,
@@ -54,6 +55,10 @@ class CreateOrUpdateDataflowSandboxTest(BigQueryEmulatorTestCase):
             patch(
                 f"{activity_pipeline_output_table_collector.__name__}.get_direct_ingest_states_existing_in_env",
                 return_value=self.existing_states,
+            ),
+            patch(
+                f"{activity_pipeline_output_table_collector.__name__}.get_direct_ingest_tenants_existing_in_env",
+                return_value=[Tenant.US_XX, Tenant.US_YY],
             ),
         ]
         for patcher in self.existing_states_patchers:
@@ -134,9 +139,11 @@ class CreateOrUpdateDataflowSandboxTest(BigQueryEmulatorTestCase):
         self.assertListEqual(
             sorted(dataset.dataset_id for dataset in self.bq_client.list_datasets()),
             [
+                "sandboxed_us_xx_activity_dropped_identities",
                 "sandboxed_us_xx_ingest_view_results",
                 "sandboxed_us_xx_normalized_state",
                 "sandboxed_us_xx_state",
+                "sandboxed_us_yy_activity_dropped_identities",
                 "sandboxed_us_yy_ingest_view_results",
                 "sandboxed_us_yy_normalized_state",
                 "sandboxed_us_yy_state",
@@ -162,9 +169,11 @@ class CreateOrUpdateDataflowSandboxTest(BigQueryEmulatorTestCase):
         self.assertListEqual(
             sorted(dataset.dataset_id for dataset in self.bq_client.list_datasets()),
             [
+                "sandboxed_us_xx_activity_dropped_identities",
                 "sandboxed_us_xx_ingest_view_results",
                 "sandboxed_us_xx_normalized_state",
                 "sandboxed_us_xx_state",
+                "sandboxed_us_yy_activity_dropped_identities",
                 "sandboxed_us_yy_ingest_view_results",
                 "sandboxed_us_yy_normalized_state",
                 "sandboxed_us_yy_state",
@@ -191,9 +200,17 @@ class CreateOrUpdateDataflowSandboxTest(BigQueryEmulatorTestCase):
 
             delete_dataset_mock.assert_has_calls(
                 [
+                    call(
+                        "sandboxed_us_xx_activity_dropped_identities",
+                        delete_contents=True,
+                    ),
                     call("sandboxed_us_xx_ingest_view_results", delete_contents=True),
                     call("sandboxed_us_xx_normalized_state", delete_contents=True),
                     call("sandboxed_us_xx_state", delete_contents=True),
+                    call(
+                        "sandboxed_us_yy_activity_dropped_identities",
+                        delete_contents=True,
+                    ),
                     call("sandboxed_us_yy_ingest_view_results", delete_contents=True),
                     call("sandboxed_us_yy_normalized_state", delete_contents=True),
                     call("sandboxed_us_yy_state", delete_contents=True),

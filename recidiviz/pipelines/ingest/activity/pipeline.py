@@ -18,6 +18,7 @@
 
 See recidiviz/tools/calculator/run_sandbox_calculation_pipeline.py for details
 on how to launch a local run."""
+import datetime
 from typing import Dict, Tuple, Type
 
 import apache_beam as beam
@@ -61,6 +62,8 @@ from recidiviz.pipelines.ingest.activity.check_identity_service_export_has_usabl
     check_identity_service_export_has_usable_rows,
 )
 from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_export import (
+    CLEARED_STAFF_REFERENCE_RECORDS,
+    DROPPED_ROOT_ENTITY_RECORDS,
     KEPT_JOINED_ROOT_ENTITIES,
     DropRootEntitiesUnknownToIdentityExport,
 )
@@ -86,6 +89,9 @@ from recidiviz.pipelines.ingest.activity.process_all_activity_ingest_views impor
     ProcessAllActivityIngestViews,
 )
 from recidiviz.pipelines.ingest.activity.run_validations import RunValidations
+from recidiviz.pipelines.ingest.activity.write_identity_export_drops_to_bq import (
+    WriteIdentityExportDropsToBQ,
+)
 from recidiviz.pipelines.ingest.transforms.cluster_root_external_ids import (
     ClusterRootExternalIds,
 )
@@ -215,13 +221,23 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                     resource_labels=self.pipeline_parameters.resource_labels,
                 )
             )
-            # TODO(OBT-51951): Write the dropped-row and cleared-staff-reference
-            # record outputs to the drop recording table once it exists; until
-            # then drops are only observable via the Beam counters and logs.
             reconciled = {
                 PRIMARY_KEYS: export_primary_keys,
                 MERGED_ROOT_ENTITIES_WITH_DATES: merged_root_entities_with_dates,
             } | DropRootEntitiesUnknownToIdentityExport()
+            _ = (
+                (
+                    reconciled[DROPPED_ROOT_ENTITY_RECORDS],
+                    reconciled[CLEARED_STAFF_REFERENCE_RECORDS],
+                )
+                | "Flatten identity export drops" >> beam.Flatten()
+                | f"Write identity export drops to {self.pipeline_parameters.dropped_identities_output}"
+                >> WriteIdentityExportDropsToBQ(
+                    output_dataset=self.pipeline_parameters.dropped_identities_output,
+                    tenant=tenant,
+                    dropped_at=datetime.datetime.now(tz=datetime.UTC),
+                )
+            )
             associated_root_entities = (
                 reconciled[KEPT_JOINED_ROOT_ENTITIES]
                 | AssociateJoinedRootEntitiesWithPrimaryKeys()

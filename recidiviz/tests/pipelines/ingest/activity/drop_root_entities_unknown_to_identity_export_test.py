@@ -62,9 +62,11 @@ from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_
     KEPT_JOINED_ROOT_ENTITIES,
     LOOKUP_ONLY_EXTERNAL_IDS_COUNTER_NAME,
     METRICS_NAMESPACE,
+    DropRootEntitiesUnknownToIdentityExport,
+)
+from recidiviz.pipelines.ingest.activity.identity_export_drop import (
     ClearedStaffReferenceRecord,
     DroppedRootEntityRecord,
-    DropRootEntitiesUnknownToIdentityExport,
 )
 from recidiviz.tests.pipelines.beam_test_utils import create_test_pipeline
 

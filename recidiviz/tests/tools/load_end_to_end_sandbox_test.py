@@ -313,6 +313,9 @@ class TestGetViewUpdateInputDatasetOverridesDict(unittest.TestCase):
 
         self.assertEqual(
             {
+                "us_ca_activity_dropped_identities": (
+                    "my_prefix_us_ca_activity_dropped_identities"
+                ),
                 "us_ca_ingest_view_results": "my_prefix_us_ca_ingest_view_results",
                 "us_ca_normalized_state": "my_prefix_us_ca_normalized_state",
                 "us_ca_state": "my_prefix_us_ca_state",
@@ -374,6 +377,9 @@ class TestGetViewUpdateInputDatasetOverridesDict(unittest.TestCase):
 
         self.assertEqual(
             {
+                "us_ca_activity_dropped_identities": (
+                    "my_prefix_us_ca_activity_dropped_identities"
+                ),
                 "us_ca_ingest_view_results": "my_prefix_us_ca_ingest_view_results",
                 "us_ca_normalized_state": "my_prefix_us_ca_normalized_state",
                 "us_ca_state": "my_prefix_us_ca_state",

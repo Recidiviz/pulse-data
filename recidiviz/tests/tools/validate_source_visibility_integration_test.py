@@ -963,6 +963,7 @@ def test_view_registry_deployed_view_graphs_dependencies() -> None:
                 "recidiviz.monitoring.providers",
                 "recidiviz.monitoring.trace",
                 "recidiviz.monitoring.views",
+                "recidiviz.pipelines.ingest.activity.identity_export_drop",
                 "recidiviz.pipelines.ingest.constants",
                 "recidiviz.pipelines.ingest.identity",
                 "recidiviz.pipelines.ingest.transforms.types",

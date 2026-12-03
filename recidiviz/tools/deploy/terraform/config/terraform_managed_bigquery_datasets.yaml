@@ -68,6 +68,8 @@ datasets:
     description: Stores output of supplemental Dataflow pipelines, one-off pipelines that are not standard ingest or metric pipelines.
   twilio_webhook_requests:
     description: Stores requests from Twilio made to internal webhooks
+  us_ar_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_AR dropped, and the staff references it cleared.
   us_ar_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_AR, consumed by the Identity Service.
     service_account_roles:
@@ -113,6 +115,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ar_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_AR.
+  us_az_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_AZ dropped, and the staff references it cleared.
   us_az_document_contents:
     description: Document contents tables for Arizona
     projects:
@@ -173,6 +177,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_az_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_AZ.
+  us_ca_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_CA dropped, and the staff references it cleared.
   us_ca_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_CA, consumed by the Identity Service.
     service_account_roles:
@@ -218,6 +224,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ca_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_CA.
+  us_co_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_CO dropped, and the staff references it cleared.
   us_co_document_contents:
     description: Document contents tables for Colorado
   us_co_document_extraction_results:
@@ -282,6 +290,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_co_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_CO.
+  us_ia_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_IA dropped, and the staff references it cleared.
   us_ia_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_IA, consumed by the Identity Service.
     service_account_roles:
@@ -327,6 +337,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ia_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_IA.
+  us_id_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_ID dropped, and the staff references it cleared.
   us_id_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_ID, consumed by the Identity Service.
     service_account_roles:
@@ -370,6 +382,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_id_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_ID.
+  us_ix_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_IX dropped, and the staff references it cleared.
   us_ix_document_contents:
     description: Document contents tables for Idaho ATLAS
   us_ix_document_extraction_results:
@@ -436,6 +450,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ix_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_IX.
+  us_ma_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_MA dropped, and the staff references it cleared.
   us_ma_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_MA, consumed by the Identity Service.
     service_account_roles:
@@ -481,6 +497,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ma_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_MA.
+  us_me_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_ME dropped, and the staff references it cleared.
   us_me_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_ME, consumed by the Identity Service.
     service_account_roles:
@@ -528,6 +546,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_me_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_ME.
+  us_mi_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_MI dropped, and the staff references it cleared.
   us_mi_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_MI, consumed by the Identity Service.
     service_account_roles:
@@ -575,6 +595,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_mi_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_MI.
+  us_mo_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_MO dropped, and the staff references it cleared.
   us_mo_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_MO, consumed by the Identity Service.
     service_account_roles:
@@ -622,6 +644,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_mo_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_MO.
+  us_nc_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_NC dropped, and the staff references it cleared.
   us_nc_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_NC, consumed by the Identity Service.
     service_account_roles:
@@ -667,6 +691,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nc_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_NC.
+  us_nd_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_ND dropped, and the staff references it cleared.
   us_nd_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_ND, consumed by the Identity Service.
     service_account_roles:
@@ -714,6 +740,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nd_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_ND.
+  us_ne_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_NE dropped, and the staff references it cleared.
   us_ne_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_NE, consumed by the Identity Service.
     service_account_roles:
@@ -761,6 +789,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ne_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_NE.
+  us_nv_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_NV dropped, and the staff references it cleared.
   us_nv_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_NV, consumed by the Identity Service.
     service_account_roles:
@@ -806,6 +836,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nv_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_NV.
+  us_ny_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_NY dropped, and the staff references it cleared.
   us_ny_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_NY, consumed by the Identity Service.
     service_account_roles:
@@ -853,6 +885,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_ny_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_NY.
+  us_nyc_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_NYC dropped, and the staff references it cleared.
   us_nyc_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_NYC, consumed by the Identity Service.
     service_account_roles:
@@ -900,6 +934,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_nyc_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_NYC.
+  us_or_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_OR dropped, and the staff references it cleared.
   us_or_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_OR, consumed by the Identity Service.
     service_account_roles:
@@ -945,6 +981,10 @@ datasets:
     default_table_expiration_ms: 86400000
   us_or_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_OR.
+  us_oz_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_OZ dropped, and the staff references it cleared.
+    projects:
+      - recidiviz-staging
   us_oz_document_contents:
     description: Document contents tables for Oz
     projects:
@@ -1063,6 +1103,8 @@ datasets:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_OZ.
     projects:
       - recidiviz-staging
+  us_pa_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_PA dropped, and the staff references it cleared.
   us_pa_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_PA, consumed by the Identity Service.
     service_account_roles:
@@ -1108,6 +1150,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_pa_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_PA.
+  us_tn_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_TN dropped, and the staff references it cleared.
   us_tn_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_TN, consumed by the Identity Service.
     service_account_roles:
@@ -1155,6 +1199,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_tn_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_TN.
+  us_tx_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_TX dropped, and the staff references it cleared.
   us_tx_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_TX, consumed by the Identity Service.
     service_account_roles:
@@ -1200,6 +1246,8 @@ datasets:
     default_table_expiration_ms: 86400000
   us_tx_state:
     description: Contains un-normalized versions of the entities produced by the ingest pipeline for US_TX.
+  us_ut_activity_dropped_identities:
+    description: Records the rows the ingest pipeline for US_UT dropped, and the staff references it cleared.
   us_ut_identity_cluster:
     description: Stores clustered identity output produced by the identity ingest pipeline for tenant US_UT, consumed by the Identity Service.
     service_account_roles:
