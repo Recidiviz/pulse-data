@@ -18,6 +18,7 @@
 import json
 import unittest
 from typing import Any, Dict, Optional, Tuple
+from urllib.error import URLError
 
 import jwt
 from cryptography.hazmat.backends import default_backend as crypto_default_backend
@@ -69,10 +70,11 @@ class Auth0ModuleTest(unittest.TestCase):
 
         # Mock our `/.well-known/jwks.json` response
         self.urlopen_patcher = patch("recidiviz.utils.auth.auth0.urlopen")
-        mock_urlopen_result = (
-            self.urlopen_patcher.start().return_value.__enter__.return_value
+        self.mock_urlopen = self.urlopen_patcher.start()
+        self.mock_urlopen_result = self.mock_urlopen.return_value.__enter__.return_value
+        self.mock_urlopen_result.read.return_value = json.dumps(
+            {"keys": [self.public_jwk]}
         )
-        mock_urlopen_result.read.return_value = json.dumps({"keys": [self.public_jwk]})
 
         self.test_app = Flask(__name__)
         self.test_client = self.test_app.test_client()
@@ -226,3 +228,86 @@ class Auth0ModuleTest(unittest.TestCase):
         response_json = assert_type(response.get_json(), dict)
         self.assertEqual(response_json, {"status": "OK"})
         self.assertEqual(response.status_code, 200)
+
+    def test_token_signed_with_unknown_key_verifies_after_jwks_refetch(self) -> None:
+        rotated_private_key, rotated_public_key = generate_keypair()
+        rotated_public_jwk = get_public_jwk(rotated_public_key, "67890")
+        self.mock_urlopen_result.read.return_value = json.dumps(
+            {"keys": [self.public_jwk, rotated_public_jwk]}
+        )
+        token = jwt.encode(
+            {
+                "iss": self.authorization_config.issuer,
+                "aud": self.authorization_config.audience,
+            },
+            rotated_private_key.decode("utf-8"),
+            algorithm="RS256",
+            headers={"kid": "67890"},
+        )
+
+        response = self.subject({"Authorization": f"Bearer {token}"})
+
+        self.assertEqual({"status": "OK"}, response.get_json())
+        self.assertEqual(200, response.status_code)
+        # One fetch when the config was built, one refetch for the unknown key ID.
+        self.assertEqual(2, self.mock_urlopen.call_count)
+
+    def test_unknown_key_id_refetches_jwks_at_most_once_per_interval(self) -> None:
+        token = jwt.encode(
+            {
+                "iss": self.authorization_config.issuer,
+                "aud": self.authorization_config.audience,
+            },
+            self.private_key.decode("utf-8"),
+            algorithm="RS256",
+            headers={"kid": "unpublished_key_id"},
+        )
+
+        unknown_key_response = {
+            "code": "invalid_header",
+            "description": "Unable to find appropriate key",
+        }
+
+        with patch("recidiviz.utils.auth.auth0.time") as mock_time:
+            # Monotonic clock readings: the first refetch is recorded at 1000, the
+            # second request checks at 1100 (too soon), the third checks at 1300
+            # (allowed) and records that refetch at 1300.
+            mock_time.monotonic.side_effect = [1000.0, 1100.0, 1300.0, 1300.0]
+
+            response = self.subject({"Authorization": f"Bearer {token}"})
+            self.assertEqual(unknown_key_response, response.get_json())
+            self.assertEqual(401, response.status_code)
+            self.assertEqual(2, self.mock_urlopen.call_count)
+
+            response = self.subject({"Authorization": f"Bearer {token}"})
+            self.assertEqual(unknown_key_response, response.get_json())
+            self.assertEqual(401, response.status_code)
+            self.assertEqual(2, self.mock_urlopen.call_count)
+
+            response = self.subject({"Authorization": f"Bearer {token}"})
+            self.assertEqual(unknown_key_response, response.get_json())
+            self.assertEqual(401, response.status_code)
+            self.assertEqual(3, self.mock_urlopen.call_count)
+
+    def test_unknown_key_id_is_rejected_when_jwks_refetch_fails(self) -> None:
+        self.mock_urlopen.side_effect = URLError("connection refused")
+        token = jwt.encode(
+            {
+                "iss": self.authorization_config.issuer,
+                "aud": self.authorization_config.audience,
+            },
+            self.private_key.decode("utf-8"),
+            algorithm="RS256",
+            headers={"kid": "unpublished_key_id"},
+        )
+
+        response = self.subject({"Authorization": f"Bearer {token}"})
+
+        self.assertEqual(
+            {
+                "code": "invalid_header",
+                "description": "Unable to find appropriate key",
+            },
+            response.get_json(),
+        )
+        self.assertEqual(401, response.status_code)

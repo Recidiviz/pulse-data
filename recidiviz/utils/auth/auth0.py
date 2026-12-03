@@ -18,9 +18,12 @@
 This module contains various pieces related to the Case Triage authentication / authorization flow
 """
 import logging
+import threading
+import time
 from functools import wraps
 from http import HTTPStatus
 from typing import Any, Callable, Dict, List, Optional, Union
+from urllib.error import URLError
 from urllib.request import urlopen
 
 import jwt
@@ -38,6 +41,11 @@ EMAIL_ADDRESS_CLAIM = "https://dashboard.recidiviz.org/email_address"
 
 ROLES_CLAIMS = "https://dashboard.recidiviz.org/roles"
 JUSTICE_COUNTS_ADMIN_CLAIM = "justice-counts-admin"
+
+# A token signed with an unknown key ID makes Auth0Config fetch the tenant's JWKS
+# again, at most once per this many seconds, so a stream of tokens with made-up key
+# IDs can't turn each request into a call to Auth0.
+JWKS_REFETCH_MIN_INTERVAL_SECONDS = 300
 
 
 def get_jwt_claim(claim: str, claims: TokenClaims) -> Union[str, int]:
@@ -79,9 +87,10 @@ class Auth0Config:
         # If presented with a token that was not issued by this value, we will raise an `AuthorizationError` exception
         self.issuer: str = f"https://{self.domain}/"
 
-        self.jwks: Dict[Optional[str], RSAPublicKey] = {
-            jwk.key_id: jwk.key for jwk in jwks.keys
-        }
+        self.jwks: Dict[Optional[str], RSAPublicKey] = self._keys_by_id(jwks)
+
+        self._jwks_refetch_lock = threading.Lock()
+        self._last_jwks_refetch_monotonic: float | None = None
 
         # Validate `algorithms` input value
         if "RS256" not in self.algorithms or len(self.algorithms) > 1:
@@ -90,7 +99,44 @@ class Auth0Config:
             )
 
     def get_key(self, key_id: str) -> Optional[RSAPublicKey]:
+        """Returns the public key for key_id, or None if the tenant doesn't publish it.
+
+        When key_id isn't among the cached keys, fetches the tenant's JWKS again
+        before giving up, so tokens signed after an Auth0 signing-key rotation verify
+        without a server restart. Fetches happen at most once every
+        JWKS_REFETCH_MIN_INTERVAL_SECONDS.
+        """
+        if key_id in self.jwks:
+            return self.jwks[key_id]
+
+        with self._jwks_refetch_lock:
+            if key_id not in self.jwks and self._can_refetch_jwks():
+                self._last_jwks_refetch_monotonic = time.monotonic()
+                try:
+                    self.jwks = self._keys_by_id(self._fetch_jwks(self.domain))
+                except URLError as e:
+                    # Auth0 is unreachable. Keep the keys we have; the token is then
+                    # rejected as having an unknown key.
+                    logging.error("Failed to refetch Auth0 JWKS: %s", e)
+
         return self.jwks.get(key_id, None)
+
+    def _can_refetch_jwks(self) -> bool:
+        if self._last_jwks_refetch_monotonic is None:
+            return True
+        return (
+            time.monotonic() - self._last_jwks_refetch_monotonic
+            >= JWKS_REFETCH_MIN_INTERVAL_SECONDS
+        )
+
+    @staticmethod
+    def _keys_by_id(jwks: PyJWKSet) -> Dict[Optional[str], RSAPublicKey]:
+        return {jwk.key_id: jwk.key for jwk in jwks.keys}
+
+    @staticmethod
+    def _fetch_jwks(domain: str) -> PyJWKSet:
+        with urlopen(f"https://{domain}/.well-known/jwks.json") as json_response:
+            return PyJWKSet.from_json(json_response.read())
 
     def as_public_config(self) -> Dict[str, str]:
         # Returns a set of variables used for configuring the Auth0 frontend.
@@ -103,11 +149,7 @@ class Auth0Config:
 
     @staticmethod
     def from_config_json(config_json: Dict[str, Any]) -> "Auth0Config":
-        jwks_url = f"https://{config_json['domain']}/.well-known/jwks.json"
-        with urlopen(jwks_url) as json_response:
-            jwks = PyJWKSet.from_json(json_response.read())
-
-        return Auth0Config(config_json, jwks)
+        return Auth0Config(config_json, Auth0Config._fetch_jwks(config_json["domain"]))
 
 
 def get_token_auth_header(auth_header: Optional[str] = None) -> str:
