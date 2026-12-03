@@ -32,7 +32,6 @@ from recidiviz.ingest.direct.sftp.base_sftp_download_delegate import (
 from recidiviz.ingest.direct.sftp.metadata import (
     DISABLED_ALGORITHMS_KWARG,
     MAX_CONCURRENT_READ_THREADS,
-    SFTP_DISABLED_ALGORITHMS_PUB_KEYS,
 )
 from recidiviz.utils.environment import DATA_PLATFORM_GCP_PROJECTS
 
@@ -110,7 +109,6 @@ class UsPaSftpDownloadDelegate(BaseSftpDownloadDelegate):
     def get_transport_kwargs(self) -> Dict[str, Any]:
         return {
             DISABLED_ALGORITHMS_KWARG: {
-                **SFTP_DISABLED_ALGORITHMS_PUB_KEYS,
                 # The kex (key exchange, see https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/ docs)
                 # that works for authentication w/ PA is diffie-hellman-group-exchange-sha256,
                 # but these are all "allowed" by the PA servers and will be chosen over
