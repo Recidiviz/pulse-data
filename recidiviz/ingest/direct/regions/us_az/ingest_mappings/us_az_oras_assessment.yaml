@@ -47,6 +47,8 @@ output:
                   - "Very High"
                 StateAssessmentLevel.LOW_MODERATE:
                   - "Low/Moderate"
+                StateAssessmentLevel.MEDIUM_HIGH:
+                  - "Moderate/High"
           assessment_metadata:
             $normalized_values_json_dict:
               CRIMINAL_HISTORY_TOTAL: CRIMINAL_HISTORY_TOTAL

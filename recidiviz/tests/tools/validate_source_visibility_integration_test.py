@@ -1026,6 +1026,37 @@ def test_view_registry_deployed_view_graphs_dependencies() -> None:
     )
 
 
+def test_entrypoint_us_az_ucci_assessments_export_dependencies() -> None:
+    """Test that the us_az_ucci_assessments_export entrypoint has valid dependencies."""
+    validate_dependencies_for_entrypoint(
+        "recidiviz.entrypoints.ingest.us_az_ucci_assessments_export",
+        valid_module_prefixes=make_module_matcher(
+            {
+                "recidiviz.cloud_storage",
+                "recidiviz.common",
+                "recidiviz.entrypoints.entrypoint_interface",
+                "recidiviz.entrypoints.ingest.us_az_ucci_assessments_export",
+                "recidiviz.ingest.direct.gating",
+                "recidiviz.ingest.direct.gcs.direct_ingest_gcs_file_system",
+                "recidiviz.ingest.direct.gcs.filename_parts",
+                "recidiviz.ingest.direct.raw_data.datetime_sql_parser_exemptions",
+                "recidiviz.ingest.direct.raw_data.documentation_exemptions",
+                "recidiviz.ingest.direct.raw_data.raw_file_config_enums",
+                "recidiviz.ingest.direct.raw_data.raw_file_config_utils",
+                "recidiviz.ingest.direct.raw_data.raw_file_configs",
+                "recidiviz.ingest.direct.raw_data.raw_table_relationship_info",
+                "recidiviz.ingest.direct.regions.us_az.ucci",
+                "recidiviz.ingest.direct.types.direct_ingest_constants",
+                "recidiviz.ingest.direct.types.direct_ingest_instance",
+                "recidiviz.ingest.direct.types.errors",
+                "recidiviz.ingest.direct.types.raw_data_pre_import_validation_type",
+                "recidiviz.utils",
+            }
+        ),
+        explicitly_invalid_package_dependencies=["apache_beam"],
+    )
+
+
 def test_entrypoint_linear_project_snapshot_dependencies() -> None:
     """Test that the linear_project_snapshot entrypoint has valid dependencies."""
     validate_dependencies_for_entrypoint(

@@ -22,7 +22,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from enum import Enum
 from types import ModuleType
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 import attr
 from more_itertools import one
@@ -810,7 +810,9 @@ class DirectIngestRawFileConfig:
         return pk_col_names_at_dt
 
     @property
-    def quoting_mode(self) -> int:
+    def quoting_mode(self) -> Literal[0, 3]:
+        """Returns the csv module quoting constant for this file: csv.QUOTE_NONE (3)
+        when the file ignores quotes, otherwise csv.QUOTE_MINIMAL (0)."""
         return csv.QUOTE_NONE if self.ignore_quotes else csv.QUOTE_MINIMAL
 
     def get_column_info(self, column_name: str) -> RawTableColumnInfo:

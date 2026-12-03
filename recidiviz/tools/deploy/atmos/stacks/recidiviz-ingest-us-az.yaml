@@ -29,10 +29,12 @@ components:
         group_name: "s-{{ .settings.context.project_id }}-owner"
         group_role: roles/owner
         activate_apis:
+          - run.googleapis.com # Cloud Run
+          - cloudscheduler.googleapis.com
           - secretmanager.googleapis.com
           - storagetransfer.googleapis.com
 
-    # AR pushes data to this bucket daily, then the replication rules defined for this bucket cause the data to be
+    # A Cloud Run job pushes data to this bucket daily, then the replication rules defined for this bucket cause the data to be
     # pushed to the recidiviz-staging-direct-ingest-state-us-az and recidiviz-123-direct-ingest-state-us-az buckets in
     # the recidiviz-staging and recidiviz-123 projects, respectively.
     isolated-direct-ingest-bucket-with-replication:
@@ -51,4 +53,17 @@ components:
       vars:
         project_id: "{{ .settings.context.project_id }}"
         state_code: "{{ .settings.context.state_code }}"
-        ingest_bucket_name: !terraform.output isolated-direct-ingest-bucket-with-replication recidiviz-ingest-us-az bucket_name
+        ingest_bucket_name: !terraform.state isolated-direct-ingest-bucket-with-replication recidiviz-ingest-us-az bucket_name
+
+    # Cloud Run job to export ORAS assessments from the UCCI Risk Assessment API to the
+    # isolated-direct-ingest-bucket-with-replication bucket
+    us-az-cloudrun-ucci-export:
+      vars:
+        project_id: "{{ .settings.context.project_id }}"
+        region: us-central1
+        ingest_bucket_name: !terraform.state isolated-direct-ingest-bucket-with-replication recidiviz-ingest-us-az bucket_name
+        service_account_email: !terraform.state direct-ingest-gcs-service-account recidiviz-ingest-us-az service_account_email
+        # Use the staging image so we can track the `latest` tag
+        # so we don't have to deploy this stack every time we update the image
+        registry_project_id: recidiviz-staging
+        run_schedule: "0 3 * * *" # Daily at 8pm Arizona time
