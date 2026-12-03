@@ -59,6 +59,7 @@ from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_
     CLEARED_STAFF_REFERENCES_COUNTER_NAME,
     DROPPED_ROOT_ENTITY_RECORDS,
     DROPPED_ROOT_ENTITY_ROWS_COUNTER_NAME,
+    FILTERED_EXPORT_EXTERNAL_IDS,
     KEPT_JOINED_ROOT_ENTITIES,
     LOOKUP_ONLY_EXTERNAL_IDS_COUNTER_NAME,
     METRICS_NAMESPACE,
@@ -67,6 +68,7 @@ from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_
 from recidiviz.pipelines.ingest.activity.identity_export_drop import (
     ClearedStaffReferenceRecord,
     DroppedRootEntityRecord,
+    IdentityExportDropReason,
 )
 from recidiviz.tests.pipelines.beam_test_utils import create_test_pipeline
 
@@ -125,10 +127,16 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
     def _run_reconciliation(
         self,
         primary_keys: List[Tuple[Tuple[str, str], int]],
+        filtered_export_external_ids: List[Tuple[str, str]],
         merged_rows: List[Tuple[Tuple[str, str], Tuple[float, str, Any]]],
     ) -> Dict[str, beam.PCollection]:
         primary_keys_pcoll = self.test_pipeline | "Create primary keys" >> beam.Create(
             primary_keys
+        )
+        filtered_export_external_ids_pcoll = (
+            self.test_pipeline
+            | "Create filtered export external IDs"
+            >> beam.Create([(key, None) for key in filtered_export_external_ids])
         )
         merged_rows_pcoll = (
             self.test_pipeline
@@ -136,6 +144,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
         )
         return {
             PRIMARY_KEYS: primary_keys_pcoll,
+            FILTERED_EXPORT_EXTERNAL_IDS: filtered_export_external_ids_pcoll,
             MERGED_ROOT_ENTITIES_WITH_DATES: merged_rows_pcoll,
         } | DropRootEntitiesUnknownToIdentityExport()
 
@@ -156,6 +165,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         outputs = self._run_reconciliation(
             primary_keys=[(person_key, primary_key)],
+            filtered_export_external_ids=[],
             merged_rows=[(person_key, (_DATE_1, _INGEST_VIEW_1, person))],
         )
         associated = (
@@ -188,6 +198,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         outputs = self._run_reconciliation(
             primary_keys=[(known_person_key, primary_key)],
+            filtered_export_external_ids=[],
             merged_rows=[
                 (known_person_key, (_DATE_1, _INGEST_VIEW_1, known_person)),
                 (unknown_person_key, (_DATE_1, _INGEST_VIEW_1, unknown_person)),
@@ -215,6 +226,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
                         upper_bound_date=_DATE_1,
                         ingest_view_name=_INGEST_VIEW_1,
                         root_entity_class_name="StatePerson",
+                        drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
                     )
                 ]
             ),
@@ -239,6 +251,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
                 (person_key, primary_key),
                 (lookup_only_key, lookup_only_primary_key),
             ],
+            filtered_export_external_ids=[],
             merged_rows=[(person_key, (_DATE_1, _INGEST_VIEW_1, person))],
         )
         associated = (
@@ -269,6 +282,8 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         outputs = self._run_reconciliation(
             primary_keys=[(person_key, primary_key)],
+            # The export holds STAFF1, but the lookup has no primary key for it.
+            filtered_export_external_ids=[dropped_staff_key],
             merged_rows=[
                 (person_key, (_DATE_1, _INGEST_VIEW_1, person)),
                 (dropped_staff_key, (_DATE_1, _INGEST_VIEW_1, staff)),
@@ -311,6 +326,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
                         ingest_view_name=_INGEST_VIEW_1,
                         entity_class_name="StateSupervisionPeriod",
                         was_entity_pruned=False,
+                        drop_reason=IdentityExportDropReason.IN_EXPORT_BUT_FILTERED,
                     )
                 ]
             ),
@@ -343,6 +359,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         outputs = self._run_reconciliation(
             primary_keys=[(person_key, primary_key)],
+            filtered_export_external_ids=[],
             merged_rows=[
                 (person_key, (_DATE_1, _INGEST_VIEW_1, person)),
                 (dropped_staff_key, (_DATE_1, _INGEST_VIEW_1, staff)),
@@ -378,6 +395,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
                         ingest_view_name=_INGEST_VIEW_1,
                         entity_class_name="StatePersonStaffRelationshipPeriod",
                         was_entity_pruned=True,
+                        drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
                     )
                 ]
             ),
@@ -405,6 +423,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         outputs = self._run_reconciliation(
             primary_keys=[(kept_staff_key, primary_key)],
+            filtered_export_external_ids=[],
             merged_rows=[
                 (kept_staff_key, (_DATE_1, _INGEST_VIEW_1, kept_staff)),
                 (dropped_staff_key, (_DATE_1, _INGEST_VIEW_1, dropped_staff)),
@@ -440,11 +459,110 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
                         ingest_view_name=_INGEST_VIEW_1,
                         entity_class_name="StateStaffSupervisorPeriod",
                         was_entity_pruned=True,
+                        drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
                     )
                 ]
             ),
             label="cleared",
         )
+        self.test_pipeline.run()
+
+    def test_person_filtered_from_export_is_dropped_with_filtered_reason(
+        self,
+    ) -> None:
+        filtered_person_key = ("ID2", _PERSON_ID_TYPE)
+        filtered_person = self._make_person("ID2")
+
+        outputs = self._run_reconciliation(
+            primary_keys=[],
+            filtered_export_external_ids=[filtered_person_key],
+            merged_rows=[
+                (filtered_person_key, (_DATE_1, _INGEST_VIEW_1, filtered_person)),
+            ],
+        )
+
+        assert_that(outputs[KEPT_JOINED_ROOT_ENTITIES], equal_to([]), label="kept")
+        assert_that(
+            outputs[DROPPED_ROOT_ENTITY_RECORDS],
+            equal_to(
+                [
+                    DroppedRootEntityRecord(
+                        external_id="ID2",
+                        id_type=_PERSON_ID_TYPE,
+                        upper_bound_date=_DATE_1,
+                        ingest_view_name=_INGEST_VIEW_1,
+                        root_entity_class_name="StatePerson",
+                        drop_reason=IdentityExportDropReason.IN_EXPORT_BUT_FILTERED,
+                    )
+                ]
+            ),
+            label="dropped",
+        )
+        self.test_pipeline.run()
+
+    def test_filtered_only_external_id_is_discarded_without_counting(self) -> None:
+        person_key = ("ID1", _PERSON_ID_TYPE)
+        filtered_only_key = ("ID9", _PERSON_ID_TYPE)
+        person = self._make_person("ID1")
+        primary_key = generate_primary_key_from_external_id_keys(
+            {person_key}, _STATE_CODE
+        )
+
+        outputs = self._run_reconciliation(
+            primary_keys=[(person_key, primary_key)],
+            filtered_export_external_ids=[filtered_only_key],
+            merged_rows=[(person_key, (_DATE_1, _INGEST_VIEW_1, person))],
+        )
+        associated = (
+            outputs[KEPT_JOINED_ROOT_ENTITIES]
+            | AssociateJoinedRootEntitiesWithPrimaryKeys()
+        )
+
+        assert_that(
+            associated,
+            equal_to([(primary_key, {(_DATE_1, _INGEST_VIEW_1): [person]})]),
+            label="associated",
+        )
+        assert_that(outputs[DROPPED_ROOT_ENTITY_RECORDS], equal_to([]), label="dropped")
+        assert_that(
+            outputs[CLEARED_STAFF_REFERENCE_RECORDS], equal_to([]), label="cleared"
+        )
+        result = self.test_pipeline.run()
+        self._assert_counter_value(result, LOOKUP_ONLY_EXTERNAL_IDS_COUNTER_NAME, 0)
+
+    def test_external_id_with_primary_key_and_filtered_entry_is_kept(self) -> None:
+        """The export external IDs can include an ID the lookup has a primary key
+        for, e.g. one active under one identity and inactive under another."""
+        person_key = ("ID1", _PERSON_ID_TYPE)
+        person = self._make_person("ID1")
+        primary_key = generate_primary_key_from_external_id_keys(
+            {person_key}, _STATE_CODE
+        )
+
+        outputs = self._run_reconciliation(
+            primary_keys=[(person_key, primary_key)],
+            filtered_export_external_ids=[person_key],
+            merged_rows=[(person_key, (_DATE_1, _INGEST_VIEW_1, person))],
+        )
+
+        assert_that(
+            outputs[KEPT_JOINED_ROOT_ENTITIES],
+            equal_to(
+                [
+                    (
+                        person_key,
+                        {
+                            PRIMARY_KEYS: [primary_key],
+                            MERGED_ROOT_ENTITIES_WITH_DATES: [
+                                (_DATE_1, _INGEST_VIEW_1, person)
+                            ],
+                        },
+                    )
+                ]
+            ),
+            label="kept",
+        )
+        assert_that(outputs[DROPPED_ROOT_ENTITY_RECORDS], equal_to([]), label="dropped")
         self.test_pipeline.run()
 
     def test_multi_external_id_fragment_slated_for_drop_raises(self) -> None:
@@ -468,6 +586,7 @@ class TestDropRootEntitiesUnknownToIdentityExport(unittest.TestCase):
 
         _ = self._run_reconciliation(
             primary_keys=[],
+            filtered_export_external_ids=[],
             merged_rows=[
                 (unknown_key_1, (_DATE_1, _INGEST_VIEW_1, multi_id_person)),
                 (unknown_key_2, (_DATE_1, _INGEST_VIEW_1, multi_id_person)),

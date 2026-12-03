@@ -28,6 +28,7 @@ from recidiviz.pipelines.ingest.activity.identity_export_drop import (
     IDENTITY_EXPORT_DROP_TABLE_ID,
     ClearedStaffReferenceRecord,
     DroppedRootEntityRecord,
+    IdentityExportDropReason,
     identity_export_drop_schema_fields,
 )
 from recidiviz.pipelines.ingest.activity.write_identity_export_drops_to_bq import (
@@ -55,6 +56,7 @@ _STALE_DROPPED_ROW = DroppedRootEntityRecord(
     upper_bound_date=_UPPER_BOUND_DATE,
     ingest_view_name="supervision_periods",
     root_entity_class_name="StatePerson",
+    drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
 )
 
 _DROPPED_ROW = DroppedRootEntityRecord(
@@ -63,6 +65,7 @@ _DROPPED_ROW = DroppedRootEntityRecord(
     upper_bound_date=_UPPER_BOUND_DATE,
     ingest_view_name="supervision_periods",
     root_entity_class_name="StatePerson",
+    drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
 )
 
 _CLEARED_STAFF_REFERENCE = ClearedStaffReferenceRecord(
@@ -74,10 +77,12 @@ _CLEARED_STAFF_REFERENCE = ClearedStaffReferenceRecord(
     ingest_view_name="supervision_periods",
     entity_class_name="StateSupervisionPeriod",
     was_entity_pruned=False,
+    drop_reason=IdentityExportDropReason.IN_EXPORT_BUT_FILTERED,
 )
 
-_KIND_AND_EXTERNAL_ID_QUERY = (
-    f"SELECT dropped_row_kind, external_id FROM `{_TABLE_ADDRESS.to_str()}` "
+_KIND_REASON_AND_EXTERNAL_ID_QUERY = (
+    f"SELECT dropped_row_kind, drop_reason, external_id "
+    f"FROM `{_TABLE_ADDRESS.to_str()}` "
     f"ORDER BY dropped_row_kind"
 )
 
@@ -126,15 +131,23 @@ class WriteIdentityExportDropsToBQTest(BigQueryEmulatorTestCase):
 
         self._run_write([])
 
-        self.run_query_test(_KIND_AND_EXTERNAL_ID_QUERY, expected_result=[])
+        self.run_query_test(_KIND_REASON_AND_EXTERNAL_ID_QUERY, expected_result=[])
 
     def test_writes_one_row_per_record_of_each_kind(self) -> None:
         self._run_write([_DROPPED_ROW, _CLEARED_STAFF_REFERENCE])
 
         self.run_query_test(
-            _KIND_AND_EXTERNAL_ID_QUERY,
+            _KIND_REASON_AND_EXTERNAL_ID_QUERY,
             expected_result=[
-                {"dropped_row_kind": "CLEARED_STAFF_REFERENCE", "external_id": "S200"},
-                {"dropped_row_kind": "DROPPED_ROOT_ENTITY_ROW", "external_id": "P100"},
+                {
+                    "dropped_row_kind": "CLEARED_STAFF_REFERENCE",
+                    "drop_reason": "IN_EXPORT_BUT_FILTERED",
+                    "external_id": "S200",
+                },
+                {
+                    "dropped_row_kind": "DROPPED_ROOT_ENTITY_ROW",
+                    "drop_reason": "ABSENT_FROM_EXPORT",
+                    "external_id": "P100",
+                },
             ],
         )

@@ -34,6 +34,7 @@ IDENTITY_EXPORT_DROP_TABLE_ID = "identity_export_drop"
 _DROPPED_AT_COL = "dropped_at"
 _TENANT_COL = "tenant"
 _DROPPED_ROW_KIND_COL = "dropped_row_kind"
+_DROP_REASON_COL = "drop_reason"
 _EXTERNAL_ID_COL = "external_id"
 _ID_TYPE_COL = "id_type"
 _ROOT_ENTITY_CLASS_NAME_COL = "root_entity_class_name"
@@ -54,6 +55,19 @@ class DroppedRowKind(Enum):
 
     CLEARED_STAFF_REFERENCE = "CLEARED_STAFF_REFERENCE"
     """A reference to a dropped staff member, cleared from a kept fragment row."""
+
+
+class IdentityExportDropReason(Enum):
+    """Why the identity export held no primary key for a dropped external ID."""
+
+    IN_EXPORT_BUT_FILTERED = "IN_EXPORT_BUT_FILTERED"
+    """The export holds the external ID, but the key lookup filtered it out: the
+    ID is inactive, or its identity is not ACTIVE or is a Recidiviz employee."""
+
+    ABSENT_FROM_EXPORT = "ABSENT_FROM_EXPORT"
+    """The export does not hold the external ID at all, e.g. because the export
+    ran before the identity pipeline processed it, or the identity pipeline
+    rejected its cluster."""
 
 
 def identity_export_drop_schema_fields() -> list[bigquery.SchemaField]:
@@ -79,6 +93,16 @@ def identity_export_drop_schema_fields() -> list[bigquery.SchemaField]:
                 "DROPPED_ROOT_ENTITY_ROW for a dropped fragment row, or "
                 "CLEARED_STAFF_REFERENCE for a staff reference cleared from a "
                 "kept fragment row."
+            ),
+        ),
+        bigquery.SchemaField(
+            _DROP_REASON_COL,
+            "STRING",
+            mode="REQUIRED",
+            description=(
+                "IN_EXPORT_BUT_FILTERED if the identity export holds external_id "
+                "but the key lookup filtered it out, or ABSENT_FROM_EXPORT if the "
+                "export does not hold it."
             ),
         ),
         bigquery.SchemaField(
@@ -163,8 +187,7 @@ def identity_export_drop_schema_fields() -> list[bigquery.SchemaField]:
 class DroppedRootEntityRecord:
     """Records one dropped fragment row. A fragment row is the entity tree one
     ingest view produced for one external ID at one upper-bound date; it is
-    dropped when the identity export holds no primary key for that external ID,
-    meaning the identity service rejected that person or staff member."""
+    dropped when the identity export holds no primary key for that external ID."""
 
     external_id: str = attr.ib(validator=attr_validators.is_str)
     """External ID of the dropped fragment."""
@@ -181,6 +204,11 @@ class DroppedRootEntityRecord:
     root_entity_class_name: str = attr.ib(validator=attr_validators.is_str)
     """Class name of the dropped root entity (StatePerson or StateStaff)."""
 
+    drop_reason: IdentityExportDropReason = attr.ib(
+        validator=attr.validators.in_(IdentityExportDropReason)
+    )
+    """Why the identity export held no primary key for external_id."""
+
     def to_bq_row(
         self, *, tenant: Tenant, dropped_at: datetime.datetime
     ) -> dict[str, object]:
@@ -190,6 +218,7 @@ class DroppedRootEntityRecord:
             _DROPPED_AT_COL: _format_dropped_at(dropped_at),
             _TENANT_COL: tenant.value,
             _DROPPED_ROW_KIND_COL: DroppedRowKind.DROPPED_ROOT_ENTITY_ROW.value,
+            _DROP_REASON_COL: self.drop_reason.value,
             _EXTERNAL_ID_COL: self.external_id,
             _ID_TYPE_COL: self.id_type,
             _ROOT_ENTITY_CLASS_NAME_COL: self.root_entity_class_name,
@@ -235,6 +264,11 @@ class ClearedStaffReferenceRecord:
     for entities whose staff reference is required and non-nullable) or only the
     reference fields were nulled out (False)."""
 
+    drop_reason: IdentityExportDropReason = attr.ib(
+        validator=attr.validators.in_(IdentityExportDropReason)
+    )
+    """Why the identity export held no primary key for the dropped staff member."""
+
     def to_bq_row(
         self, *, tenant: Tenant, dropped_at: datetime.datetime
     ) -> dict[str, object]:
@@ -245,6 +279,7 @@ class ClearedStaffReferenceRecord:
             _DROPPED_AT_COL: _format_dropped_at(dropped_at),
             _TENANT_COL: tenant.value,
             _DROPPED_ROW_KIND_COL: DroppedRowKind.CLEARED_STAFF_REFERENCE.value,
+            _DROP_REASON_COL: self.drop_reason.value,
             _EXTERNAL_ID_COL: self.staff_external_id,
             _ID_TYPE_COL: self.staff_external_id_type,
             _ROOT_ENTITY_CLASS_NAME_COL: StateStaff.__name__,

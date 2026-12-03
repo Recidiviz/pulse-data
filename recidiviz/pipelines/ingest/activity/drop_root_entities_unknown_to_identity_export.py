@@ -41,6 +41,7 @@ from recidiviz.persistence.entity.entity_utils import (
     EntityFieldType,
     staff_external_id_type_field_name,
 )
+from recidiviz.persistence.entity.generate_primary_key import PrimaryKey
 from recidiviz.pipelines.ingest.activity.associate_with_primary_keys import (
     MERGED_ROOT_ENTITIES_WITH_DATES,
     PRIMARY_KEYS,
@@ -49,6 +50,7 @@ from recidiviz.pipelines.ingest.activity.associate_with_primary_keys import (
 from recidiviz.pipelines.ingest.activity.identity_export_drop import (
     ClearedStaffReferenceRecord,
     DroppedRootEntityRecord,
+    IdentityExportDropReason,
 )
 from recidiviz.pipelines.ingest.types import (
     ExternalIdKey,
@@ -61,6 +63,10 @@ METRICS_NAMESPACE = "identity_export_reconciliation"
 DROPPED_ROOT_ENTITY_ROWS_COUNTER_NAME = "dropped_root_entity_rows"
 LOOKUP_ONLY_EXTERNAL_IDS_COUNTER_NAME = "lookup_only_external_ids"
 CLEARED_STAFF_REFERENCES_COUNTER_NAME = "cleared_staff_references"
+
+# Key, in the dict of PCollections this transform takes, of external IDs the
+# identity export holds that the key lookup may have no primary key for.
+FILTERED_EXPORT_EXTERNAL_IDS = "filtered_export_external_ids"
 
 # Keys of the dict of PCollections this transform returns.
 KEPT_JOINED_ROOT_ENTITIES = "kept_joined_root_entities"
@@ -79,27 +85,34 @@ class DropRootEntitiesUnknownToIdentityExport(beam.PTransform):
     references are emitted on their own outputs; kept rows flow to key
     association.
 
-    The input is the same dict of PCollections AssociateRootEntitiesWithPrimaryKeys
-    accepts:
+    The input is the dict of PCollections AssociateRootEntitiesWithPrimaryKeys
+    accepts, plus external IDs the export holds that the key lookup may have no
+    primary key for:
         {
             "primary_keys": beam.PCollection[Tuple[ExternalIdKey, PrimaryKey]],
+            "filtered_export_external_ids": beam.PCollection[Tuple[ExternalIdKey, None]],
             "merged_root_entities_with_dates": beam.PCollection[Tuple[ExternalIdKey, Tuple[UpperBoundDate, IngestViewName, RootEntity]]]
         }
     This transform performs the CoGroupByKey join itself so it can pull
-    mismatched rows out before they reach the association; feed the kept output
-    into AssociateJoinedRootEntitiesWithPrimaryKeys, which skips the join.
+    mismatched rows out before they reach the association; feed the kept output,
+    which carries only the primary_keys and merged_root_entities_with_dates
+    entries, into AssociateJoinedRootEntitiesWithPrimaryKeys, which skips the
+    join.
 
     The reconciliation is two-sided:
-    - An ingested external ID the lookup doesn't know is dropped and recorded —
-      the identity service rejected that person or staff member. Left in place,
-      the missing primary key would crash AssociateRootEntitiesWithPrimaryKeys'
-      one() assertion. When the dropped row is a StateStaff, references to that
-      staff external ID are cleared from surviving trees, so normalization
-      doesn't raise on staff references it can't resolve.
+    - An ingested external ID the lookup doesn't know is dropped and recorded,
+      with IN_EXPORT_BUT_FILTERED as its reason if the export holds it and
+      ABSENT_FROM_EXPORT otherwise. Left in place, the missing
+      primary key would crash AssociateRootEntitiesWithPrimaryKeys' one()
+      assertion. When the dropped row is a StateStaff, references to that staff
+      external ID are cleared from surviving trees, so normalization doesn't
+      raise on staff references it can't resolve.
     - A lookup external ID with no ingested rows is counted and discarded, not
       recorded — expected and benign (e.g. an admin-added person not yet in the
       state's data files). Left in place, the resulting empty entity group
       would crash MergeRootEntitiesAcrossDates.
+    An export external ID with no ingested rows and no primary key is discarded
+    without counting.
     """
 
     def expand(
@@ -117,14 +130,23 @@ class DropRootEntitiesUnknownToIdentityExport(beam.PTransform):
             DroppedRootEntityRecord
         ] = split_results[_DROPPED_TAG]
 
-        dropped_staff_external_id_keys: beam.PCollection[ExternalIdKey] = (
+        # Every fragment row of one external ID gets the same reason, so the
+        # deduped pairs have one entry per dropped staff external ID.
+        dropped_staff_drop_reasons: beam.PCollection[
+            tuple[ExternalIdKey, IdentityExportDropReason]
+        ] = (
             dropped_root_entity_records
             | "Filter dropped rows to staff"
             >> beam.Filter(
                 lambda record: record.root_entity_class_name == StateStaff.__name__
             )
-            | "Map dropped staff rows to external ID keys"
-            >> beam.Map(lambda record: (record.external_id, record.id_type))
+            | "Map dropped staff rows to external ID keys and reasons"
+            >> beam.Map(
+                lambda record: (
+                    (record.external_id, record.id_type),
+                    record.drop_reason,
+                )
+            )
             # Pylint misreads beam.Distinct's decorated signature as requiring
             # a pcoll argument.
             | "Dedupe dropped staff external ID keys"
@@ -135,8 +157,8 @@ class DropRootEntitiesUnknownToIdentityExport(beam.PTransform):
             "Clear references to dropped staff"
             >> beam.ParDo(
                 _ClearDroppedStaffReferences(),
-                dropped_staff_external_id_keys=beam.pvalue.AsList(
-                    dropped_staff_external_id_keys
+                dropped_staff_drop_reasons=beam.pvalue.AsDict(
+                    dropped_staff_drop_reasons
                 ),
             ).with_outputs(_CLEARED_TAG, main=_KEPT_TAG)
         )
@@ -156,8 +178,9 @@ class _SplitJoinedExternalIdsByExportMembership(beam.DoFn):
     """Routes each joined external-ID element to the kept output when both the
     lookup and this run's ingested rows know the ID, to the dropped output (as
     DroppedRootEntityRecords) when only the ingested rows know it, and to
-    nowhere (counted, with per-bundle counts logged) when only the lookup
-    knows it."""
+    nowhere when the ingested rows don't know it. A lookup-only ID is counted,
+    with per-bundle counts logged; an ID only the export external IDs know is
+    not."""
 
     # DoFn declares process_batch abstract, but Beam does not require
     # subclasses to override it.
@@ -189,20 +212,33 @@ class _SplitJoinedExternalIdsByExportMembership(beam.DoFn):
         self, element: JoinedRootEntitiesElement
     ) -> Iterator[JoinedRootEntitiesElement | beam.pvalue.TaggedOutput]:
         external_id_key, joined_values = element
-        has_primary_key = bool(list(joined_values[PRIMARY_KEYS]))
+        primary_keys = cast(list[PrimaryKey], list(joined_values[PRIMARY_KEYS]))
         fragment_rows = cast(
             list[tuple[UpperBoundDate, IngestViewName, RootEntity]],
             list(joined_values[MERGED_ROOT_ENTITIES_WITH_DATES]),
         )
 
-        if has_primary_key and fragment_rows:
-            yield element
+        if primary_keys and fragment_rows:
+            yield (
+                external_id_key,
+                {
+                    PRIMARY_KEYS: primary_keys,
+                    MERGED_ROOT_ENTITIES_WITH_DATES: fragment_rows,
+                },
+            )
             return
 
         if not fragment_rows:
-            self.lookup_only_counter.inc()
-            self._lookup_only_count_in_bundle += 1
+            if primary_keys:
+                self.lookup_only_counter.inc()
+                self._lookup_only_count_in_bundle += 1
             return
+
+        drop_reason = (
+            IdentityExportDropReason.IN_EXPORT_BUT_FILTERED
+            if list(joined_values[FILTERED_EXPORT_EXTERNAL_IDS])
+            else IdentityExportDropReason.ABSENT_FROM_EXPORT
+        )
 
         for upper_bound_date, ingest_view_name, root_entity in fragment_rows:
             if not isinstance(root_entity, HasMultipleExternalIdsEntity):
@@ -237,6 +273,7 @@ class _SplitJoinedExternalIdsByExportMembership(beam.DoFn):
                     upper_bound_date=upper_bound_date,
                     ingest_view_name=ingest_view_name,
                     root_entity_class_name=type(root_entity).__name__,
+                    drop_reason=drop_reason,
                 ),
             )
 
@@ -244,7 +281,7 @@ class _SplitJoinedExternalIdsByExportMembership(beam.DoFn):
 # Beam otherwise infers this DoFn's output type as a union with TaggedOutput,
 # which fails its runtime type check against downstream transforms' input hints.
 @beam.typehints.with_input_types(
-    beam.typehints.Any, dropped_staff_external_id_keys=beam.typehints.Any
+    beam.typehints.Any, dropped_staff_drop_reasons=beam.typehints.Any
 )
 @beam.typehints.with_output_types(beam.typehints.Any)
 class _ClearDroppedStaffReferences(beam.DoFn):
@@ -273,9 +310,9 @@ class _ClearDroppedStaffReferences(beam.DoFn):
     def process(
         self,
         element: JoinedRootEntitiesElement,
-        dropped_staff_external_id_keys: list[ExternalIdKey],
+        dropped_staff_drop_reasons: dict[ExternalIdKey, IdentityExportDropReason],
     ) -> Iterator[JoinedRootEntitiesElement | beam.pvalue.TaggedOutput]:
-        dropped_staff_keys = set(dropped_staff_external_id_keys)
+        dropped_staff_keys = set(dropped_staff_drop_reasons)
         if not dropped_staff_keys:
             yield element
             return
@@ -323,6 +360,7 @@ class _ClearDroppedStaffReferences(beam.DoFn):
                         ingest_view_name=ingest_view_name,
                         entity_class_name=entity_class_name,
                         was_entity_pruned=was_entity_pruned,
+                        drop_reason=dropped_staff_drop_reasons[staff_key],
                     ),
                 )
         yield (

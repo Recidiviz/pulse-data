@@ -22,6 +22,7 @@ from recidiviz.common.constants.tenants import Tenant
 from recidiviz.pipelines.ingest.activity.identity_export_drop import (
     ClearedStaffReferenceRecord,
     DroppedRootEntityRecord,
+    IdentityExportDropReason,
     identity_export_drop_schema_fields,
 )
 
@@ -36,6 +37,7 @@ _DROPPED_ROOT_ENTITY_RECORD = DroppedRootEntityRecord(
     upper_bound_date=_UPPER_BOUND_DATE,
     ingest_view_name="supervision_periods",
     root_entity_class_name="StatePerson",
+    drop_reason=IdentityExportDropReason.ABSENT_FROM_EXPORT,
 )
 
 _CLEARED_STAFF_REFERENCE_RECORD = ClearedStaffReferenceRecord(
@@ -47,6 +49,7 @@ _CLEARED_STAFF_REFERENCE_RECORD = ClearedStaffReferenceRecord(
     ingest_view_name="supervision_periods",
     entity_class_name="StateSupervisionPeriod",
     was_entity_pruned=False,
+    drop_reason=IdentityExportDropReason.IN_EXPORT_BUT_FILTERED,
 )
 
 
@@ -59,6 +62,7 @@ class DroppedRootEntityRecordTest(unittest.TestCase):
                 "dropped_at": "2026-11-23T12:00:00+00:00",
                 "tenant": "US_XX",
                 "dropped_row_kind": "DROPPED_ROOT_ENTITY_ROW",
+                "drop_reason": "ABSENT_FROM_EXPORT",
                 "external_id": "P100",
                 "id_type": "US_XX_PERSON_ID",
                 "root_entity_class_name": "StatePerson",
@@ -99,6 +103,7 @@ class ClearedStaffReferenceRecordTest(unittest.TestCase):
                 "dropped_at": "2026-11-23T12:00:00+00:00",
                 "tenant": "US_XX",
                 "dropped_row_kind": "CLEARED_STAFF_REFERENCE",
+                "drop_reason": "IN_EXPORT_BUT_FILTERED",
                 # The dropped staff member, not the person the reference was on.
                 "external_id": "S200",
                 "id_type": "US_XX_STAFF_ID",

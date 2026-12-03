@@ -64,6 +64,7 @@ from recidiviz.pipelines.ingest.activity.check_identity_service_export_has_usabl
 from recidiviz.pipelines.ingest.activity.drop_root_entities_unknown_to_identity_export import (
     CLEARED_STAFF_REFERENCE_RECORDS,
     DROPPED_ROOT_ENTITY_RECORDS,
+    FILTERED_EXPORT_EXTERNAL_IDS,
     KEPT_JOINED_ROOT_ENTITIES,
     DropRootEntitiesUnknownToIdentityExport,
 )
@@ -75,6 +76,7 @@ from recidiviz.pipelines.ingest.activity.expected_output_helpers import (
 )
 from recidiviz.pipelines.ingest.activity.generate_keys_from_identity_export import (
     GenerateKeysFromIdentityExport,
+    ReadFilteredIdentityExportExternalIds,
 )
 from recidiviz.pipelines.ingest.activity.merge_root_entities_across_dates import (
     MergeRootEntitiesAcrossDates,
@@ -221,8 +223,21 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
                     resource_labels=self.pipeline_parameters.resource_labels,
                 )
             )
+            filtered_export_external_ids: beam.PCollection[
+                Tuple[ExternalIdKey, None]
+            ] = (
+                p
+                | "Read external IDs the identity export key lookup filters out"
+                >> ReadFilteredIdentityExportExternalIds(
+                    tenant=tenant,
+                    export_dataset=self.pipeline_parameters.identity_service_export_dataset,
+                    project_id=self.pipeline_parameters.project,
+                    resource_labels=self.pipeline_parameters.resource_labels,
+                )
+            )
             reconciled = {
                 PRIMARY_KEYS: export_primary_keys,
+                FILTERED_EXPORT_EXTERNAL_IDS: filtered_export_external_ids,
                 MERGED_ROOT_ENTITIES_WITH_DATES: merged_root_entities_with_dates,
             } | DropRootEntitiesUnknownToIdentityExport()
             _ = (

@@ -14,9 +14,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""A PTransform that produces the (external ID -> primary key) lookup from the
-Identity Service export, replacing the legacy clustering block when a tenant's
-identity source is IDENTITY_SERVICE_EXPORT."""
+"""PTransforms that read the Identity Service export. One produces the
+(external ID -> primary key) lookup, which replaces the legacy clustering block when a
+tenant's identity source is IDENTITY_SERVICE_EXPORT. The other returns the external
+IDs that the lookup leaves out."""
 import apache_beam as beam
 
 from recidiviz.big_query.big_query_address import ProjectSpecificBigQueryAddress
@@ -37,6 +38,20 @@ _EXTERNAL_ID_COLUMN = assert_type(schema.ExternalId.external_id.name, str)
 _ID_TYPE_COLUMN = assert_type(schema.ExternalId.id_type.name, str)
 _RECIDIVIZ_ID_COLUMN = assert_type(schema.Identity.recidiviz_id.name, str)
 _PERSON_TYPE_COLUMN = assert_type(schema.Identity.person_type.name, str)
+_STATUS_COLUMN = assert_type(schema.Identity.status.name, str)
+_TENANT_COLUMN = assert_type(schema.Identity.tenant.name, str)
+_IS_ACTIVE_COLUMN = assert_type(schema.ExternalId.is_active.name, str)
+_EXTERNAL_IDS_TABLE_ID = assert_type(schema.ExternalId.__tablename__, str)
+_IDENTITIES_TABLE_ID = assert_type(schema.Identity.__tablename__, str)
+
+# Whether an export external-ID row belongs in the key lookup. Every column it
+# reads is NOT NULL, so NOT of it is exactly the rows the lookup leaves out.
+_KEPT_EXTERNAL_ID_PREDICATE = (
+    f"identities.{_STATUS_COLUMN} = '{IdentityStatus.ACTIVE.value}' "
+    f"AND identities.{_PERSON_TYPE_COLUMN} != "
+    f"'{PersonType.RECIDIVIZ_EMPLOYEE.value}' "
+    f"AND external_ids.{_IS_ACTIVE_COLUMN}"
+)
 
 
 class GenerateKeysFromIdentityExport(beam.PTransform):
@@ -98,19 +113,11 @@ class GenerateKeysFromIdentityExport(beam.PTransform):
         _to_external_id_key_and_primary_key. Any other person type does reach
         it and fails loudly there if no legacy id column keys it.
         """
-        external_ids_address = ProjectSpecificBigQueryAddress(
+        from_clause = _tenant_external_ids_from_clause(
             project_id=self.project_id,
-            dataset_id=self.export_dataset,
-            table_id=assert_type(schema.ExternalId.__tablename__, str),
-        ).format_address_for_query()
-        identities_address = ProjectSpecificBigQueryAddress(
-            project_id=self.project_id,
-            dataset_id=self.export_dataset,
-            table_id=assert_type(schema.Identity.__tablename__, str),
-        ).format_address_for_query()
-        tenant_column = assert_type(schema.Identity.tenant.name, str)
-        status_column = assert_type(schema.Identity.status.name, str)
-        is_active_column = assert_type(schema.ExternalId.is_active.name, str)
+            export_dataset=self.export_dataset,
+            tenant=self.tenant,
+        )
         return f"""
 SELECT
     external_ids.{_EXTERNAL_ID_COLUMN},
@@ -119,14 +126,96 @@ SELECT
     identities.{_PERSON_TYPE_COLUMN},
     identities.{LEGACY_PERSON_ID_COLUMN},
     identities.{LEGACY_STAFF_ID_COLUMN}
-FROM {external_ids_address} external_ids
+{from_clause}
+    AND {_KEPT_EXTERNAL_ID_PREDICATE}
+"""
+
+
+class ReadFilteredIdentityExportExternalIds(beam.PTransform):
+    """Emits an (ExternalIdKey, None) pair for every external ID that the export
+    has but GenerateKeysFromIdentityExport leaves out. This can be an
+    inactive external ID, or any external ID of a non-ACTIVE or
+    RECIDIVIZ_EMPLOYEE identity. An external ID can appear more than once, e.g.
+    when it is inactive under two identities.
+    """
+
+    def __init__(
+        self,
+        *,
+        # Tenant whose identities to read from the export, which holds every
+        # tenant's identities in shared tables.
+        tenant: Tenant,
+        # Dataset the export tables live in.
+        export_dataset: str,
+        # Project the export dataset lives in, used to fully qualify the
+        # query's table references.
+        project_id: str,
+        # Resource labels to apply to the BigQuery read job.
+        resource_labels: dict[str, str],
+    ) -> None:
+        super().__init__()
+        self.tenant = tenant
+        self.export_dataset = export_dataset
+        self.project_id = project_id
+        self.resource_labels = resource_labels
+
+    def expand(
+        self, input_or_inputs: beam.pvalue.PBegin
+    ) -> beam.PCollection[tuple[ExternalIdKey, None]]:
+        return (
+            input_or_inputs
+            | "Read external IDs the export key lookup leaves out"
+            >> ReadFromBigQuery(
+                query=self._build_query(), resource_labels=self.resource_labels
+            )
+            | "Key each filtered external ID"
+            >> beam.Map(
+                lambda row: (
+                    (
+                        assert_type(row[_EXTERNAL_ID_COLUMN], str),
+                        assert_type(row[_ID_TYPE_COLUMN], str),
+                    ),
+                    None,
+                )
+            )
+        )
+
+    def _build_query(self) -> str:
+        """Returns the query for the tenant's external IDs that fail the
+        GenerateKeysFromIdentityExport filter."""
+        from_clause = _tenant_external_ids_from_clause(
+            project_id=self.project_id,
+            export_dataset=self.export_dataset,
+            tenant=self.tenant,
+        )
+        return f"""
+SELECT
+    external_ids.{_EXTERNAL_ID_COLUMN},
+    external_ids.{_ID_TYPE_COLUMN}
+{from_clause}
+    AND NOT ({_KEPT_EXTERNAL_ID_PREDICATE})
+"""
+
+
+def _tenant_external_ids_from_clause(
+    *, project_id: str, export_dataset: str, tenant: Tenant
+) -> str:
+    """Returns the FROM, JOIN, and tenant WHERE clause that both export queries
+    share, joining each external ID to its identity."""
+    external_ids_address = ProjectSpecificBigQueryAddress(
+        project_id=project_id,
+        dataset_id=export_dataset,
+        table_id=_EXTERNAL_IDS_TABLE_ID,
+    ).format_address_for_query()
+    identities_address = ProjectSpecificBigQueryAddress(
+        project_id=project_id,
+        dataset_id=export_dataset,
+        table_id=_IDENTITIES_TABLE_ID,
+    ).format_address_for_query()
+    return f"""FROM {external_ids_address} external_ids
 JOIN {identities_address} identities
 USING ({_RECIDIVIZ_ID_COLUMN})
-WHERE identities.{tenant_column} = '{self.tenant.value}'
-    AND identities.{status_column} = '{IdentityStatus.ACTIVE.value}'
-    AND identities.{_PERSON_TYPE_COLUMN} != '{PersonType.RECIDIVIZ_EMPLOYEE.value}'
-    AND external_ids.{is_active_column}
-"""
+WHERE identities.{_TENANT_COLUMN} = '{tenant.value}'"""
 
 
 def _to_external_id_key_and_primary_key(
