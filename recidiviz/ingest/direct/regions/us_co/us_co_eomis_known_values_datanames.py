@@ -257,6 +257,9 @@ US_CO_EOMIS_KNOWN_VALUES_DATANAMES: dict[tuple[str, str], tuple[str, ...]] = {
     ("eomis_lsiassessment", "ATTIUNFAVORCONVENTIONRATE"): ("LSIrating",),
     ("eomis_lsiassessment", "LSIRISKLEVEL"): ("LSIRiskLevel",),
     ("eomis_lsiassessment", "LSIREASON"): ("LSIReason",),
+    # eomis_offenderphonenum
+    ("eomis_offenderphonenum", "PHONETYPE"): ("OFNPHONTYP",),
+    ("eomis_offenderphonenum", "PHONERELSTATUS"): ("OFNPHSTA",),
     # eomis_ofnrelatedaddress
     # ADDRESSTYPE values reference codes from both CMADRTYP and CMADRTYP2.
     ("eomis_ofnrelatedaddress", "ADDRESSTYPE"): ("CMADRTYP", "CMADRTYP2"),
@@ -398,6 +401,10 @@ US_CO_EOMIS_KNOWN_VALUES_DATANAMES: dict[tuple[str, str], tuple[str, ...]] = {
     ("eomis_wrksquadpgmofferrd", "CO_AGENCY_CD"): ("CO_AGENCY_CD",),
     ("eomis_wrksquadpgmofferrd", "TYPEOFCERTIFICATECODE"): ("CICERTCD2",),
     ("eomis_wrksquadpgmofferrd", "CO_ORG_CD"): ("CO_ORG_CD",),
+    # informix_parcompcv
+    ("informix_parcompcv", "violation_value"): ("CO_VIOLATION",),
+    # informix_parcompl
+    ("informix_parcompl", "par_hrg_loc_cd"): ("CO_CNTY_CD",),
     # informix_parhrg
     ("informix_parhrg", "par_hrg_dec"): ("CO_PAR_HRG_DEC",),
     # informix_pb_agenda
