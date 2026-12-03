@@ -55,6 +55,17 @@ locals {
     name = format("env.SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED__%s", index)
     value = value
   }]
+
+  # The post-quantum hybrid key exchange, plus the classical algorithms in the NSA's
+  # CNSA 1.0 suite (ECDH on P-384, AES-256) for clients that have no post-quantum key
+  # exchange. An SSH session uses the first algorithm on the client's list that the
+  # server accepts, and every state's client lists a 256-bit curve first, so the
+  # server has to refuse those curves for a client to move to P-384.
+  sftpd_limited_algorithms = {
+    kex_algorithms = ["mlkem768x25519-sha256", "ecdh-sha2-nistp384"]
+    ciphers        = ["aes256-gcm@openssh.com", "aes256-ctr"]
+    macs           = ["hmac-sha2-512-etm@openssh.com", "hmac-sha2-512"]
+  }
 }
 
 resource "helm_release" "sftpgo" {
@@ -64,17 +75,22 @@ resource "helm_release" "sftpgo" {
   version   = local.sftpgo_version
   wait      = true
 
-  values = [
-    file("values.yaml"),
-    yamlencode({
-      services = {
-        sftp-public = {
-          loadBalancerIP = google_compute_address.default.address
-          loadBalancerSourceRanges = length(local.sftp_allowed_ips) > 0 ? local.sftp_allowed_ips : null
+  values = concat(
+    [
+      file("values.yaml"),
+      yamlencode({
+        services = {
+          sftp-public = {
+            loadBalancerIP = google_compute_address.default.address
+            loadBalancerSourceRanges = length(local.sftp_allowed_ips) > 0 ? local.sftp_allowed_ips : null
+          }
         }
-      }
-    })
-  ]
+      })
+    ],
+    var.limit_sftp_algorithms ? [
+      yamlencode({ config = { sftpd = local.sftpd_limited_algorithms } })
+    ] : []
+  )
 
   set = concat(
     [

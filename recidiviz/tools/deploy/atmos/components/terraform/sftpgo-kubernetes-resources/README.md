@@ -610,6 +610,24 @@ gcloud compute firewall-rules list \
      --project=<project-id>
    ```
 
+## SSH Algorithms
+
+The server only accepts the algorithms in `local.sftpd_limited_algorithms` (`main.tf`):
+the post-quantum hybrid key exchange `mlkem768x25519-sha256`, or ECDH on P-384 for
+clients without it, with AES-256 and SHA-512 MACs. A client that supports none of
+them fails during negotiation, before it sends a password or key.
+
+Check what a state's client negotiated after an apply:
+
+```bash
+gcloud logging read 'resource.type="k8s_container" AND resource.labels.container_name="sftpgo" AND jsonPayload.sender="login"' \
+  --project=recidiviz-ingest-<state-code> --freshness=1d --limit=5 \
+  --format='value(timestamp,jsonPayload.client,jsonPayload.info)'
+```
+
+If a state's client can no longer connect, set `limit_sftp_algorithms: false` in that
+state's stack and apply again to return its server to SFTPGo's defaults.
+
 ## Deployment
 
 ### Using Atmos
