@@ -747,12 +747,14 @@ class LLMRelevanceBearingExtractionResultValidatorTest(_ValidatorTestBase):
         )
         self.assertEqual("primary_status", issue.field_name)
 
-    def test_adversarial_interpretation_inconsistency_downgrades_result(self) -> None:
-        # Structurally conforming, but `primary_status` records an alternative
-        # reading at a confidence level above `speculative`.
+    def test_speculative_without_adversarial_interpretation_downgrades_result(
+        self,
+    ) -> None:
+        # Structurally conforming, but location is speculative with no
+        # alternative reading to justify it.
         result_json = fake_minimal_relevant_result_json()
-        result_json["result"]["primary_status"] = build_inferred_field_result_json(
-            "active", "explicit", adversarial_interpretation=_ADVERSARIAL
+        result_json["result"]["location"] = build_inferred_field_result_json(
+            "Kitchen", "speculative"
         )
         validation, _ = self._validate_grounded(result_json)
 
@@ -767,7 +769,7 @@ class LLMRelevanceBearingExtractionResultValidatorTest(_ValidatorTestBase):
             ValidationCheckType.ADVERSARIAL_INTERPRETATION_CONFIDENCE_LEVEL_INCONSISTENCY,
             issue.check_type,
         )
-        self.assertEqual("primary_status", issue.field_name)
+        self.assertEqual("location", issue.field_name)
 
     def test_hallucinated_citation_downgrades_result(self) -> None:
         # Validated against a document that grounds none of the result's quotes,
@@ -854,6 +856,134 @@ class LLMRelevanceBearingExtractionResultValidatorTest(_ValidatorTestBase):
         )
         # The raw result the extractor returned is left exactly as it was.
         self.assertEqual("Kitchen", grounded_json["result"]["location"]["value"])
+
+    def test_adversarial_interpretation_above_inferred_cleared_without_retry(
+        self,
+    ) -> None:
+        result_json = fake_minimal_relevant_result_json()
+        result_json["result"]["primary_status"] = build_inferred_field_result_json(
+            "active", "explicit", adversarial_interpretation=_ADVERSARIAL
+        )
+        validation, grounded_json = self._validate_grounded(result_json)
+
+        validated_output = self._assert_kept(validation)
+        self.assertEqual(
+            [
+                (
+                    ValidationCheckType.ADVERSARIAL_INTERPRETATION_CLEARED,
+                    "primary_status",
+                )
+            ],
+            [(issue.check_type, issue.field_name) for issue in validation.audit_issues],
+        )
+        self.assertEqual(
+            {
+                "value": "active",
+                "confidence_level": "explicit",
+                "adversarial_interpretation": None,
+                "citations": grounded_json["result"]["primary_status"]["citations"],
+            },
+            validated_output.output_json["result"]["primary_status"],
+        )
+
+    def test_optional_inferred_field_with_adversarial_interpretation_withheld(
+        self,
+    ) -> None:
+        # The downgrade to speculative drops location below the collection's
+        # inferred minimum, so ConfidenceThresholdAdjustment then withholds it.
+        result_json = fake_minimal_relevant_result_json()
+        result_json["result"]["location"] = build_inferred_field_result_json(
+            "Kitchen", "inferred", adversarial_interpretation=_ADVERSARIAL
+        )
+        validation, grounded_json = self._validate_grounded(result_json)
+
+        validated_output = self._assert_kept(validation)
+        self.assertEqual(
+            [
+                (
+                    ValidationCheckType.CONFIDENCE_LEVEL_DOWNGRADED_TO_SPECULATIVE,
+                    "location",
+                ),
+                (ValidationCheckType.BELOW_MINIMUM_CONFIDENCE_LEVEL, "location"),
+            ],
+            [(issue.check_type, issue.field_name) for issue in validation.audit_issues],
+        )
+        self.assertEqual(
+            {
+                "null_reason": "not_applicable",
+                "confidence_level": "speculative",
+                "adversarial_interpretation": _ADVERSARIAL,
+                "citations": grounded_json["result"]["location"]["citations"],
+            },
+            validated_output.output_json["result"]["location"],
+        )
+
+    def test_null_branch_with_adversarial_interpretation_downgraded_without_retry(
+        self,
+    ) -> None:
+        result_json = fake_minimal_relevant_result_json()
+        result_json["result"]["location"] = build_null_inferred_field_result_json(
+            confidence_level="explicit", adversarial_interpretation=_ADVERSARIAL
+        )
+        validation, _ = self._validate_grounded(result_json)
+
+        validated_output = self._assert_kept(validation)
+        self.assertEqual(
+            [
+                (
+                    ValidationCheckType.CONFIDENCE_LEVEL_DOWNGRADED_TO_SPECULATIVE,
+                    "location",
+                )
+            ],
+            [(issue.check_type, issue.field_name) for issue in validation.audit_issues],
+        )
+        self.assertEqual(
+            {
+                "null_reason": "no_info_found",
+                "confidence_level": "speculative",
+                "adversarial_interpretation": _ADVERSARIAL,
+                "citations": [],
+            },
+            validated_output.output_json["result"]["location"],
+        )
+
+    def test_required_inferred_field_with_adversarial_interpretation_fails_and_retries(
+        self,
+    ) -> None:
+        # The downgrade to speculative drops the required primary_status below
+        # the collection's inferred minimum, which the recheck of the adjusted
+        # output catches.
+        result_json = fake_minimal_relevant_result_json()
+        result_json["result"]["primary_status"] = build_inferred_field_result_json(
+            "active", "inferred", adversarial_interpretation=_ADVERSARIAL
+        )
+        with self.assertLogs(level="ERROR") as logs:
+            validation, _ = self._validate_grounded(result_json)
+
+        self.assertFalse(validation.passed_validation)
+        self.assertIsNone(validation.validated_output)
+        self.assertEqual(
+            LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_TRANSIENT,
+            validation.result_type_override,
+        )
+        self.assertTrue(validation.will_retry)
+        self.assertEqual(
+            [
+                (
+                    ValidationCheckType.CONFIDENCE_LEVEL_DOWNGRADED_TO_SPECULATIVE,
+                    "primary_status",
+                ),
+                (
+                    ValidationCheckType.REQUIRED_FIELD_BELOW_MINIMUM_CONFIDENCE_LEVEL,
+                    "primary_status",
+                ),
+            ],
+            [(issue.check_type, issue.field_name) for issue in validation.audit_issues],
+        )
+        [log_line] = logs.output
+        self.assertIn(
+            "Quality adjustments left document [doc1] non-conformant", log_line
+        )
 
     def test_adjustment_that_breaks_a_sibling_constraint_fails_and_retries(
         self,

@@ -30,15 +30,7 @@ llm_extraction_result_validator_test.py.
 """
 
 from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
-)
 from recidiviz.documents.extraction.validation.all_null_array_entry_check import (
     AllNullArrayEntryCheck,
 )
@@ -46,23 +38,19 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
     ValidationCheckType,
     ValidationIssue,
 )
-from recidiviz.tests.documents import fake_config
-from recidiviz.tests.documents.extraction.entity_resolution.entity_resolution_test_utils import (
-    fake_entity_resolution_extractor_config,
-    patch_fake_entity_resolution_model_config_name,
-)
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_fake_entity_resolution_entity_result_json,
-    build_fake_entity_resolution_result_content,
     build_fake_extractor_assignment_result_json,
     build_fake_extractor_result_content,
     build_inferred_field_result_json,
     build_null_inferred_field_result_json,
     wrap_in_result_key,
 )
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    EntityResolutionValidationTestCase,
+    FirstOrderValidationTestCase,
+)
 
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
 _LOCATION_GROUP_NAME = "location"
 _ASSIGNMENT_GROUP_NAME = "assignment"
 _ASSIGNMENT_SUB_FIELD_NAMES = [
@@ -94,26 +82,20 @@ def _location_entity(entity_id: int, *, location: str | None) -> dict[str, Any]:
     )
 
 
-class AllNullArrayEntryCheckFirstOrderTest(TestCase):
+class AllNullArrayEntryCheckFirstOrderTest(FirstOrderValidationTestCase):
     """Tests AllNullArrayEntryCheck against the fake first-order collection."""
-
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
 
     def _issues(self, assignments: list[dict[str, Any]]) -> list[ValidationIssue]:
         return AllNullArrayEntryCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema,
-                output_json=wrap_in_result_key(
+            output=self._output(
+                wrap_in_result_key(
                     build_fake_extractor_result_content(
                         primary_status="active",
                         status_note="Working nights",
                         location="Kitchen",
                         assignments=assignments,
                     )
-                ),
+                )
             )
         )
 
@@ -181,22 +163,15 @@ class AllNullArrayEntryCheckFirstOrderTest(TestCase):
         )
 
 
-class AllNullArrayEntryCheckEntityResolutionTest(TestCase):
+class AllNullArrayEntryCheckEntityResolutionTest(EntityResolutionValidationTestCase):
     """Tests AllNullArrayEntryCheck against the synthesized ER collections."""
-
-    def setUp(self) -> None:
-        self.enterContext(patch_fake_entity_resolution_model_config_name())
 
     def _issues(
         self, group_name: str, entities: list[dict[str, Any]]
     ) -> list[ValidationIssue]:
-        output_schema = fake_entity_resolution_extractor_config(
-            group_name
-        ).extractor_collection.output_schema
         return AllNullArrayEntryCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=output_schema,
-                output_json=build_fake_entity_resolution_result_content(entities),
+            output=self._entity_resolution_output(
+                group_name=group_name, entities=entities
             )
         )
 

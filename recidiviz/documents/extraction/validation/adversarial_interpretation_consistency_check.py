@@ -15,7 +15,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """The adversarial-interpretation consistency check: flags an INFERRED field
-whose `adversarial_interpretation` and `confidence_level` contradict each other.
+that reported speculative confidence without recording an adversarial
+interpretation to justify it.
 """
 
 from recidiviz.documents.extraction.models.llm_inferred_field_output import (
@@ -35,65 +36,43 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
 
 class AdversarialInterpretationConsistencyCheck:
     """The adversarial-interpretation consistency check: flags an INFERRED field
-    whose `adversarial_interpretation` and `confidence_level` contradict each
-    other, one `ValidationIssue` per field.
+    that reported speculative confidence without recording an adversarial
+    interpretation, one ValidationIssue per field.
 
-    The two are defined to move together: `speculative` means precisely that a
-    plausible alternative reading exists, and the prompt instructs the model to
-    set `confidence_level` to `speculative` whenever it records an
-    `adversarial_interpretation`. So a field is inconsistent in either direction
-    — an alternative reading recorded at a higher confidence level, or
-    `speculative` confidence with no alternative reading to justify it. Either
-    way the model contradicted its instructions, so the document is retried.
+    "Speculative" means that a plausible alternative reading exists, so
+    speculative confidence with no alternative reading contradicts the prompt's
+    definition of the level, and the document is retried. Both branches of an
+    INFERRED field carry both keys, so both are checked.
 
-    Both branches of an INFERRED field carry both keys, so both are checked: the
-    model may record an alternative reading of why a value might have been
-    present when it extracted none.
+    The opposite contradiction, an adversarial interpretation above speculative
+    confidence, is reconciled by AdversarialInterpretationAdjustment.
     """
 
     @classmethod
     def issues(cls, *, output: LLMRequestOutputValues) -> list[ValidationIssue]:
-        """Returns one `ValidationIssue` per INFERRED field in |output| whose
-        `adversarial_interpretation` and `confidence_level` contradict each
-        other, or an empty list when every field is consistent.
+        """Returns one ValidationIssue per INFERRED field in |output| that
+        reported speculative confidence with no adversarial interpretation, or
+        an empty list when there are none.
         """
         return [
-            issue
+            cls._issue_for_field(field_output)
             for field_output in output.inferred_field_outputs()
-            if (issue := cls._issue_for_field(field_output)) is not None
+            if field_output.confidence_level is ConfidenceLevel.SPECULATIVE
+            and field_output.adversarial_interpretation is None
         ]
 
     @staticmethod
-    def _issue_for_field(
-        field_output: LLMInferredFieldOutput,
-    ) -> ValidationIssue | None:
-        """Returns the finding for |field_output|'s adversarial/confidence pair,
-        or None when the two are consistent.
-        """
-        has_adversarial_interpretation = (
-            field_output.adversarial_interpretation is not None
-        )
-        is_speculative = field_output.confidence_level is ConfidenceLevel.SPECULATIVE
-        if has_adversarial_interpretation == is_speculative:
-            return None
-
-        if has_adversarial_interpretation:
-            detail = (
-                f"Field [{field_output.display_name}] recorded an adversarial "
-                f"interpretation but has confidence level "
-                f"[{field_output.confidence_level.value}]; an alternative "
-                f"reading requires [{ConfidenceLevel.SPECULATIVE.value}]."
-            )
-        else:
-            detail = (
-                f"Field [{field_output.display_name}] has confidence level "
-                f"[{ConfidenceLevel.SPECULATIVE.value}] but recorded no "
-                f"adversarial interpretation to justify it."
-            )
+    def _issue_for_field(field_output: LLMInferredFieldOutput) -> ValidationIssue:
+        """Returns the finding for |field_output|'s unjustified speculative
+        confidence."""
         return ValidationIssue(
             check_type=(
                 ValidationCheckType.ADVERSARIAL_INTERPRETATION_CONFIDENCE_LEVEL_INCONSISTENCY
             ),
             field_name=field_output.display_name,
-            detail=detail,
+            detail=(
+                f"Field [{field_output.display_name}] has confidence level "
+                f"[{ConfidenceLevel.SPECULATIVE.value}] but recorded no "
+                f"adversarial interpretation to justify it."
+            ),
         )

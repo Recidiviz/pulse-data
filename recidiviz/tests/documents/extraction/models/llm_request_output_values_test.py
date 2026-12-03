@@ -737,6 +737,44 @@ class LLMRequestOutputValuesInferredFieldOutputsTest(_LLMRequestOutputValuesTest
         ):
             field_output.take_null_branch(null_reason=NullReason.NOT_APPLICABLE)
 
+    def test_set_confidence_level_writes_through_to_output_json(self) -> None:
+        output_values = self._full_output_values()
+        field_output = self._field_output(output_values, "location")
+        field_output.set_confidence_level(confidence_level=ConfidenceLevel.SPECULATIVE)
+
+        self.assertEqual(
+            {
+                "value": "Kitchen",
+                "confidence_level": "speculative",
+                "adversarial_interpretation": None,
+                "citations": [{"text": "citation for Kitchen", "start": 0, "end": 15}],
+            },
+            assert_type(output_values.output_json, dict)[RESULT_KEY]["location"],
+        )
+        self.assertEqual(ConfidenceLevel.SPECULATIVE, field_output.confidence_level)
+
+    def test_clear_adversarial_interpretation_writes_through_to_output_json(
+        self,
+    ) -> None:
+        output_values = self._full_output_values()
+        location_json = assert_type(output_values.output_json, dict)[RESULT_KEY][
+            "location"
+        ]
+        location_json["adversarial_interpretation"] = "Could be the Yard."
+        field_output = self._field_output(output_values, "location")
+        field_output.clear_adversarial_interpretation()
+
+        self.assertEqual(
+            {
+                "value": "Kitchen",
+                "confidence_level": "inferred",
+                "adversarial_interpretation": None,
+                "citations": [{"text": "citation for Kitchen", "start": 0, "end": 15}],
+            },
+            location_json,
+        )
+        self.assertIsNone(field_output.adversarial_interpretation)
+
     def test_structural_field_rejected(self) -> None:
         # `status_note` is STRUCTURAL, so it carries none of the companion
         # metadata this view exists to read — building one over it is a caller

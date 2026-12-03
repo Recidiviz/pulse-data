@@ -24,18 +24,10 @@ llm_extraction_result_validator_test.py.
 """
 
 from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
 from recidiviz.documents.extraction.models.llm_request_output_schema_field_names import (
     IS_RELEVANT_FIELD_NAME,
     RESULT_KEY,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
 )
 from recidiviz.documents.extraction.validation.llm_document_validation_result import (
     ValidationCheckType,
@@ -44,7 +36,6 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
 from recidiviz.documents.extraction.validation.relevant_but_no_values_present_check import (
     RelevantButNoValuesPresentCheck,
 )
-from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_fake_extractor_assignment_result_json,
     build_inferred_field_result_json,
@@ -54,9 +45,9 @@ from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     fake_minimal_relevant_result_json,
     wrap_in_result_key,
 )
-
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    FirstOrderValidationTestCase,
+)
 
 
 def _all_null_content(**overrides: Any) -> dict[str, Any]:
@@ -75,20 +66,11 @@ def _all_null_content(**overrides: Any) -> dict[str, Any]:
     return content
 
 
-class RelevantButNoValuesPresentCheckTest(TestCase):
+class RelevantButNoValuesPresentCheckTest(FirstOrderValidationTestCase):
     """Tests for RelevantButNoValuesPresentCheck."""
 
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
-
     def _issues(self, result_json: dict[str, Any]) -> list[ValidationIssue]:
-        return RelevantButNoValuesPresentCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            )
-        )
+        return RelevantButNoValuesPresentCheck.issues(output=self._output(result_json))
 
     def _assert_flagged(self, result_json: dict[str, Any]) -> None:
         """Asserts |result_json| draws the single document-level finding."""

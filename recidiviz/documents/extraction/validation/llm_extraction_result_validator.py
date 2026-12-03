@@ -54,6 +54,9 @@ from recidiviz.documents.extraction.models.llm_extractor_config import (
 from recidiviz.documents.extraction.models.llm_request_output_values import (
     LLMRequestOutputValues,
 )
+from recidiviz.documents.extraction.validation.adversarial_interpretation_adjustment import (
+    AdversarialInterpretationAdjustment,
+)
 from recidiviz.documents.extraction.validation.adversarial_interpretation_consistency_check import (
     AdversarialInterpretationConsistencyCheck,
 )
@@ -147,10 +150,18 @@ class LLMExtractionResultValidator:
                 ),
             )
         adjustment_issues: list[ValidationIssue] = []
-        validated_output, new_issues = ConfidenceThresholdAdjustment.apply(
-            output=raw_output
+        # Runs before ConfidenceThresholdAdjustment so a field downgraded to
+        # speculative is held to its minimum confidence level.
+        (
+            validated_output,
+            adversarial_issues,
+        ) = AdversarialInterpretationAdjustment.apply(output=raw_output)
+        adjustment_issues.extend(adversarial_issues)
+
+        validated_output, threshold_issues = ConfidenceThresholdAdjustment.apply(
+            output=validated_output
         )
-        adjustment_issues.extend(new_issues)
+        adjustment_issues.extend(threshold_issues)
 
         validated_output, citation_drift_issues = CitationOffsetDriftAdjustment.apply(
             output=validated_output, source_document_text=document_text

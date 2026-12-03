@@ -17,25 +17,16 @@
 """Tests for AdversarialInterpretationConsistencyCheck, exercised against the
 fake extractor collection.
 
-The invariant under test is a biconditional the prompt states outright: a field
-records an `adversarial_interpretation` if and only if its `confidence_level` is
-`speculative`. Every case below is one of the four combinations of those two,
-on one branch or the other.
+The check flags a speculative confidence level with no adversarial
+interpretation, on either branch. An adversarial interpretation above
+speculative passes here; AdversarialInterpretationAdjustment reconciles it.
 
 Its wiring into the validator is covered in
 llm_extraction_result_validator_test.py.
 """
 
 from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
-)
 from recidiviz.documents.extraction.validation.adversarial_interpretation_consistency_check import (
     AdversarialInterpretationConsistencyCheck,
 )
@@ -43,7 +34,6 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
     ValidationCheckType,
     ValidationIssue,
 )
-from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_inferred_field_result_json,
     build_null_inferred_field_result_json,
@@ -51,25 +41,19 @@ from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     fake_irrelevant_result_json,
     fake_minimal_relevant_result_json,
 )
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    FirstOrderValidationTestCase,
+)
 
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
 _ADVERSARIAL = "The note may be describing a prior assignment, not a current one."
 
 
-class AdversarialInterpretationConsistencyCheckTest(TestCase):
+class AdversarialInterpretationConsistencyCheckTest(FirstOrderValidationTestCase):
     """Tests for AdversarialInterpretationConsistencyCheck."""
-
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
 
     def _issues(self, result_json: dict[str, Any]) -> list[ValidationIssue]:
         return AdversarialInterpretationConsistencyCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            )
+            output=self._output(result_json)
         )
 
     def _assert_single_issue(
@@ -122,19 +106,21 @@ class AdversarialInterpretationConsistencyCheckTest(TestCase):
             ),
         )
 
-    def test_adversarial_interpretation_above_speculative_flagged(self) -> None:
-        self._assert_single_issue(
-            self._result_with_primary_status(
-                build_inferred_field_result_json(
-                    "active", "explicit", adversarial_interpretation=_ADVERSARIAL
+    def test_adversarial_interpretation_above_speculative_passes(self) -> None:
+        for confidence_level in ("inferred", "explicit", "verbatim"):
+            with self.subTest(confidence_level=confidence_level):
+                self.assertEqual(
+                    [],
+                    self._issues(
+                        self._result_with_primary_status(
+                            build_inferred_field_result_json(
+                                "active",
+                                confidence_level,
+                                adversarial_interpretation=_ADVERSARIAL,
+                            )
+                        )
+                    ),
                 )
-            ),
-            expected_field_name="primary_status",
-            expected_detail_substring=(
-                "recorded an adversarial interpretation but has confidence level "
-                "[explicit]; an alternative reading requires [speculative]"
-            ),
-        )
 
     def test_speculative_without_adversarial_interpretation_flagged(self) -> None:
         self._assert_single_issue(
@@ -148,50 +134,28 @@ class AdversarialInterpretationConsistencyCheckTest(TestCase):
             ),
         )
 
-    def test_every_non_speculative_level_flagged_with_adversarial(self) -> None:
-        # The rule is speculative-or-nothing, not a threshold: no level above
-        # speculative tolerates an alternative reading.
-        for confidence_level in ("inferred", "explicit", "verbatim"):
-            with self.subTest(confidence_level=confidence_level):
-                self._assert_single_issue(
-                    self._result_with_primary_status(
-                        build_inferred_field_result_json(
-                            "active",
-                            confidence_level,
-                            adversarial_interpretation=_ADVERSARIAL,
-                        )
-                    ),
-                    expected_field_name="primary_status",
-                    expected_detail_substring=(
-                        f"has confidence level [{confidence_level}]"
-                    ),
-                )
-
-    def test_empty_adversarial_interpretation_counts_as_recorded(self) -> None:
-        # The schema distinguishes null from a string; an empty string is a
-        # string the model chose to emit, so it is held to the same rule.
-        self._assert_single_issue(
-            self._result_with_primary_status(
-                build_inferred_field_result_json(
-                    "active", "explicit", adversarial_interpretation=""
+    def test_empty_adversarial_interpretation_justifies_speculative(self) -> None:
+        # The schema distinguishes null from a string, and an empty string is a
+        # string the model chose to emit.
+        self.assertEqual(
+            [],
+            self._issues(
+                self._result_with_primary_status(
+                    build_inferred_field_result_json(
+                        "active", "speculative", adversarial_interpretation=""
+                    )
                 )
             ),
-            expected_field_name="primary_status",
-            expected_detail_substring="recorded an adversarial interpretation",
         )
 
-    def test_null_branch_with_adversarial_interpretation_flagged(self) -> None:
-        # The null branch carries both keys too: the model can record why a value
-        # might have been present when it extracted none.
+    def test_null_branch_with_adversarial_interpretation_passes(self) -> None:
+        # The model can record why a value might have been present when it
+        # extracted none, at any confidence level.
         result_json = fake_minimal_relevant_result_json()
         result_json["result"]["location"] = build_null_inferred_field_result_json(
             confidence_level="explicit", adversarial_interpretation=_ADVERSARIAL
         )
-        self._assert_single_issue(
-            result_json,
-            expected_field_name="location",
-            expected_detail_substring="recorded an adversarial interpretation",
-        )
+        self.assertEqual([], self._issues(result_json))
 
     def test_null_branch_speculative_with_adversarial_passes(self) -> None:
         result_json = fake_minimal_relevant_result_json()
@@ -237,9 +201,7 @@ class AdversarialInterpretationConsistencyCheckTest(TestCase):
         )
         result_json["result"]["assignments"][0][
             "assignment_name"
-        ] = build_inferred_field_result_json(
-            "Dish duty", "verbatim", adversarial_interpretation=_ADVERSARIAL
-        )
+        ] = build_inferred_field_result_json("Dish duty", "speculative")
         self.assertEqual(
             ["primary_status", "assignments[0].assignment_name"],
             [issue.field_name for issue in self._issues(result_json)],

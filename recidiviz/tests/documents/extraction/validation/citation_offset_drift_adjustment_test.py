@@ -28,20 +28,12 @@ offsets off the returned copy.
 
 import copy
 from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
 from recidiviz.documents.extraction.models.llm_request_output_schema_field_names import (
     CITATION_END_FIELD_NAME,
     CITATION_START_FIELD_NAME,
     CITATION_TEXT_FIELD_NAME,
     CITATIONS_FIELD_NAME,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
 )
 from recidiviz.documents.extraction.validation.citation_matching import (
     SourceDocumentText,
@@ -53,16 +45,16 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
     ValidationCheckType,
     ValidationIssue,
 )
-from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     fake_all_fields_result_json,
     fake_irrelevant_result_json,
     fake_minimal_relevant_result_json,
     ground_citations_in_fake_source_text,
 )
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    FirstOrderValidationTestCase,
+)
 
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
 # How far a test drifts a grounded citation's reported offsets.
 _DRIFT_CHARS = 3
 
@@ -72,13 +64,8 @@ def _citations(result_json: dict[str, Any], field_name: str) -> list[dict[str, A
     return result_json["result"][field_name][CITATIONS_FIELD_NAME]
 
 
-class CitationOffsetDriftAdjustmentTest(TestCase):
+class CitationOffsetDriftAdjustmentTest(FirstOrderValidationTestCase):
     """Tests for CitationOffsetDriftAdjustment."""
-
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
 
     def _apply(
         self, result_json: dict[str, Any], *, source_document_text: str
@@ -86,9 +73,7 @@ class CitationOffsetDriftAdjustmentTest(TestCase):
         """Returns the findings from adjusting |result_json|, paired with the
         adjusted JSON — a copy, leaving |result_json| itself untouched."""
         adjusted, issues = CitationOffsetDriftAdjustment.apply(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            ),
+            output=self._output(result_json),
             source_document_text=SourceDocumentText(text=source_document_text),
         )
         return issues, adjusted.output_json
@@ -407,9 +392,7 @@ class CitationOffsetDriftAdjustmentTest(TestCase):
         _citations(grounded.result_json, "primary_status")[0][
             CITATION_START_FIELD_NAME
         ] -= _DRIFT_CHARS
-        raw_output = LLMRequestOutputValues(
-            output_schema=self.output_schema, output_json=grounded.result_json
-        )
+        raw_output = self._output(grounded.result_json)
         before = copy.deepcopy(grounded.result_json)
 
         adjusted_output, issues = CitationOffsetDriftAdjustment.apply(

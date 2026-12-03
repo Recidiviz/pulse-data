@@ -20,8 +20,9 @@ confidence level, adversarial interpretation, and citations — that the
 validation checks read.
 
 Each class here is a live view over a node of a result's output JSON: the
-accessors read through to that JSON, and take_null_branch and correct_offsets
-write through to it.
+accessors read through to that JSON, and the mutators (take_null_branch,
+set_confidence_level, clear_adversarial_interpretation, correct_offsets) write
+through to it.
 """
 from typing import Any
 
@@ -275,3 +276,11 @@ class LLMInferredFieldOutput:
             )
         del self.field_json[VALUE_FIELD_NAME]
         self.field_json[NULL_REASON_FIELD_NAME] = null_reason.value
+
+    def set_confidence_level(self, *, confidence_level: ConfidenceLevel) -> None:
+        """Rewrites this field's confidence level to |confidence_level|."""
+        self.field_json[CONFIDENCE_LEVEL_FIELD_NAME] = confidence_level.value
+
+    def clear_adversarial_interpretation(self) -> None:
+        """Rewrites this field's adversarial interpretation to null."""
+        self.field_json[ADVERSARIAL_INTERPRETATION_FIELD_NAME] = None

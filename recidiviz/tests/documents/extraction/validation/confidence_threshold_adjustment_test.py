@@ -30,13 +30,7 @@ llm_extraction_result_validator_test.py.
 """
 
 import copy
-from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
 from recidiviz.documents.extraction.models.llm_request_output_values import (
     LLMRequestOutputValues,
 )
@@ -50,7 +44,6 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
 from recidiviz.documents.extraction.validation.structural_conformance_check import (
     StructuralConformanceCheck,
 )
-from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_inferred_field_result_json,
     build_null_inferred_field_result_json,
@@ -58,39 +51,18 @@ from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     fake_irrelevant_result_json,
     fake_minimal_relevant_result_json,
 )
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    QualityAdjustmentTestCase,
+)
 
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
 
-
-class ConfidenceThresholdAdjustmentTest(TestCase):
+class ConfidenceThresholdAdjustmentTest(QualityAdjustmentTestCase):
     """Tests for ConfidenceThresholdAdjustment."""
 
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
-
-    def _apply(
-        self, result_json: dict[str, Any]
-    ) -> tuple[list[ValidationIssue], dict[str, Any]]:
-        """Returns the findings from adjusting |result_json|, paired with the
-        adjusted JSON — a copy, leaving |result_json| itself untouched."""
-        adjusted, issues = ConfidenceThresholdAdjustment.apply(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            )
-        )
-        return issues, adjusted.output_json
-
-    def _assert_unchanged(self, result_json: dict[str, Any]) -> None:
-        """Asserts adjusting |result_json| reports nothing and returns a copy of
-        it unchanged."""
-        before = copy.deepcopy(result_json)
-        issues, adjusted_json = self._apply(result_json)
-        self.assertEqual([], issues)
-        self.assertEqual(before, adjusted_json)
-        self.assertEqual(before, result_json)
+    def _adjust(
+        self, output: LLMRequestOutputValues
+    ) -> tuple[LLMRequestOutputValues, list[ValidationIssue]]:
+        return ConfidenceThresholdAdjustment.apply(output=output)
 
     def test_clean_result_untouched(self) -> None:
         self._assert_unchanged(fake_all_fields_result_json())
@@ -260,9 +232,7 @@ class ConfidenceThresholdAdjustmentTest(TestCase):
             "rate_amount"
         ] = build_inferred_field_result_json(12.5, "inferred")
         adjusted, issues = ConfidenceThresholdAdjustment.apply(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            )
+            output=self._output(result_json)
         )
 
         self.assertEqual(
@@ -284,9 +254,7 @@ class ConfidenceThresholdAdjustmentTest(TestCase):
         raw_json["result"]["location"] = build_inferred_field_result_json(
             "Kitchen", "speculative"
         )
-        raw_output = LLMRequestOutputValues(
-            output_schema=self.output_schema, output_json=raw_json
-        )
+        raw_output = self._output(raw_json)
         before = copy.deepcopy(raw_json)
 
         adjusted_output, issues = ConfidenceThresholdAdjustment.apply(output=raw_output)

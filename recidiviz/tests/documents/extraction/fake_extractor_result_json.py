@@ -58,10 +58,9 @@ def build_inferred_field_result_json(
     """Returns the JSON the extractor emits for one INFERRED field on the nonnull
     branch: its value plus the companion-metadata keys.
 
-    |adversarial_interpretation| defaults to None, which is the only value
-    consistent with the default `explicit` confidence level — validation requires
-    an alternative reading to be recorded if and only if the confidence level is
-    `speculative`. Pass the two together to build a speculative field.
+    |adversarial_interpretation| defaults to None, so the default explicit field
+    passes validation unadjusted. A speculative field fails validation unless it
+    records an adversarial interpretation, so pass the two together to build one.
     """
     return {
         VALUE_FIELD_NAME: value,

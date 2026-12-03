@@ -24,15 +24,7 @@ llm_extraction_result_validator_test.py.
 """
 
 from typing import Any
-from unittest import TestCase
 
-from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.llm_extractor_config_collectors import (
-    get_first_order_llm_extractor_config,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
-)
 from recidiviz.documents.extraction.validation.llm_document_validation_result import (
     ValidationCheckType,
     ValidationIssue,
@@ -40,7 +32,6 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
 from recidiviz.documents.extraction.validation.required_field_confidence_check import (
     RequiredFieldConfidenceCheck,
 )
-from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_fake_extractor_assignment_result_json,
     build_inferred_field_result_json,
@@ -49,25 +40,16 @@ from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     fake_irrelevant_result_json,
     fake_minimal_relevant_result_json,
 )
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    FirstOrderValidationTestCase,
+)
 
-_STATE_CODE = StateCode.US_XX
-_COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
 
-
-class RequiredFieldConfidenceCheckTest(TestCase):
+class RequiredFieldConfidenceCheckTest(FirstOrderValidationTestCase):
     """Tests for RequiredFieldConfidenceCheck."""
 
-    def setUp(self) -> None:
-        self.output_schema = get_first_order_llm_extractor_config(
-            _STATE_CODE, _COLLECTION_NAME, config_module=fake_config
-        ).extractor_collection.output_schema
-
     def _issues(self, result_json: dict[str, Any]) -> list[ValidationIssue]:
-        return RequiredFieldConfidenceCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema, output_json=result_json
-            )
-        )
+        return RequiredFieldConfidenceCheck.issues(output=self._output(result_json))
 
     def _assert_single_issue(
         self,

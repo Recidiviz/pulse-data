@@ -24,13 +24,9 @@ llm_extraction_result_validator_test.py.
 """
 
 from typing import Any
-from unittest import TestCase
 
 from recidiviz.documents.extraction.models.llm_request_output_schema_field_names import (
     ENTITIES_FIELD_NAME,
-)
-from recidiviz.documents.extraction.models.llm_request_output_values import (
-    LLMRequestOutputValues,
 )
 from recidiviz.documents.extraction.validation.duplicate_entity_check import (
     DuplicateEntityCheck,
@@ -39,26 +35,18 @@ from recidiviz.documents.extraction.validation.llm_document_validation_result im
     ValidationCheckType,
     ValidationIssue,
 )
-from recidiviz.tests.documents.extraction.entity_resolution.entity_resolution_test_utils import (
-    fake_entity_resolution_extractor_config,
-    patch_fake_entity_resolution_model_config_name,
-)
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
     build_fake_entity_resolution_entity_result_json,
-    build_fake_entity_resolution_result_content,
+)
+from recidiviz.tests.documents.extraction.validation.validation_test_cases import (
+    EntityResolutionValidationTestCase,
 )
 
 _ASSIGNMENT_GROUP_NAME = "assignment"
 
 
-class DuplicateEntityCheckTest(TestCase):
+class DuplicateEntityCheckTest(EntityResolutionValidationTestCase):
     """Tests for DuplicateEntityCheck."""
-
-    def setUp(self) -> None:
-        self.enterContext(patch_fake_entity_resolution_model_config_name())
-        self.output_schema = fake_entity_resolution_extractor_config(
-            _ASSIGNMENT_GROUP_NAME
-        ).extractor_collection.output_schema
 
     @staticmethod
     def _entity(
@@ -76,9 +64,8 @@ class DuplicateEntityCheckTest(TestCase):
 
     def _issues(self, entities: list[dict[str, Any]]) -> list[ValidationIssue]:
         return DuplicateEntityCheck.issues(
-            output=LLMRequestOutputValues(
-                output_schema=self.output_schema,
-                output_json=build_fake_entity_resolution_result_content(entities),
+            output=self._entity_resolution_output(
+                group_name=_ASSIGNMENT_GROUP_NAME, entities=entities
             )
         )
 
