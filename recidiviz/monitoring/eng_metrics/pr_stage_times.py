@@ -64,7 +64,10 @@ from recidiviz.monitoring.eng_metrics.business_hours import (
     business_hours_between_sql,
     raw_hours_between_sql,
 )
-from recidiviz.monitoring.eng_metrics.dataset_config import ENG_METRICS_DATASET
+from recidiviz.monitoring.eng_metrics.dataset_config import (
+    ENG_METRICS_DATASET,
+    GITHUB_EVENTS_ARCHIVE_ADDRESS,
+)
 from recidiviz.monitoring.eng_metrics.exclusions import (
     PRAuthorKind,
     author_kind_sql,
@@ -130,6 +133,13 @@ ready and open.
 _PR_STAGES_CTE = "pr_stages"
 _INTERVALS_CTE = "state_intervals"
 _PR_ALIAS = "pr"
+
+# Webhook delivery can lag GitHub by a few minutes, so a branch pushed and opened
+# as a PR within seconds can be delivered after created_at. When no create event
+# is at or before created_at, the earliest one delivered up to this long after it
+# counts as the branch's creation. branch_created_at is for comparison only, so
+# the slack does not affect any duration.
+_BRANCH_CREATE_DELIVERY_LAG_MINUTES = 5
 
 
 def _is_not_pr_author_sql(*, login: str, pr_author_login: str) -> str:
@@ -303,6 +313,35 @@ first_feedback AS (
         ORDER BY feedback.feedback_at, feedback.kind_rank, feedback.feedback_login
     ) = 1
 ),
+-- A comparison column only: no duration reads it. The archive's create event
+-- for the head branch is the latest one at or before created_at, so a branch
+-- name reused after an earlier PR matches its own creation. Webhook delivery can
+-- lag, so when there is none, the earliest one delivered within the lag
+-- allowance after created_at counts. A PR from a fork is skipped, because its
+-- branch lives in the fork and a same-named branch in this repo would be a
+-- different branch.
+branch_creates AS (
+    SELECT
+        prs.repository_full_name,
+        prs.pr_number,
+        archive.event_timestamp_ts AS branch_created_at
+    FROM prs
+    JOIN `{{project_id}}.{GITHUB_EVENTS_ARCHIVE_ADDRESS.to_str()}` archive
+    ON archive.repository_full_name = prs.repository_full_name
+        AND archive.github_event_type = 'create'
+        AND JSON_VALUE(archive.webhook_payload, '$.ref_type') = 'branch'
+        AND JSON_VALUE(archive.webhook_payload, '$.ref') = prs.head_ref_name
+        AND archive.event_timestamp_ts <= TIMESTAMP_ADD(prs.created_at, INTERVAL {_BRANCH_CREATE_DELIVERY_LAG_MINUTES} MINUTE)
+    WHERE NOT IFNULL(prs.is_cross_repository, FALSE)
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY prs.repository_full_name, prs.pr_number
+        ORDER BY
+            archive.event_timestamp_ts <= prs.created_at DESC,
+            IF(archive.event_timestamp_ts <= prs.created_at, archive.event_timestamp_ts, NULL) DESC,
+            archive.event_timestamp_ts,
+            archive.delivery_id
+    ) = 1
+),
 -- An approval before first_feedback_at was given while the PR was in draft or
 -- closed, which the first feedback rule ignores, so it is ignored here too and
 -- review time is never negative. An approval after the first feedback counts
@@ -336,6 +375,7 @@ first_approvals AS (
     SELECT
         prs.*,
         first_commits.first_commit_at,
+        branch_creates.branch_created_at,
         ready_times.ready_at,
         CASE
             WHEN ready_times.ready_at IS NULL THEN NULL
@@ -351,6 +391,8 @@ first_approvals AS (
         IFNULL(event_counts.draft_return_count, 0) AS draft_return_count
     FROM prs
     LEFT JOIN first_commits
+    USING (repository_full_name, pr_number)
+    LEFT JOIN branch_creates
     USING (repository_full_name, pr_number)
     LEFT JOIN ready_times
     USING (repository_full_name, pr_number)
@@ -413,6 +455,7 @@ SELECT
     {_PR_ALIAS}.crawl_id,
     {_PR_ALIAS}.crawled_at,
     {_PR_ALIAS}.first_commit_at,
+    {_PR_ALIAS}.branch_created_at,
     {_PR_ALIAS}.created_at,
     {_PR_ALIAS}.ready_at,
     {_PR_ALIAS}.ready_at_source,
@@ -563,6 +606,20 @@ def _schema() -> list[BigQueryViewColumn]:
                 "The earliest authored time among the PR's commits. Authored, not "
                 "committed, because a rebase changes the committed time. Null when "
                 "the PR has no commits."
+            ),
+            mode="NULLABLE",
+        ),
+        Timestamp(
+            name="branch_created_at",
+            description=(
+                "When the webhook archive recorded the creation of the PR's head "
+                "branch: the latest branch create event for that name at or before "
+                "created_at or, when there is none, the earliest one delivered up "
+                f"to {_BRANCH_CREATE_DELIVERY_LAG_MINUTES} minutes after it, to "
+                "allow for webhook delivery lag. For comparison with "
+                "first_commit_at only; no duration uses it. Null when the archive "
+                "has no such event, such as during the 2026-03-26 to 2026-07-23 "
+                "webhook gap, and for PRs from forks."
             ),
             mode="NULLABLE",
         ),

@@ -27,6 +27,9 @@ from recidiviz.github.metrics.tables import (
     REVIEWS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
+from recidiviz.monitoring.eng_metrics.dataset_config import (
+    GITHUB_EVENTS_ARCHIVE_ADDRESS,
+)
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
@@ -244,6 +247,29 @@ def _issue_comment(
     }
 
 
+def _archive_event(
+    *,
+    delivery_id: str,
+    repository_full_name: str,
+    github_event_type: str,
+    event_timestamp_ts: datetime,
+    webhook_payload: dict,
+) -> dict:
+    """A github_events_archive row. event_timestamp is the string copy of
+    event_timestamp_ts, and siem_source_table is required by the table; the view
+    reads neither.
+    """
+    return {
+        "delivery_id": delivery_id,
+        "event_timestamp": event_timestamp_ts.isoformat(),
+        "event_timestamp_ts": event_timestamp_ts,
+        "github_event_type": github_event_type,
+        "repository_full_name": repository_full_name,
+        "webhook_payload": webhook_payload,
+        "siem_source_table": "github_events_v2",
+    }
+
+
 # The first feedback in most approval tests.
 _BOB_COMMENT_AT_5_11 = _issue_comment(
     pr_number=1,
@@ -270,6 +296,7 @@ class PrStageTimesViewTest(BigQueryEmulatorTestCase):
             REVIEWS_ADDRESS,
             REVIEW_COMMENTS_ADDRESS,
             ISSUE_COMMENTS_ADDRESS,
+            GITHUB_EVENTS_ARCHIVE_ADDRESS,
         ]:
             self.create_mock_table(
                 address=address,
@@ -2947,4 +2974,231 @@ FROM ({PR_STAGE_TIMES_VIEW_BUILDER.build().view_query})
                     "cycle_hours": 2.0,
                 }
             ],
+        )
+
+    def _run_branch_create_test(
+        self,
+        *,
+        head_ref_name: str,
+        is_cross_repository: bool,
+        archive_events: list[dict],
+        expected_branch_created_at: datetime | None,
+    ) -> None:
+        """Runs the view over one PR opened at 5th 10:00 UTC and ready from then, with
+        the given head branch and archive events, and checks branch_created_at.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(5, 10),
+                        head_ref_name=head_ref_name,
+                        is_cross_repository=is_cross_repository,
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [_READY_FROM_5_10],
+                GITHUB_EVENTS_ARCHIVE_ADDRESS: archive_events,
+            },
+            columns=["branch_created_at"],
+            expected_result=[{"branch_created_at": expected_branch_created_at}],
+        )
+
+    def test_branch_created_at_picks_the_latest_create_before_the_pr(self) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                # An earlier PR used the same branch name.
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(1, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                # The branch this PR was opened from.
+                _archive_event(
+                    delivery_id="d2",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                # Created again after the PR opened.
+                _archive_event(
+                    delivery_id="d3",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 11),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                # A tag with the same name.
+                _archive_event(
+                    delivery_id="d4",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 9),
+                    webhook_payload={"ref_type": "tag", "ref": "alice/fix-typo"},
+                ),
+                # Another branch.
+                _archive_event(
+                    delivery_id="d5",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 9),
+                    webhook_payload={"ref_type": "branch", "ref": "bob/other"},
+                ),
+                # The same name in another repo.
+                _archive_event(
+                    delivery_id="d6",
+                    repository_full_name="Recidiviz/looker",
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 9),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                # A push to the branch, not a create.
+                _archive_event(
+                    delivery_id="d7",
+                    repository_full_name=_REPO,
+                    github_event_type="push",
+                    event_timestamp_ts=_utc(5, 9),
+                    webhook_payload={"ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=_utc(5, 8),
+        )
+
+    def test_branch_created_at_finds_a_create_delivered_just_after_the_pr(
+        self,
+    ) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 10, 2),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=_utc(5, 10, 2),
+        )
+
+    def test_branch_created_at_prefers_a_create_before_the_pr_to_one_just_after(
+        self,
+    ) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                # The branch this PR was opened from.
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                # The branch deleted and created again just after the PR opened.
+                _archive_event(
+                    delivery_id="d2",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 10, 3),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=_utc(5, 8),
+        )
+
+    def test_branch_created_at_with_two_creates_at_one_time_is_one_row(self) -> None:
+        # Two deliveries of one create event; the view still has one row for the PR.
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                _archive_event(
+                    delivery_id="d2",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=_utc(5, 8),
+        )
+
+    def test_branch_created_at_finds_a_create_delivered_at_the_lag_limit(
+        self,
+    ) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 10, 5),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=_utc(5, 10, 5),
+        )
+
+    def test_branch_created_at_ignores_a_create_delivered_long_after_the_pr(
+        self,
+    ) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(5, 10, 10),
+                    webhook_payload={"ref_type": "branch", "ref": "alice/fix-typo"},
+                ),
+            ],
+            expected_branch_created_at=None,
+        )
+
+    def test_branch_created_at_is_null_without_a_create_event(self) -> None:
+        self._run_branch_create_test(
+            head_ref_name="alice/fix-typo",
+            is_cross_repository=False,
+            archive_events=[],
+            expected_branch_created_at=None,
+        )
+
+    def test_branch_created_at_is_null_for_a_fork(self) -> None:
+        # The create event is for a same-named branch in this repo, not the fork's.
+        self._run_branch_create_test(
+            head_ref_name="main",
+            is_cross_repository=True,
+            archive_events=[
+                _archive_event(
+                    delivery_id="d1",
+                    repository_full_name=_REPO,
+                    github_event_type="create",
+                    event_timestamp_ts=_utc(1, 8),
+                    webhook_payload={"ref_type": "branch", "ref": "main"},
+                ),
+            ],
+            expected_branch_created_at=None,
         )

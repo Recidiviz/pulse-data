@@ -99,8 +99,8 @@ COMMON_VESTIGES = [
     "intercom_export.tickets",
     "intercom_export.tour_step_failure",
     "intercom_export.tour_step_view",
-    # Raw crawl tables read by no view yet; TODO(OBT-55693) removes these
-    # when pr_stage_times lands.
+    # Raw crawl table read by no view yet; TODO(OBT-55695) removes it when the
+    # reviewable lines view lands.
     "github_api_raw.files",
     # TODO(OBT-55694) The review facts will read this.
     "github_api_raw.review_comments",
