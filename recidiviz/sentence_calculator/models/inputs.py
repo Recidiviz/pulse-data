@@ -166,6 +166,11 @@ class SentenceStatus(Enum):
     ACTIVE = "ACTIVE"  # Currently being served
     PAROLED = "PAROLED"  # The person was released to parole on this sentence
     DISCHARGED = "DISCHARGED"  # Complete, with nothing left to serve
+    # The state's status doesn't say which of the above the sentence is in, such
+    # as a suspended sentence. Nothing in the calculator reads status yet.
+    # TODO(NV-156): Decide how UNKNOWN behaves wherever the calculator starts
+    # reading status, such as picking active sentences (NV-142).
+    UNKNOWN = "UNKNOWN"
 
 
 class TermType(Enum):
