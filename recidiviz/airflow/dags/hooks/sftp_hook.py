@@ -32,6 +32,19 @@ from recidiviz.utils.types import assert_type
 # of only logging a warning.
 HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 
+# Projects where SFTP connections only offer the classical algorithms in the NSA's
+# CNSA 1.0 suite, which the NSA's December 2026 advisory names as the interim choice
+# for servers that have no post-quantum key exchange.
+CNSA_1_0_PROJECTS = {GCP_PROJECT_STAGING}
+
+# CNSA 1.0 allows ECDH on P-384 and Diffie-Hellman with a modulus of at least 3072
+# bits; group 16 is 4096 bits.
+CNSA_1_0_KEX_ALGORITHMS = {"ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"}
+
+# CNSA 1.0 allows AES with 256-bit keys. The CBC modes are left out because SSH's
+# use of CBC has known plaintext-recovery weaknesses.
+CNSA_1_0_CIPHERS = {"aes256-ctr", "aes256-gcm@openssh.com"}
+
 # Timeout set on the SFTPClient's socket (paramiko.Channel class). This timeout is used
 # each time the underlying socket is reading or writing a single packet (which is, at most,
 # 2^15 bytes, or 0.03 mb), not for the entire file. This is set as a backstop against
@@ -111,6 +124,9 @@ class RecidivizSFTPHook(SFTPHook):
                 (connection.host, connection.port or 22), **self._transport_kwargs
             )
 
+            if get_project_id() in CNSA_1_0_PROJECTS:
+                self._apply_cnsa_1_0_profile(transport)
+
             if self.host_key is None:
                 logging.warning(
                     "No host_key configured for connection [%s]; the SFTP server's "
@@ -167,6 +183,38 @@ class RecidivizSFTPHook(SFTPHook):
             client.sock.settimeout(SFTP_SOCKET_PACKET_READ_TIMEOUT)
             self.conn = client
         return self.conn
+
+    def _apply_cnsa_1_0_profile(self, transport: paramiko.Transport) -> None:
+        """Limits what |transport| offers the server to the CNSA 1.0 ciphers and key
+        exchange algorithms, and moves the SHA-512 integrity checks to the front of
+        its list. If the server supports none of the remaining ciphers or key
+        exchange algorithms, the connection fails during negotiation, before any
+        credentials are sent.
+
+        The integrity checks are reordered rather than limited because some state
+        servers only offer SHA-256 or SHA-1. The key exchange list is left alone
+        for a connection whose transport kwargs already disable key exchange
+        algorithms, because the two lists together could leave nothing to offer.
+        """
+        security_options = transport.get_security_options()
+        security_options.ciphers = [
+            cipher for cipher in security_options.ciphers if cipher in CNSA_1_0_CIPHERS
+        ]
+        digests = list(security_options.digests)
+        security_options.digests = [
+            digest for digest in digests if "sha2-512" in digest
+        ] + [digest for digest in digests if "sha2-512" not in digest]
+
+        if "kex" in self._transport_kwargs.get("disabled_algorithms", {}):
+            logging.warning(
+                "Connection [%s] disables its own key exchange algorithms, so its "
+                "key exchange is not limited to the CNSA 1.0 algorithms.",
+                self.ssh_conn_id,
+            )
+            return
+        security_options.kex = [
+            kex for kex in security_options.kex if kex in CNSA_1_0_KEX_ALGORITHMS
+        ]
 
     def _check_host_key(
         self, transport: paramiko.Transport, *, host_key_enforced: bool

@@ -513,3 +513,88 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             self._build_hook().get_conn()
 
         self.mock_transport_cls.assert_not_called()
+
+    def _connect_with_real_transport(
+        self, *, transport_kwargs: dict[str, Any]
+    ) -> paramiko.Transport:
+        """Returns the real paramiko Transport that the hook built to connect to a
+        server whose host key matches the configured one.
+        """
+        transports = self._set_up_real_transport(
+            presented_host_key=self.server_host_key
+        )
+        self.connection = self._build_connection(
+            extra={
+                "private_key": _serialize_private_key(self.private_key),
+                "host_key": _host_key_extra(self.server_host_key),
+            }
+        )
+
+        RecidivizSFTPHook(
+            ssh_conn_id=_CONN_ID, transport_kwargs=transport_kwargs
+        ).get_conn()
+
+        self.assertEqual(1, len(transports))
+        return transports[0]
+
+    def test_get_conn_offers_only_cnsa_1_0_algorithms_in_staging(self) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+
+        transport = self._connect_with_real_transport(
+            transport_kwargs=_TRANSPORT_KWARGS
+        )
+
+        self.assertEqual(
+            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
+            transport.preferred_kex,
+        )
+        self.assertEqual(
+            ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
+        )
+        self.assertEqual(
+            ("hmac-sha2-512", "hmac-sha2-512-etm@openssh.com"),
+            transport.preferred_macs[:2],
+        )
+        self.assertIn("hmac-sha2-256", transport.preferred_macs)
+        self.assertIn("hmac-sha1", transport.preferred_macs)
+
+    def test_get_conn_offers_default_algorithms_in_production(self) -> None:
+        transport = self._connect_with_real_transport(
+            transport_kwargs=_TRANSPORT_KWARGS
+        )
+
+        self.assertEqual("curve25519-sha256@libssh.org", transport.preferred_kex[0])
+        self.assertEqual("aes128-ctr", transport.preferred_ciphers[0])
+        self.assertEqual("hmac-sha2-256", transport.preferred_macs[0])
+
+    def test_get_conn_in_staging_keeps_key_exchange_a_connection_already_limits(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+
+        with self.assertLogs(level=logging.WARNING) as logs:
+            transport = self._connect_with_real_transport(
+                transport_kwargs={
+                    "disabled_algorithms": {
+                        "kex": [
+                            "curve25519-sha256@libssh.org",
+                            "ecdh-sha2-nistp256",
+                            "ecdh-sha2-nistp384",
+                            "ecdh-sha2-nistp521",
+                            "diffie-hellman-group16-sha512",
+                        ]
+                    }
+                }
+            )
+
+        self.assertEqual(
+            "diffie-hellman-group-exchange-sha256", transport.preferred_kex[0]
+        )
+        self.assertEqual(
+            ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
+        )
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(
+            f"Connection [{_CONN_ID}] disables its own key exchange algorithms",
+            logs.output[0],
+        )
