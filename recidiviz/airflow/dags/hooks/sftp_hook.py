@@ -25,12 +25,12 @@ from airflow.providers.sftp.hooks.sftp import SFTPHook
 from paramiko.transport import Transport
 
 from recidiviz.airflow.dags.utils.environment import get_project_id
-from recidiviz.utils.environment import GCP_PROJECT_STAGING
+from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 from recidiviz.utils.types import assert_type
 
 # Projects where a missing or mismatched SFTP host key blocks the connection instead
 # of only logging a warning.
-HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING}
+HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 
 # Timeout set on the SFTPClient's socket (paramiko.Channel class). This timeout is used
 # each time the underlying socket is reading or writing a single packet (which is, at most,

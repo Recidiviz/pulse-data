@@ -44,6 +44,8 @@ _PORT = 2222
 _LOGIN = "test_user"
 _PASSWORD = "test_password"
 _TRANSPORT_KWARGS = {"disabled_algorithms": {"pubkeys": ["rsa-sha2-512"]}}
+# A project outside HOST_KEY_ENFORCED_PROJECTS, where host key problems only warn.
+_UNENFORCED_PROJECT = "recidiviz-unit-test"
 
 
 def _serialize_private_key(key: paramiko.RSAKey) -> str:
@@ -108,7 +110,7 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         self.mock_get_connection = self.get_connection_patcher.start()
 
         self.project_id_patcher = patch(
-            f"{_HOOK_MODULE}.get_project_id", return_value=GCP_PROJECT_PRODUCTION
+            f"{_HOOK_MODULE}.get_project_id", return_value=_UNENFORCED_PROJECT
         )
         self.mock_get_project_id = self.project_id_patcher.start()
 
@@ -501,3 +503,13 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         mock_auth_password.assert_not_called()
         self.mock_from_transport.assert_not_called()
         mock_close.assert_called_once_with()
+
+    def test_get_conn_enforced_in_production(self) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_PRODUCTION
+
+        with self.assertRaisesRegex(
+            ConnectionError, "No host_key configured for connection"
+        ):
+            self._build_hook().get_conn()
+
+        self.mock_transport_cls.assert_not_called()
