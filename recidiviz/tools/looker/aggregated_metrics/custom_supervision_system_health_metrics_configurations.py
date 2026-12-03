@@ -51,4 +51,8 @@ SUPERVISION_SYSTEM_HEALTH_ASSIGNMENT_NAMES_TO_TYPES = {
         MetricPopulationType.SUPERVISION,
         MetricUnitOfAnalysisType.SUPERVISION_OFFICER,
     ),
+    "SUPERVISION_EXPERIMENT_TREATMENT": (
+        MetricPopulationType.SUPERVISION,
+        MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
+    ),
 }

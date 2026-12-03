@@ -56,6 +56,7 @@ def relevant_units_of_analysis_for_population_type(
                 MetricUnitOfAnalysisType.FACILITY_COUNSELOR,
                 MetricUnitOfAnalysisType.STATE_CODE,
                 MetricUnitOfAnalysisType.ALL_STATES,
+                MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
             ]
         case MetricPopulationType.SUPERVISION:
             return [
@@ -68,6 +69,7 @@ def relevant_units_of_analysis_for_population_type(
                 MetricUnitOfAnalysisType.STATE_CODE,
                 MetricUnitOfAnalysisType.ALL_STATES,
                 MetricUnitOfAnalysisType.OFFICER_OUTLIER_USAGE_COHORT,
+                MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
             ]
         case MetricPopulationType.JUSTICE_INVOLVED:
             return [
@@ -79,6 +81,7 @@ def relevant_units_of_analysis_for_population_type(
                 MetricUnitOfAnalysisType.SUPERVISION_DISTRICT,
                 MetricUnitOfAnalysisType.ALL_STATES,
                 MetricUnitOfAnalysisType.EXPERIMENT_VARIANT,
+                MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
                 MetricUnitOfAnalysisType.WORKFLOWS_PROVISIONED_USER,
                 MetricUnitOfAnalysisType.INSIGHTS_PROVISIONED_USER,
                 MetricUnitOfAnalysisType.GLOBAL_PROVISIONED_USER,

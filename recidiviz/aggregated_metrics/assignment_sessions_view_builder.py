@@ -58,6 +58,15 @@ _UNIT_OF_ANALYSIS_ASSIGNMENT_QUERIES_DICT: dict[
         ): f"SELECT * FROM `{{project_id}}.experiments_metadata.experiment_assignments_{metric_unit_of_observation_type.short_name}_materialized`"
         for metric_unit_of_observation_type in MetricUnitOfObservationType
     },
+    **{
+        # Experiment treatment of the unit each unit of observation is currently
+        # assigned to
+        (
+            metric_unit_of_observation_type,
+            MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
+        ): f"SELECT * FROM `{{project_id}}.experiments_metadata.experiment_treatment_by_current_unit_{metric_unit_of_observation_type.short_name}_materialized`"
+        for metric_unit_of_observation_type in MetricUnitOfObservationType
+    },
     (
         MetricUnitOfObservationType.PERSON_ID,
         MetricUnitOfAnalysisType.PERSON_ID,

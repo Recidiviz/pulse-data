@@ -62,6 +62,7 @@ class MetricUnitOfAnalysisType(Enum):
     PERSON_ID = "PERSON"
     ALL_STATES = "ALL_STATES"
     EXPERIMENT_VARIANT = "EXPERIMENT_VARIANT"
+    EXPERIMENT_TREATMENT_BY_CURRENT_UNIT = "EXPERIMENT_TREATMENT_BY_CURRENT_UNIT"
     WORKFLOWS_PROVISIONED_USER = "WORKFLOWS_PROVISIONED_USER"
     INSIGHTS_PROVISIONED_USER = "INSIGHTS_PROVISIONED_USER"
     OFFICER_OUTLIER_USAGE_COHORT = "OFFICER_OUTLIER_USAGE_COHORT"
@@ -429,6 +430,27 @@ class MetricUnitOfAnalysis:
                         Bool(
                             name="is_treated",
                             description="Whether the variant is treated.",
+                            mode="REQUIRED",
+                        ),
+                    ],
+                    static_attribute_columns=[],
+                )
+            case MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT:
+                return MetricUnitOfAnalysis(
+                    type=MetricUnitOfAnalysisType.EXPERIMENT_TREATMENT_BY_CURRENT_UNIT,
+                    primary_key_columns=[
+                        _STATE_CODE_COLUMN,
+                        String(
+                            name="experiment_id",
+                            description="The id for the experiment.",
+                            mode="REQUIRED",
+                        ),
+                        Bool(
+                            name="is_treated",
+                            description=(
+                                "Whether the unit the person is currently assigned "
+                                "to has been treated in the experiment."
+                            ),
                             mode="REQUIRED",
                         ),
                     ],
