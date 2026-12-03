@@ -5,8 +5,6 @@
 # "Migration Spec: OffenderName view migration (TOMIS 1.0 -> 2.0)" Notion
 # page for the full rewrite spec and the open questions referenced below.
 manifest_language: 1.0.0
-# Runs in tests/local only until the Sec 6 open questions below are resolved
-# and this view is deliberately promoted to staging/production.
 launch_env:
   $env: feature__tomis_2_0_enabled
 input_columns:
