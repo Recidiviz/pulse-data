@@ -80,15 +80,6 @@ class SentenceGraph:
             # general validation. Move it elsewhere when there is an 'elsewhere' to do
             # validation.
             _check_terms_match_sentence_type(sentence)
-            if sentence.parent_sentence_id and sentence.initial_time_served != Term():
-                # TODO(NV-5): Log errors rather than throwing.
-                raise ValueError(
-                    f"Consecutive sentence [{sentence.sentence_id}] has jail credit "
-                    f"[{sentence.initial_time_served}]. Jail credit applies to the "
-                    f"root sentence of a chain, which here is reached through "
-                    f"[{sentence.parent_sentence_id}]. Move the jail credit to the "
-                    f"root sentence."
-                )
             graph.add_node(sentence.sentence_id)
             if sentence.parent_sentence_id:
                 graph.add_edge(sentence.parent_sentence_id, sentence.sentence_id)

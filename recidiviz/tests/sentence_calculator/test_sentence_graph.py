@@ -288,24 +288,6 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                 ]
             )
 
-    def test_consecutive_sentence_with_jail_credit_surfaces_error(self) -> None:
-        root = _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100))
-        consecutive = _sentence(
-            "S2",
-            parent_sentence_id="S1",
-            max_term=Term(days=100),
-            initial_time_served=Term(days=30),
-        )
-
-        with self.assertRaisesRegex(
-            ValueError,
-            r"^Consecutive sentence \[S2\] has jail credit "
-            r"\[Term\(years=0, months=0, days=30\)\]\. Jail credit applies to the "
-            r"root sentence of a chain, which here is reached through \[S1\]\. Move "
-            r"the jail credit to the root sentence\.$",
-        ):
-            SentenceGraph([root, consecutive])
-
 
 class TestSentenceGraphLongestPath(unittest.TestCase):
     """Tests for SentenceGraph.longest_path(earned_credit_history=None)."""
@@ -1620,6 +1602,37 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         self.assertEqual(
             date(2024, 3, 11), result.sentence_terms["S2"].start_date.value
         )
+
+    def test_consecutive_sentence_jail_credit_is_ignored(self) -> None:
+        """NDOC posts a consecutive sentence's jail credit as a CS_JC earned credit,
+        so the jail credit on S2 itself doesn't count."""
+        s1 = _sentence(
+            "S1",
+            start_date=date(2024, 1, 1),
+            min_term=Term(days=50),
+            max_term=Term(days=100),
+        )
+        s2 = _sentence(
+            "S2",
+            parent_sentence_id="S1",
+            min_term=Term(days=20),
+            max_term=Term(days=40),
+            initial_time_served=Term(days=30),
+        )
+
+        result = SentenceGraph([s1, s2]).longest_path(
+            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+        )
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        # S1's 100 day max term plus S2's full 40 days.
+        self.assertEqual(140, assert_type(result.total_days, TrackedValue).value)
+        s2_adjustment = result.sentence_terms["S2"].adjustment
+        self.assertEqual(0, s2_adjustment.jail_credit.value)
+        self.assertEqual(40, s2_adjustment.adjusted_max_days.value)
+        # S2 starts the day after S1's 100 days, and counts from its own start.
+        self.assertEqual(date(2024, 4, 10), s2_adjustment.retro_date.value)
 
     def test_calendar_conversion_counts_from_inherited_start_date(self) -> None:
         engine = RuleEngine(

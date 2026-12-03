@@ -229,9 +229,11 @@ def calculate_sentence_adjustment(
     """Returns sentence's original and adjusted terms in days.
 
     Jail credit comes off both terms in use today. (This might change as we have
-    more terms than MIN and MAX.) The regime's reduction, from its credit_rates or
-    its term_multipliers, comes off each term that the matching rule's applies_to
-    lists for the sentence.
+    more terms than MIN and MAX.) Only a root sentence's jail credit counts. A
+    consecutive sentence's jail credit is ignored, since NDOC posts it as a CS_JC
+    earned credit instead, which the regime's earned_credits rules apply. The
+    regime's reduction, from its credit_rates or its term_multipliers, comes off
+    each term that the matching rule's applies_to lists for the sentence.
 
     With calendar conversion, the min and max terms count from the RETRO date,
     the start date minus jail credit. A one year term starting 2024-03-15 with
@@ -264,8 +266,10 @@ def calculate_sentence_adjustment(
     """
     regime = engine.regime
     sentence_id = sentence.sentence_id
+    # TODO(NV-73): Check that a consecutive sentence with jail credit has a CS_JC
+    # credit in the earned credit history.
     jail_credit = _jail_credit_to_days(
-        term=sentence.initial_time_served,
+        term=Term() if sentence.parent_sentence_id else sentence.initial_time_served,
         label=f"{sentence_id}.jail_credit",
         start_date=start_date,
         regime=regime,
