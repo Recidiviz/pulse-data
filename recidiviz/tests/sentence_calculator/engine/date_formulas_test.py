@@ -32,7 +32,12 @@ from recidiviz.sentence_calculator.models.conditions import (
     ConditionOperator,
     FieldCondition,
 )
-from recidiviz.sentence_calculator.models.inputs import Person, Sentence, Term
+from recidiviz.sentence_calculator.models.inputs import (
+    Person,
+    Sentence,
+    SentenceStatus,
+    Term,
+)
 from recidiviz.sentence_calculator.models.rules import (
     DateFloor,
     DateFormulaRule,
@@ -49,6 +54,7 @@ from recidiviz.sentence_calculator.models.tracked import TrackedValue
 _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiated
     sentence_id="S1",
     offense_id=9999,
+    status=SentenceStatus.ACTIVE,
     min_term=Term(years=1),
     max_term=Term(years=2),
     offense_category=NevadaOffenseCategory.CATEGORY_C,
@@ -750,6 +756,7 @@ class TestEvaluateDateFormulas(unittest.TestCase):
         category_a = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S2",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(years=1),
             max_term=Term(years=2),
             offense_category=NevadaOffenseCategory.CATEGORY_A,

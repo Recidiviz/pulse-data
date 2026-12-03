@@ -33,6 +33,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
     Sentence,
+    SentenceStatus,
     Term,
     TermType,
 )
@@ -63,6 +64,7 @@ def _sentence(sentence_id: str, offense_group: NevadaOffenseGroup) -> Sentence:
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
         sentence_id=sentence_id,
         offense_id=9999,
+        status=SentenceStatus.ACTIVE,
         min_term=Term(years=1),
         max_term=Term(years=3),
         offense_category=NevadaOffenseCategory.CATEGORY_C,

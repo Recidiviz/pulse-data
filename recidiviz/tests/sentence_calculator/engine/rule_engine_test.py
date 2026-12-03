@@ -33,6 +33,7 @@ from recidiviz.sentence_calculator.models.conditions import (
 )
 from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
+    SentenceStatus,
     SentenceType,
     Term,
     TermType,
@@ -69,6 +70,7 @@ from recidiviz.sentence_calculator.models.tracked import TrackedValue
 _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiated
     sentence_id="S1",
     offense_id=9999,
+    status=SentenceStatus.ACTIVE,
     min_term=Term(years=1),
     max_term=Term(years=3),
     offense_category=NevadaOffenseCategory.CATEGORY_C,
@@ -77,6 +79,7 @@ _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiat
 _NONVIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiated
     sentence_id="S2",
     offense_id=9999,
+    status=SentenceStatus.ACTIVE,
     min_term=Term(years=1),
     max_term=Term(years=3),
     offense_category=NevadaOffenseCategory.CATEGORY_C,
@@ -772,6 +775,7 @@ class TestCheckSentenceFields(unittest.TestCase):
                 NevadaSentence(  # pylint: disable=abstract-class-instantiated
                     sentence_id="S1",
                     offense_id=9999,
+                    status=SentenceStatus.ACTIVE,
                     sentence_type=SentenceType.OTHER,
                     min_term=Term(years=1),
                     max_term=Term(years=3),
@@ -792,6 +796,7 @@ class TestCheckSentenceFields(unittest.TestCase):
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S1",
                         offense_id=9999,
+                        status=SentenceStatus.ACTIVE,
                         sentence_type=SentenceType.OTHER,
                         min_term=Term(years=1),
                         max_term=Term(years=3),
@@ -801,6 +806,7 @@ class TestCheckSentenceFields(unittest.TestCase):
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S2",
                         offense_id=9999,
+                        status=SentenceStatus.ACTIVE,
                         sentence_type=None,
                         min_term=Term(years=1),
                         max_term=Term(years=3),

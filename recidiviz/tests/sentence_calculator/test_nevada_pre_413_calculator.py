@@ -35,6 +35,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
     SentenceCalculationInput,
+    SentenceStatus,
     SentenceType,
     Term,
     TermType,
@@ -112,6 +113,7 @@ def _two_to_five_year_sentence(
         offense_category=offense_category,
         offense_group=offense_group,
         offense_id=offense_id,
+        status=SentenceStatus.ACTIVE,
         qualified_for_enhanced_good_time=qualified_for_enhanced_good_time,
         sentence_type=SentenceType.OTHER,
     )

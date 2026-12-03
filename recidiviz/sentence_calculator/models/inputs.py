@@ -159,6 +159,15 @@ NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY = [
 NO_TERMS_SENTENCE_TYPES = frozenset({SentenceType.LWO, SentenceType.DEATH})
 
 
+class SentenceStatus(Enum):
+    """Where a sentence stands as of the calculation."""
+
+    PENDING = "PENDING"  # Imposed, but not yet being served
+    ACTIVE = "ACTIVE"  # Currently being served
+    PAROLED = "PAROLED"  # The person was released to parole on this sentence
+    DISCHARGED = "DISCHARGED"  # Complete, with nothing left to serve
+
+
 class TermType(Enum):
     """A sentence term that a reduction can come off. The values match the
     Sentence fields that hold the terms."""
@@ -190,6 +199,16 @@ class Sentence(abc.ABC):
 
     sentence_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """Identifier that uniquely identifies this sentence within a calculation."""
+
+    offense_id: int = attr.ib(validator=attr_validators.is_int)
+    """A code that uniquely identifies the offense this sentence is tied to. For
+    Nevada, this is the NOC (Nevada Offense Code)."""
+
+    # TODO(NV-138): Raise when a sentence that isn't PAROLED or DISCHARGED has an
+    # actual_end_date_exclusive, once the sentence calculator input view stops
+    # setting one when a sentence goes from SERVING back to IMPOSED_PENDING_SERVING.
+    status: SentenceStatus = attr.ib(validator=attr.validators.in_(SentenceStatus))
+    """Whether the sentence is pending, active, paroled, or discharged."""
 
     min_term: Term = attr.ib(validator=attr.validators.instance_of(Term))
     """Time until eligible to go before the parole board."""

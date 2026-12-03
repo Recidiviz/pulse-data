@@ -26,6 +26,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
     Sentence,
+    SentenceStatus,
     SentenceType,
     Term,
     TermType,
@@ -116,6 +117,7 @@ def _sentence(
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
         sentence_id=sentence_id,
         offense_id=9999,
+        status=SentenceStatus.ACTIVE,
         min_term=min_term,
         max_term=max_term,
         initial_time_served=initial_time_served,
@@ -319,6 +321,8 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         severity_rank, so a sentence from any state must get through."""
         sentence = ArizonaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S1",
+            offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=100),
             max_term=Term(days=100),
             start_date=date(2024, 1, 1),

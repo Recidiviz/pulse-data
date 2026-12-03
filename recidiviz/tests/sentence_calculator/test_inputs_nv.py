@@ -19,7 +19,7 @@
 import unittest
 from datetime import date
 
-from recidiviz.sentence_calculator.models.inputs import Term
+from recidiviz.sentence_calculator.models.inputs import SentenceStatus, Term
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
     NevadaOffenseGroup,
@@ -39,6 +39,7 @@ def _sentence(
         sentence=NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id=sentence_id,
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(),
             max_term=Term(),
             offense_category=offense_category,

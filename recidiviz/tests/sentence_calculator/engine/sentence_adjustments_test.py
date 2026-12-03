@@ -32,6 +32,7 @@ from recidiviz.sentence_calculator.models.conditions import (
 from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
+    SentenceStatus,
     Term,
     TermType,
 )
@@ -68,6 +69,7 @@ _S3_START_DATE = TrackedValue.input(_START_DATE, "S3.start_date")
 _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiated
     sentence_id="S1",
     offense_id=9999,
+    status=SentenceStatus.ACTIVE,
     min_term=Term(years=2),
     max_term=Term(years=5),
     initial_time_served=Term(days=30),
@@ -77,6 +79,7 @@ _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiat
 _NONVIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiated
     sentence_id="S2",
     offense_id=9999,
+    status=SentenceStatus.ACTIVE,
     min_term=Term(years=2),
     max_term=Term(years=5),
     initial_time_served=Term(days=30),
@@ -400,6 +403,7 @@ class TestCalendarTermConversion(unittest.TestCase):
             offense_category=NevadaOffenseCategory.CATEGORY_C,
             offense_group=NevadaOffenseGroup.OTHER,
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
         )
 
         adjustment = calculate_sentence_adjustment(
@@ -635,6 +639,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             offense_category=NevadaOffenseCategory.CATEGORY_C,
             offense_group=NevadaOffenseGroup.OTHER,
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
         )
 
         adjustment = calculate_sentence_adjustment(
@@ -654,6 +659,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S3",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=10),
             max_term=Term(days=20),
             initial_time_served=Term(days=30),
@@ -948,6 +954,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S3",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=99),
             max_term=Term(days=99),
             initial_time_served=Term(),
@@ -998,6 +1005,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S4",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=10),
             max_term=Term(days=20),
             initial_time_served=Term(days=30),
@@ -1106,6 +1114,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S5",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(years=3),
             max_term=Term(years=3),
             initial_time_served=Term(days=35),
@@ -1143,6 +1152,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S6",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=100),
             max_term=Term(days=100),
             offense_category=NevadaOffenseCategory.CATEGORY_C,
@@ -1164,6 +1174,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
         sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="S7",
             offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(days=10),
             max_term=Term(days=20),
             initial_time_served=Term(days=30),
@@ -1372,6 +1383,7 @@ def _calendar_adjusted_max_days(*, start_date: date, term_days: int) -> int:
     sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
         sentence_id="S1",
         offense_id=9999,
+        status=SentenceStatus.ACTIVE,
         min_term=Term(days=term_days),
         max_term=Term(days=term_days),
         initial_time_served=Term(),
@@ -1470,6 +1482,7 @@ def _recorded_credit_sentence(
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
         sentence_id="S1",
         offense_id=9999,
+        status=SentenceStatus.ACTIVE,
         min_term=min_term,
         max_term=max_term,
         initial_time_served=jail_credit,

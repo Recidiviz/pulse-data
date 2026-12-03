@@ -128,8 +128,7 @@ class NevadaSentence(Sentence):
     """Nevada-specific Sentence implementation.
 
     Overrides offense_category/offense_group with Nevada's concrete enum
-    types, and adds the Nevada-only offense_id and
-    qualified_for_enhanced_good_time fields.
+    types, and adds the Nevada-only qualified_for_enhanced_good_time field.
     """
 
     offense_category: NevadaOffenseCategory = attr.ib(
@@ -138,10 +137,6 @@ class NevadaSentence(Sentence):
     offense_group: NevadaOffenseGroup = attr.ib(
         validator=attr.validators.in_(NevadaOffenseGroup)
     )
-
-    # A code that uniquely identifies the offense this sentence is tied to.
-    # For Nevada, this is the NOC (Nevada Offense Code).
-    offense_id: int = attr.ib(validator=attr_validators.is_int)
 
     # Whether this person earns work/education time on top of statutory good
     # time, which the PRE_413 credit_rate rules key on (NRS 209.4465(2)).

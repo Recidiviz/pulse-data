@@ -24,6 +24,7 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
     CreditTarget,
     EarnedCredit,
+    SentenceStatus,
     Term,
     TermType,
 )
@@ -70,6 +71,7 @@ class TestCreateSentence(unittest.TestCase):
                 offense_category=NevadaOffenseCategory.CATEGORY_B,
                 offense_group=NevadaOffenseGroup.PROPERTY,
                 offense_id=1234,
+                status=SentenceStatus.DISCHARGED,
             ),
             create_sentence(
                 state_code=StateCode.US_NV,
@@ -79,6 +81,7 @@ class TestCreateSentence(unittest.TestCase):
                 raw_offense_category="B",
                 raw_offense_group="PROPERTY",
                 offense_id=1234,
+                status=SentenceStatus.DISCHARGED,
                 start_date=date(2020, 1, 1),
                 actual_end_date_exclusive=date(2022, 6, 1),
             ),

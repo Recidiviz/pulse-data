@@ -25,7 +25,11 @@ from recidiviz.sentence_calculator.models.conditions import (
     person_condition_field_types,
     sentence_condition_field_types,
 )
-from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
+from recidiviz.sentence_calculator.models.inputs import (
+    SentenceStatus,
+    SentenceType,
+    Term,
+)
 from recidiviz.sentence_calculator.models.state_inputs import (
     person_class,
     sentence_class,
@@ -44,6 +48,8 @@ class TestArizonaSentence(unittest.TestCase):
     def test_construct_sentence_with_every_field(self) -> None:
         sentence = ArizonaSentence(  # pylint: disable=abstract-class-instantiated
             sentence_id="CR2019-001234-001",
+            offense_id=9999,
+            status=SentenceStatus.ACTIVE,
             min_term=Term(years=5),
             max_term=Term(years=5),
             start_date=date(2020, 3, 12),
@@ -72,6 +78,8 @@ class TestArizonaSentence(unittest.TestCase):
         self.assertEqual(
             {
                 "sentence_id": str,
+                "offense_id": int,
+                "status": SentenceStatus,
                 "sentence_type": SentenceType,
                 "start_date": date,
                 "parent_sentence_id": str,

@@ -25,6 +25,7 @@ from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     Sentence,
+    SentenceStatus,
     Term,
     TermType,
 )
@@ -54,6 +55,7 @@ def _sentence(
     return NevadaSentence(  # pylint: disable=abstract-class-instantiated
         sentence_id="S1",
         offense_id=offense_id,
+        status=SentenceStatus.ACTIVE,
         min_term=Term(years=2),
         max_term=Term(years=5),
         offense_category=offense_category,

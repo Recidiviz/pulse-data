@@ -33,7 +33,11 @@ from recidiviz.sentence_calculator.models.conditions import (
     sentence_condition_field_types,
     sentence_nullable_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Person, SentenceType
+from recidiviz.sentence_calculator.models.inputs import (
+    Person,
+    SentenceStatus,
+    SentenceType,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
@@ -89,13 +93,14 @@ class TestSentenceConditionFieldTypes(unittest.TestCase):
         self.assertEqual(
             {
                 "sentence_id": str,
+                "offense_id": int,
+                "status": SentenceStatus,
                 "sentence_type": SentenceType,
                 "start_date": date,
                 "parent_sentence_id": str,
                 "actual_end_date_exclusive": date,
                 "offense_category": NevadaOffenseCategory,
                 "offense_group": NevadaOffenseGroup,
-                "offense_id": int,
                 "qualified_for_enhanced_good_time": bool,
             },
             _NEVADA_FIELD_TYPES,
@@ -352,7 +357,7 @@ class TestConditionParser(unittest.TestCase):
             r"the field \[offense_type\], which conditions here can't compare\. "
             r"Fields they can compare: \['offense_category', 'offense_date', "
             r"'offense_group', 'offense_id', 'qualified_for_enhanced_good_time', "
-            r"'sentence_id', 'sentence_type'\]\.$",
+            r"'sentence_id', 'sentence_type', 'status'\]\.$",
         ):
             _PARSER.parse(YAMLDict({"offense_type": "SEX"}), location=_LOCATION)
 

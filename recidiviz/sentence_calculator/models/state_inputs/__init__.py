@@ -31,6 +31,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     OffenseGroup,
     Person,
     Sentence,
+    SentenceStatus,
     SentenceType,
     Term,
     parse_credit_type,
@@ -60,7 +61,7 @@ class _StateInputTypes:
 
     sentence_class: type[Sentence]
     """The Sentence subclass, which declares offense_category and offense_group
-    with the enums below, and offense_id."""
+    with the enums below."""
 
     offense_category_type: type[OffenseCategory]
     """The enum for the sentence's offense_category."""
@@ -117,6 +118,7 @@ def create_sentence(
     raw_offense_category: str,
     raw_offense_group: str,
     offense_id: int,
+    status: SentenceStatus,
     sentence_type: SentenceType | None = None,
     start_date: date | None = None,
     parent_sentence_id: str | None = None,
@@ -134,6 +136,8 @@ def create_sentence(
     # properties, so mypy can't see that every subclass takes them as fields.
     return sentence_types.sentence_class(  # type: ignore[call-arg]
         sentence_id=sentence_id,
+        offense_id=offense_id,
+        status=status,
         min_term=min_term,
         max_term=max_term,
         sentence_type=sentence_type,
@@ -143,9 +147,6 @@ def create_sentence(
         actual_end_date_exclusive=actual_end_date_exclusive,
         offense_category=sentence_types.offense_category_type(raw_offense_category),
         offense_group=sentence_types.offense_group_type(raw_offense_group),
-        # TODO(NV-72): Declare offense_id on Sentence. Only NevadaSentence declares
-        # it today, so another state's subclass would fail here.
-        offense_id=offense_id,
     )
 
 
