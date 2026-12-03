@@ -133,6 +133,9 @@ output:
                         - "Transfer Between Facilities"
                         - "Held Under Custody"
                         - "Held Under Custody - Probationer"
+                        - "Initial Supervision Transfer"
+                        - "Transfer In ... Institutional or Caseload"
+                        - "Transferred Out ... Institutional or Caseload"
                       StateSupervisionPeriodAdmissionReason.INTERNAL_UNKNOWN:
                         - "New Commitment - Probation Technical Violator"
                         - "New Commitment - Probationer w/ New Sentence"
@@ -140,6 +143,7 @@ output:
                         - "New Commitment - Parole Viol. w/ New Sentence"
                         - "New Commitment - While Under Sentence"
                         - "New Commitment - HYTA Prisoner"
+                        - "New Commitment - SAI Only"
                         - "Death on Temporary Release"
                         - "Death in Institution"
                         - "Death on Probation"
@@ -221,6 +225,7 @@ output:
                         - "New Commitment"
                         - "New Commitment - HYTA Prisoner"
                         - "New Commitment - While Under Sentence"
+                        - "New Commitment - SAI Only"
                       StateSupervisionPeriodTerminationReason.DEATH:
                         - "Death on Probation"
                         - "Death in Institution"
@@ -269,6 +274,9 @@ output:
                         - "Discharged - From Prison on Max - Transfer for Probation"
                         - "Discharged - From Prison Under HYTA & Continued on Probation"
                         - "Transfer Between Facilities"
+                        - "Initial Supervision Transfer"
+                        - "Transfer In ... Institutional or Caseload"
+                        - "Transferred Out ... Institutional or Caseload"
                       StateSupervisionPeriodTerminationReason.VACATED:
                         - "Dismissed by Court"
                         - "Conviction Reversed by Court"

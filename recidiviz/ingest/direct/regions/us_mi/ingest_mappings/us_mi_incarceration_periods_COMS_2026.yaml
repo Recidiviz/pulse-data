@@ -123,6 +123,7 @@ output:
                         - "New Commitment"
                         - "New Commitment - HYTA Prisoner"
                         - "New Commitment - While Under Sentence"
+                        - "New Commitment - SAI Only"
                         - "Intake"
                       StateIncarcerationPeriodAdmissionReason.REVOCATION:
                         - "New Commitment - Probation Technical Violator"
@@ -155,6 +156,9 @@ output:
                         - "Transfer Between Facilities"
                         - "Transfer Between Offices in Michigan"
                         - "Overnight Transfer Hold"
+                        - "Initial Supervision Transfer"
+                        - "Transfer In ... Institutional or Caseload"
+                        - "Transferred Out ... Institutional or Caseload"
                       # Release and supervision movements only start a period when the Prison
                       # status runs past the movement, usually to the end of that same day
                       StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE:
@@ -319,6 +323,9 @@ output:
                               - "Transfer Between Facilities"
                               - "Transfer Between Offices in Michigan"
                               - "Overnight Transfer Hold"
+                              - "Initial Supervision Transfer"
+                              - "Transfer In ... Institutional or Caseload"
+                              - "Transferred Out ... Institutional or Caseload"
                             StateIncarcerationPeriodReleaseReason.TRANSFER_TO_OTHER_JURISDICTION:
                               - "Transferred Out of State"
                             StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE:
@@ -345,6 +352,7 @@ output:
                               - "New Commitment - Parole Viol. w/ New Sentence"
                               - "New Commitment - Probation Technical Violator"
                               - "New Commitment - Probationer w/ New Sentence"
+                              - "New Commitment - SAI Only"
                               - "New Commitment - While Under Sentence"
                               - "Paroled in Custody"
                               - "Returned - As Parole Technical Rule Violator - Violation Sustained"
