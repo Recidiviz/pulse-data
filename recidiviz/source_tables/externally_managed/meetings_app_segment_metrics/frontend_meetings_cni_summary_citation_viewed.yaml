@@ -73,6 +73,14 @@ schema:
     description: Timestamp used for deduplication by Segment
     type: TIMESTAMP
     mode: NULLABLE
+  - name: category
+    description: The extraction category for the viewed citation
+    type: STRING
+    mode: NULLABLE
+  - name: is_inside_modal
+    description: Whether this event was triggered inside the active meeting modal
+    type: BOOLEAN
+    mode: NULLABLE
 clustering_fields: null
 time_partitioning:
   type: DAY
