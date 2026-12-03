@@ -35,7 +35,7 @@ US_TN_INGEST_VIEW_MIGRATION_PAIRS: dict[str, list[str] | None] = {
     "CAFScoreAssessment": None,
     "DisciplinaryIncarcerationIncident": ["DisciplinaryIncarcerationIncident_v2"],
     "InferredViolations": ["InferredViolations_v2"],
-    "OffenderMovementIncarcerationPeriod_v3": None,
+    "OffenderMovementIncarcerationPeriod_v3": ["incarceration_periods"],
     "OffenderName": ["OffenderName_v2"],
     "RCAFandDCAFAssessments": ["RCAFandDCAFAssessments_v2"],
     "STGAssessment": ["STGAssessment_v2"],

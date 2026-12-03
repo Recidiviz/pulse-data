@@ -1,0 +1,1153 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_incarceration_periods` to
+#  corresponding Ingest Object fields.
+manifest_language: 1.0.0
+launch_env:
+  $env: feature__tomis_2_0_enabled
+input_columns:
+  offender_id: STRING
+  period_sequence_number: INTEGER
+  admission_date: DATETIME
+  release_date: DATETIME
+  admission_movement_code: STRING
+  admission_movement_code_description: STRING
+  admission_movement_reason: STRING
+  admission_source: STRING
+  release_movement_code: STRING
+  release_movement_code_description: STRING
+  release_movement_reason: STRING
+  release_source: STRING
+  site: STRING
+  site_type: STRING
+  custody_level: STRING
+  housing_unit: STRING
+  admission_temp_perm_flag: STRING
+  release_temp_perm_flag: STRING
+unused_columns:
+  - admission_movement_code_description
+  - admission_source
+  - release_movement_code_description
+  - release_source
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: offender_id
+          id_type: $literal("US_TN_DOC")
+    incarceration_periods:
+      - StateIncarcerationPeriod:
+          external_id:
+            $concat:
+              $values:
+                - offender_id
+                - period_sequence_number
+          admission_date: admission_date
+          release_date: release_date
+          facility: site
+          custody_level:
+            $enum_mapping:
+              $raw_text: custody_level
+              $mappings:
+                StateIncarcerationPeriodCustodyLevel.CLOSE:
+                  - CLO
+                  - "4"
+                StateIncarcerationPeriodCustodyLevel.MAXIMUM:
+                  - MAX
+                  - "5"
+                StateIncarcerationPeriodCustodyLevel.MINIMUM:
+                  - LOW
+                  - "T"
+                  - MIR
+                  - MID
+                  - MIT
+                  - "2"
+                  - "1"
+                StateIncarcerationPeriodCustodyLevel.MEDIUM:
+                  - MED
+                  - "3"
+          custodial_authority:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $separator: "|"
+                  $values:
+                    - admission_movement_code
+                    - admission_movement_reason
+                    - site_type
+                    - site
+                  $include_nulls: True
+              $custom_parser: us_tn_custom_parsers.parse_custodial_authority_micase
+          housing_unit: housing_unit
+          housing_unit_type: $literal_enum(StateIncarcerationPeriodHousingUnitType.GENERAL)
+          specialized_purpose_for_incarceration:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $values:
+                    - admission_movement_code
+                    - admission_movement_reason
+              $mappings:
+                StateSpecializedPurposeForIncarceration.GENERAL:
+                  - DIFA-RTABS
+                  - CCFA-NEWCH
+                  - 20-NEWCV # MiCase code; crosswalks to legacy CCFA-NEWCV
+                  - CCFA-PTVOK
+                  - 20-REVOK # MiCase code; crosswalks to legacy CCFA-REVOK
+                  - CCFA-SPLIT
+                  - 20-VIOLT # MiCase code; crosswalks to legacy CCFA-VIOLT
+                  - CCFA-VIOLW
+                  - BOFA-BONDR
+                  - BOFA-INTRS
+                  - CCFA-NEWCV
+                  - CCFA-REVOK
+                  - CCFA-VIOLT
+                  - CTFA-INTRS
+                  - CTFA-NEWAD
+                  - CTFA-OUTNO
+                  - CTFA-OUTYS
+                  - CTFA-RETNO
+                  - CTFA-RTCHG
+                  - CTFA-SAREC
+                  - CTFA-SARES # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - CUSTCHANGEFH-CUST_CHANGE
+                  - DIFA-ADMCO
+                  - EIFA-RTESC
+                  - ESFA-RTESC
+                  - DVCT-PRVOK
+                  - FACT-OUTNO
+                  - FACT-OUTYS
+                  - FACT-SARET
+                  - FAFA-61DAY
+                  - FAFA-ADMIN
+                  - FAFA-ADSEG
+                  - FAFA-BOOTC
+                  - FAFA-CLASN
+                  - FAFA-CONIN
+                  - FAFA-COURT
+                  - FAFA-CUSTY
+                  - FAFA-DISCI
+                  - FAFA-FAILB
+                  - FAFA-INCIB
+                  - FAFA-INCIE
+                  - FAFA-INCOM
+                  - FAFA-INCVI
+                  - FAFA-INTRS
+                  - FAFA-JAILT
+                  - FAFA-JAORD
+                  - FAFA-JOBAS
+                  - FAFA-JOBTE
+                  - FAFA-MEDAD
+                  - FAFA-MEDRE
+                  - FAFA-MEDTE
+                  - FAFA-NELIG
+                  - FAFA-NONE # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFA-PANEL
+                  - FAFA-PGMCO
+                  - FAFA-POPMG
+                  - FAFA-RCPAR
+                  - FAFA-RELEL # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFA-RESEG
+                  - FAFA-SEXOF
+                  - FAFA-SICKB
+                  - FAFH-MEDTE
+                  - FAFH-SICKB
+                  - FAMF-FURCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAMF-RTFCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAOJ-OUTCT
+                  - FASL-LFSP # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FHFA-FHOSP
+                  - FHFA-INTRS
+                  - FHFA-MBH # MiCase code; crosswalks to legacy FHFA-FHOSP
+                  - FUFA-INTRS
+                  - FUFA-LR # MiCase code; crosswalks to legacy FUFA-RTFUR
+                  - FUFA-RTFUR
+                  - NCFA-NC # MiCase code; crosswalks to legacy NCFA-RTCUS
+                  - NCFA-RTCUS
+                  - OJFA-RTMED
+                  - OJFA-ISC
+                  - OJFA-PRVOK # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - OJFA-RTDET
+                  - OJFA-RTFED
+                  - OJFA-RTIAD
+                  - OJFA-RTOUT
+                  - PAFA-DETAN
+                  - PAFA-EXPIR
+                  - PAFA-MEDFR
+                  - PAFA-NEWCH
+                  - PAFA-PAVOK
+                  - PAFA-PPH-NC # MiCase code; crosswalks to legacy PAFA-VIOLW
+                  - PAFA-PPH-T # MiCase code; crosswalks to legacy PAFA-VIOLT (modal match, some ambiguity)
+                  - PAFA-PTVOS
+                  - PAFA-PV-T # MiCase code; crosswalks to legacy PAFA-PAVOK
+                  - PAFA-RECIS
+                  - PAFA-REINS # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PAFA-REVOK
+                  - PAFA-RTABS
+                  - PAFA-RTCHG
+                  - PAFA-RTESC
+                  - PAFA-VIOLT
+                  - PAFA-VIOLW
+                  - PRFA-CSV-T # MiCase code; crosswalks to legacy PRFA-PRVOK (modal match, some ambiguity)
+                  - PRFA-NEWCH
+                  - PRFA-NEWCV
+                  - PRFA-PRVOK
+                  - PRFA-PTVOK
+                  - PRFA-PTVOS
+                  - PRFA-REINS # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PRFA-SPLIT
+                  - PRFA-VIOLT
+                  - PRFA-VIOLW
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT
+                  - WRFA-ADMIN-DEC # MiCase code; crosswalks to legacy WRFA-RETWK
+                  - WRFA-RETIN # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - WRFA-RETWK
+                StateSpecializedPurposeForIncarceration.WEEKEND_CONFINEMENT:
+                  - CCFA-WKEND
+                  - PRFA-WKEND
+          admission_reason:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $values:
+                    - admission_movement_code
+                    - admission_movement_reason
+                    - admission_temp_perm_flag
+                  $include_nulls: False
+              $mappings:
+                StateIncarcerationPeriodAdmissionReason.EXTERNAL_UNKNOWN:
+                  - PAFA-DETAN
+                  - PAFA-DETAN-T
+                  - PAFA-DETAN-P
+                  - PAFA-EXPIR
+                  - PAFA-EXPIR-T
+                  - PAFA-EXPIR-P
+                  - PAFA-PTVOS
+                  - PAFA-PTVOS-T
+                  - PAFA-PTVOS-P
+                  - PRFA-PTVOS
+                  - PRFA-PTVOS-T
+                  - PRFA-PTVOS-P
+                StateIncarcerationPeriodAdmissionReason.INTERNAL_UNKNOWN:
+                  - BOFA-BONDR
+                  - BOFA-BONDR-T
+                  - BOFA-BONDR-P
+                  - BOFA-INTRS
+                  - BOFA-INTRS-T
+                  - BOFA-INTRS-P
+                  - FAMF-FURCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAMF-FURCA-T
+                  - FAMF-FURCA-P
+                  - FAMF-RTFCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAMF-RTFCA-T
+                  - FAMF-RTFCA-P
+                  - OJFA-PRVOK # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - OJFA-PRVOK-T
+                  - OJFA-PRVOK-P
+                  - PAFA-REINS # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PAFA-REINS-T
+                  - PAFA-REINS-P
+                  - PRFA-REINS # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PRFA-REINS-T
+                  - PRFA-REINS-P
+                  - WRFA-RETIN # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - WRFA-RETIN-T
+                  - WRFA-RETIN-P
+                  - FASL-LFSP # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FASL-LFSP-T
+                  - FASL-LFSP-P
+                  - FAFA-RELEL # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFA-RELEL-T
+                  - FAFA-RELEL-P
+                StateIncarcerationPeriodAdmissionReason.NEW_ADMISSION:
+                  - CCFA-SPLIT
+                  - CCFA-SPLIT-T
+                  - CCFA-SPLIT-P
+                  - CTFA-NEWAD
+                  - CTFA-NEWAD-T
+                  - CTFA-NEWAD-P
+                  - DIFA-ADMCO
+                  - DIFA-ADMCO-T
+                  - DIFA-ADMCO-P
+                  - NCFA-NC # MiCase code; crosswalks to legacy NCFA-RTCUS-P
+                  - NCFA-NC-T
+                  - NCFA-NC-P
+                  - NCFA-RTCUS
+                  - NCFA-RTCUS-T
+                  - NCFA-RTCUS-P
+                  - PAFA-RTCHG
+                  - PAFA-RTCHG-T
+                  - PAFA-RTCHG-P
+                  - PRFA-SPLIT
+                  - PRFA-SPLIT-T
+                  - PRFA-SPLIT-P
+                StateIncarcerationPeriodAdmissionReason.RETURN_FROM_ESCAPE:
+                  - DIFA-RTABS
+                  - DIFA-RTABS-T
+                  - DIFA-RTABS-P
+                  - EIFA-RTESC
+                  - EIFA-RTESC-T
+                  - EIFA-RTESC-P
+                  - ESFA-RTESC
+                  - ESFA-RTESC-T
+                  - ESFA-RTESC-P
+                  - PAFA-RTABS
+                  - PAFA-RTABS-T
+                  - PAFA-RTABS-P
+                  - PAFA-RTESC
+                  - PAFA-RTESC-T
+                  - PAFA-RTESC-P
+                StateIncarcerationPeriodAdmissionReason.RETURN_FROM_TEMPORARY_RELEASE:
+                  - FUFA-INTRS
+                  - FUFA-INTRS-T
+                  - FUFA-INTRS-P
+                  - FUFA-LR # MiCase code; crosswalks to legacy FUFA-RTFUR-T
+                  - FUFA-LR-T
+                  - FUFA-LR-P
+                  - FUFA-RTFUR
+                  - FUFA-RTFUR-T
+                  - FUFA-RTFUR-P
+                  - PAFA-MEDFR-P
+                  - WRFA-ADMIN-DEC # MiCase code; crosswalks to legacy WRFA-RETWK-T
+                  - WRFA-ADMIN-DEC-T
+                  - WRFA-ADMIN-DEC-P
+                  - WRFA-RETWK
+                  - WRFA-RETWK-T
+                  - WRFA-RETWK-P
+                StateIncarcerationPeriodAdmissionReason.REVOCATION:
+                  - CCFA-PTVOK
+                  - CCFA-PTVOK-T
+                  - CCFA-PTVOK-P
+                  - CCFA-REVOK
+                  - CCFA-REVOK-T
+                  - CCFA-REVOK-P
+                  - DVCT-PRVOK
+                  - DVCT-PRVOK-T
+                  - DVCT-PRVOK-P
+                  - PAFA-PAVOK
+                  - PAFA-PAVOK-T
+                  - PAFA-PAVOK-P
+                  - PAFA-PV-T # MiCase code; crosswalks to legacy PAFA-PAVOK-P
+                  - PAFA-PV-T-T
+                  - PAFA-PV-T-P
+                  - PAFA-RECIS
+                  - PAFA-RECIS-T
+                  - PAFA-RECIS-P
+                  - PAFA-REVOK
+                  - PAFA-REVOK-T
+                  - PAFA-REVOK-P
+                  - PRFA-CSV-T # MiCase code; crosswalks to legacy PRFA-PRVOK-P (modal match, some ambiguity)
+                  - PRFA-CSV-T-T
+                  - PRFA-CSV-T-P
+                  - PRFA-PRVOK
+                  - PRFA-PRVOK-T
+                  - PRFA-PRVOK-P
+                  - PRFA-PTVOK
+                  - PRFA-PTVOK-T
+                  - PRFA-PTVOK-P
+                StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE:
+                  - CUSTCHANGEFH-CUST_CHANGE
+                  - CUSTCHANGEFH-CUST_CHANGE-T
+                  - CUSTCHANGEFH-CUST_CHANGE-P
+                StateIncarcerationPeriodAdmissionReason.TEMPORARY_CUSTODY:
+                  - CCFA-NEWCH
+                  - CCFA-NEWCH-T
+                  - CCFA-NEWCH-P
+                  - CCFA-VIOLW
+                  - CCFA-VIOLW-T
+                  - CCFA-VIOLW-P
+                  - CCFA-NEWCV
+                  - CCFA-NEWCV-T
+                  - CCFA-NEWCV-P
+                  - CCFA-VIOLT
+                  - CCFA-VIOLT-T
+                  - CCFA-VIOLT-P
+                  - PAFA-NEWCH
+                  - PAFA-NEWCH-T
+                  - PAFA-NEWCH-P
+                  - PAFA-PPH-NC # MiCase code; crosswalks to legacy PAFA-VIOLW-T
+                  - PAFA-PPH-NC-T
+                  - PAFA-PPH-NC-P
+                  - PAFA-PPH-T # MiCase code; crosswalks to legacy PAFA-VIOLT-T (modal match, some ambiguity)
+                  - PAFA-PPH-T-T
+                  - PAFA-PPH-T-P
+                  - PAFA-VIOLT
+                  - PAFA-VIOLT-T
+                  - PAFA-VIOLT-P
+                  - PAFA-VIOLW
+                  - PAFA-VIOLW-T
+                  - PAFA-VIOLW-P
+                  - PRFA-NEWCH
+                  - PRFA-NEWCH-T
+                  - PRFA-NEWCH-P
+                  - PRFA-NEWCV
+                  - PRFA-NEWCV-T
+                  - PRFA-NEWCV-P
+                  - PRFA-VIOLT
+                  - PRFA-VIOLT-T
+                  - PRFA-VIOLT-P
+                  - PRFA-VIOLW
+                  - PRFA-VIOLW-T
+                  - PRFA-VIOLW-P
+                StateIncarcerationPeriodAdmissionReason.TRANSFER:
+                  - CTFA-INTRS
+                  - CTFA-INTRS-T
+                  - CTFA-INTRS-P
+                  - CTFA-OUTNO
+                  - CTFA-OUTNO-T
+                  - CTFA-OUTNO-P
+                  - CTFA-OUTYS
+                  - CTFA-OUTYS-T
+                  - CTFA-OUTYS-P
+                  - CTFA-RETNO
+                  - CTFA-RETNO-T
+                  - CTFA-RETNO-P
+                  - CTFA-RTCHG
+                  - CTFA-RTCHG-T
+                  - CTFA-RTCHG-P
+                  - CTFA-SAREC
+                  - CTFA-SAREC-T
+                  - CTFA-SAREC-P
+                  - CTFA-SARES # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - CTFA-SARES-T
+                  - CTFA-SARES-P
+                  - FAFA
+                  - FACT-OUTNO
+                  - FACT-OUTNO-T
+                  - FACT-OUTNO-P
+                  - FACT-OUTYS
+                  - FACT-OUTYS-T
+                  - FACT-OUTYS-P
+                  - FACT-SARET
+                  - FACT-SARET-T
+                  - FACT-SARET-P
+                  - FAFA-61DAY
+                  - FAFA-61DAY-T
+                  - FAFA-61DAY-P
+                  - FAFA-ADMIN
+                  - FAFA-ADMIN-T
+                  - FAFA-ADMIN-P
+                  - FAFA-ADSEG
+                  - FAFA-ADSEG-T
+                  - FAFA-ADSEG-P
+                  - FAFA-BOOTC
+                  - FAFA-BOOTC-T
+                  - FAFA-BOOTC-P
+                  - FAFA-CLASN
+                  - FAFA-CLASN-T
+                  - FAFA-CLASN-P
+                  - FAFA-CONIN
+                  - FAFA-CONIN-T
+                  - FAFA-CONIN-P
+                  - FAFA-COURT
+                  - FAFA-COURT-T
+                  - FAFA-COURT-P
+                  - FAFA-CUSTY
+                  - FAFA-CUSTY-T
+                  - FAFA-CUSTY-P
+                  - FAFA-DISCI
+                  - FAFA-DISCI-T
+                  - FAFA-DISCI-P
+                  - FAFA-FAILB
+                  - FAFA-FAILB-T
+                  - FAFA-FAILB-P
+                  - FAFA-INCIB
+                  - FAFA-INCIB-T
+                  - FAFA-INCIB-P
+                  - FAFA-INCIE
+                  - FAFA-INCIE-T
+                  - FAFA-INCIE-P
+                  - FAFA-INCOM
+                  - FAFA-INCOM-T
+                  - FAFA-INCOM-P
+                  - FAFA-INCVI
+                  - FAFA-INCVI-T
+                  - FAFA-INCVI-P
+                  - FAFA-INTRS
+                  - FAFA-INTRS-T
+                  - FAFA-INTRS-P
+                  - FAFA-JAILT
+                  - FAFA-JAILT-T
+                  - FAFA-JAILT-P
+                  - FAFA-JAORD
+                  - FAFA-JAORD-T
+                  - FAFA-JAORD-P
+                  - FAFA-JOBAS
+                  - FAFA-JOBAS-T
+                  - FAFA-JOBAS-P
+                  - FAFA-JOBTE
+                  - FAFA-JOBTE-T
+                  - FAFA-JOBTE-P
+                  - FAFA-MEDAD
+                  - FAFA-MEDAD-T
+                  - FAFA-MEDAD-P
+                  - FAFA-MEDRE
+                  - FAFA-MEDRE-T
+                  - FAFA-MEDRE-P
+                  - FAFA-MEDTE
+                  - FAFA-MEDTE-T
+                  - FAFA-MEDTE-P
+                  - FAFA-NELIG
+                  - FAFA-NELIG-T
+                  - FAFA-NELIG-P
+                  - FAFA-PANEL
+                  - FAFA-PANEL-T
+                  - FAFA-PANEL-P
+                  - FAFA-PGMCO
+                  - FAFA-PGMCO-T
+                  - FAFA-PGMCO-P
+                  - FAFA-POPMG
+                  - FAFA-POPMG-T
+                  - FAFA-POPMG-P
+                  - FAFA-RCPAR
+                  - FAFA-RCPAR-T
+                  - FAFA-RCPAR-P
+                  - FAFA-RESEG
+                  - FAFA-RESEG-T
+                  - FAFA-RESEG-P
+                  - FAFA-SEXOF
+                  - FAFA-SEXOF-T
+                  - FAFA-SEXOF-P
+                  - FAFA-SICKB
+                  - FAFA-SICKB-T
+                  - FAFA-SICKB-P
+                  - FAFH-MEDTE
+                  - FAFH-MEDTE-T
+                  - FAFH-MEDTE-P
+                  - FAFH-SICKB
+                  - FAFH-SICKB-T
+                  - FAFH-SICKB-P
+                  - FHFA-FHOSP
+                  - FHFA-FHOSP-T
+                  - FHFA-FHOSP-P
+                  - FHFA-INTRS
+                  - FHFA-INTRS-T
+                  - FHFA-INTRS-P
+                  - FHFA-MBH # MiCase code; crosswalks to legacy FHFA-FHOSP-T
+                  - FHFA-MBH-T
+                  - FHFA-MBH-P
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT-T
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT-P
+                StateIncarcerationPeriodAdmissionReason.TRANSFER_FROM_OTHER_JURISDICTION:
+                  - FAOJ-OUTCT
+                  - FAOJ-OUTCT-T
+                  - FAOJ-OUTCT-P
+                  - OJFA-RTMED
+                  - OJFA-RTMED-T
+                  - OJFA-RTMED-P
+                  - OJFA-ISC
+                  - OJFA-ISC-T
+                  - OJFA-ISC-P
+                  - OJFA-RTDET
+                  - OJFA-RTDET-T
+                  - OJFA-RTDET-P
+                  - OJFA-RTFED
+                  - OJFA-RTFED-T
+                  - OJFA-RTFED-P
+                  - OJFA-RTIAD
+                  - OJFA-RTIAD-T
+                  - OJFA-RTIAD-P
+                  - OJFA-RTOUT
+                  - OJFA-RTOUT-T
+                  - OJFA-RTOUT-P
+                StateIncarcerationPeriodAdmissionReason.WEEKEND_CONFINEMENT:
+                  - CCFA-WKEND
+                  - CCFA-WKEND-T
+                  - CCFA-WKEND-P
+                  - PRFA-WKEND
+                  - PRFA-WKEND-T
+                  - PRFA-WKEND-P
+          release_reason:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $values:
+                    - release_movement_code
+                    - release_movement_reason
+                    - release_temp_perm_flag
+                  $include_nulls: False
+              $mappings:
+                StateIncarcerationPeriodReleaseReason.COMMUTED:
+                  - FAPA-COMMT
+                  - FAPA-COMMT-T
+                  - FAPA-COMMT-P
+                StateIncarcerationPeriodReleaseReason.DEATH:
+                  - DEAD # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - DEAD-T
+                  - DEAD-P
+                  - DEAD-D # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - DEAD-D-T
+                  - DEAD-D-P
+                StateIncarcerationPeriodReleaseReason.ESCAPE:
+                  - FAEI-GTDAY
+                  - FAEI-GTDAY-T
+                  - FAEI-GTDAY-P
+                  - FAES-BOND
+                  - FAES-BOND-T
+                  - FAES-BOND-P
+                  - FAES-FRMIN
+                  - FAES-FRMIN-T
+                  - FAES-FRMIN-P
+                  - FAES-CWORK-T
+                  - FAES-FURLO-T
+                  - FAES-PASS-T
+                  - FAES-FHOSP
+                  - FAES-FHOSP-T
+                  - FAES-FHOSP-P
+                  - FAES-FRSEC
+                  - FAES-FRSEC-T
+                  - FAES-FRSEC-P
+                  - FAES-INTRS
+                  - FAES-INTRS-T
+                  - FAES-INTRS-P
+                  - FAES-OUTCT
+                  - FAES-OUTCT-T
+                  - FAES-OUTCT-P
+                StateIncarcerationPeriodReleaseReason.INTERNAL_UNKNOWN:
+                  - DIFA-RTABS
+                  - DIFA-RTABS-T
+                  - DIFA-RTABS-P
+                  - CCFA-NEWCH
+                  - CCFA-NEWCH-T
+                  - CCFA-NEWCH-P
+                  - CCFA-NEWCV
+                  - CCFA-NEWCV-T
+                  - CCFA-NEWCV-P
+                  - CCFA-SPLIT
+                  - CCFA-SPLIT-T
+                  - CCFA-SPLIT-P
+                  - CCFA-VIOLT
+                  - CCFA-VIOLT-T
+                  - CCFA-VIOLT-P
+                  - CCFA-VIOLW
+                  - CCFA-VIOLW-T
+                  - CCFA-VIOLW-P
+                  - 23-ADMIN-DEC # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - 23-ADMIN-DEC-T
+                  - 23-ADMIN-DEC-P
+                  - 31-TO-PAROLE # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - 31-TO-PAROLE-T
+                  - 31-TO-PAROLE-P
+                  - A-A # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - A-A-T
+                  - A-A-P
+                  - BOFA-BONDR
+                  - BOFA-BONDR-T
+                  - BOFA-BONDR-P
+                  - BOFA-INTRS
+                  - BOFA-INTRS-T
+                  - BOFA-INTRS-P
+                  - CTDV-NEWAD # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - CTDV-NEWAD-T
+                  - CTDV-NEWAD-P
+                  - CTP-PBD # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - CTP-PBD-T
+                  - CTP-PBD-P
+                  - CTPR-PBD # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - CTPR-PBD-T
+                  - CTPR-PBD-P
+                  - DIFA-ADMCO
+                  - DIFA-ADMCO-T
+                  - DIFA-ADMCO-P
+                  - EIFA-RTESC
+                  - EIFA-RTESC-T
+                  - EIFA-RTESC-P
+                  - ESFA-RTESC
+                  - ESFA-RTESC-T
+                  - ESFA-RTESC-P
+                  - FABO-BOND
+                  - FABO-BOND-T
+                  - FABO-BOND-P
+                  - FABO-W # MiCase code; crosswalks to legacy FABO-BOND-T
+                  - FABO-W-T
+                  - FABO-W-P
+                  - FACC-RTDET # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FACC-RTDET-T
+                  - FACC-RTDET-P
+                  - FAFU
+                  - FAFU-MEDFU # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFU-MEDFU-T
+                  - FAFU-MEDFU-P
+                  - FAMF-FURCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAMF-FURCA-T
+                  - FAMF-FURCA-P
+                  - FAMF-RTFCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAMF-RTFCA-T
+                  - FAMF-RTFCA-P
+                  - FAOJ-RTOUT # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAOJ-RTOUT-T
+                  - FAOJ-RTOUT-P
+                  - FAPA-NEWAD # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAPA-NEWAD-T
+                  - FAPA-NEWAD-P
+                  - FAPA-SPLIT # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAPA-SPLIT-T
+                  - FAPA-SPLIT-P
+                  - FAPA-SPTER # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAPA-SPTER-T
+                  - FAPA-SPTER-P
+                  - FAWR-WKRIN # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAWR-WKRIN-T
+                  - FAWR-WKRIN-P
+                  - FUFA-RTFUR
+                  - FUFA-RTFUR-T
+                  - FUFA-RTFUR-P
+                  - NCFA-RTCUS
+                  - NCFA-RTCUS-T
+                  - NCFA-RTCUS-P
+                  - OJFA-RTMED
+                  - OJFA-RTMED-T
+                  - OJFA-RTMED-P
+                  - OJFA-ISC
+                  - OJFA-ISC-T
+                  - OJFA-ISC-P
+                  - OJFA-PRVOK # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - OJFA-PRVOK-T
+                  - OJFA-PRVOK-P
+                  - OJFA-RTDET
+                  - OJFA-RTDET-T
+                  - OJFA-RTDET-P
+                  - OJFA-RTFED
+                  - OJFA-RTFED-T
+                  - OJFA-RTFED-P
+                  - OJFA-RTIAD
+                  - OJFA-RTIAD-T
+                  - OJFA-RTIAD-P
+                  - OJFA-RTOUT
+                  - OJFA-RTOUT-T
+                  - OJFA-RTOUT-P
+                  - PAFA-DETAN
+                  - PAFA-DETAN-T
+                  - PAFA-DETAN-P
+                  - PAFA-NEWCH
+                  - PAFA-NEWCH-T
+                  - PAFA-NEWCH-P
+                  - PAFA-PTVOS
+                  - PAFA-PTVOS-T
+                  - PAFA-PTVOS-P
+                  - PAFA-VIOLT
+                  - PAFA-VIOLT-T
+                  - PAFA-VIOLT-P
+                  - PAFA-VIOLW
+                  - PAFA-VIOLW-T
+                  - PAFA-VIOLW-P
+                  - PD-REVOK # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PD-REVOK-T
+                  - PD-REVOK-P
+                  - PD-RVIA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PD-RVIA-T
+                  - PD-RVIA-P
+                  - PRDI-MAX # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - PRDI-MAX-T
+                  - PRDI-MAX-P
+                  - PRFA-NEWCH
+                  - PRFA-NEWCH-T
+                  - PRFA-NEWCH-P
+                  - PRFA-NEWCV
+                  - PRFA-NEWCV-T
+                  - PRFA-NEWCV-P
+                  - PRFA-PTVOS
+                  - PRFA-PTVOS-T
+                  - PRFA-PTVOS-P
+                  - PRFA-SPLIT
+                  - PRFA-SPLIT-T
+                  - PRFA-SPLIT-P
+                  - PRFA-VIOLT
+                  - PRFA-VIOLT-T
+                  - PRFA-VIOLT-P
+                  - PRFA-VIOLW
+                  - PRFA-VIOLW-T
+                  - PRFA-VIOLW-P
+                  - RA-RFA # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - RA-RFA-T
+                  - RA-RFA-P
+                  - WRFA-RETWK
+                  - WRFA-RETWK-T
+                  - WRFA-RETWK-P
+                  - FASL-LFSP # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                StateIncarcerationPeriodReleaseReason.RELEASED_FROM_TEMPORARY_CUSTODY:
+                  - CCFA-PTVOK
+                  - CCFA-PTVOK-T
+                  - CCFA-PTVOK-P
+                  - CCFA-REVOK
+                  - CCFA-REVOK-T
+                  - CCFA-REVOK-P
+                  - DVCT-PRVOK
+                  - DVCT-PRVOK-T
+                  - DVCT-PRVOK-P
+                  - PAFA-PAVOK
+                  - PAFA-PAVOK-T
+                  - PAFA-PAVOK-P
+                  - PAFA-PV-T # MiCase code; crosswalks to legacy PAFA-PAVOK-P
+                  - PAFA-PV-T-T
+                  - PAFA-PV-T-P
+                  - PAFA-RECIS
+                  - PAFA-RECIS-T
+                  - PAFA-RECIS-P
+                  - PAFA-REVOK
+                  - PAFA-REVOK-T
+                  - PAFA-REVOK-P
+                  - PRFA-CSV-T # MiCase code; crosswalks to legacy PRFA-PRVOK-P
+                  - PRFA-CSV-T-T
+                  - PRFA-CSV-T-P
+                  - PRFA-PRVOK
+                  - PRFA-PRVOK-T
+                  - PRFA-PRVOK-P
+                  - PRFA-PTVOK
+                  - PRFA-PTVOK-T
+                  - PRFA-PTVOK-P
+                StateIncarcerationPeriodReleaseReason.RELEASED_TO_SUPERVISION:
+                  - CTCC-NEWAD
+                  - CTCC-NEWAD-T
+                  - CTCC-NEWAD-P
+                  - CTDV-COURT
+                  - CTDV-COURT-T
+                  - CTDV-COURT-P
+                  - CTPR-MISPR
+                  - CTPR-MISPR-T
+                  - CTPR-MISPR-P
+                  - CTPR-NEWAD
+                  - CTPR-NEWAD-T
+                  - CTPR-NEWAD-P
+                  - FACC-JUDDE
+                  - FACC-JUDDE-T
+                  - FACC-JUDDE-P
+                  - FACC-JUDRE
+                  - FACC-JUDRE-T
+                  - FACC-JUDRE-P
+                  - FACC-REINS
+                  - FACC-REINS-T
+                  - FACC-REINS-P
+                  - FACC-RETSP
+                  - FACC-RETSP-T
+                  - FACC-RETSP-P
+                  - FACC-SPLIT
+                  - FACC-SPLIT-T
+                  - FACC-SPLIT-P
+                  - FACC-SPLTD
+                  - FACC-SPLTD-T
+                  - FACC-SPLTD-P
+                  - FACC-TO-CTP # MiCase code; crosswalks to legacy FACC-REINS-P (modal match, some ambiguity)
+                  - FACC-TO-CTP-T
+                  - FACC-TO-CTP-P
+                  - FAPA-LFSP
+                  - FAPA-LFSP-T
+                  - FAPA-LFSP-P
+                  - FAPA-MANDE
+                  - FAPA-MANDE-T
+                  - FAPA-MANDE-P
+                  - FAPA-MANPA
+                  - FAPA-MANPA-T
+                  - FAPA-MANPA-P
+                  - FAPA-MEDFU
+                  - FAPA-MEDFU-T
+                  - FAPA-MEDFU-P
+                  - FAPA-MSELG
+                  - FAPA-MSELG-T
+                  - FAPA-MSELG-P
+                  - FAPA-MSIEL
+                  - FAPA-MSIEL-T
+                  - FAPA-MSIEL-P
+                  - FAPA-PBNPA
+                  - FAPA-PBNPA-T
+                  - FAPA-PBNPA-P
+                  - FAPA-PBPAD
+                  - FAPA-PBPAD-T
+                  - FAPA-PBPAD-P
+                  - FAPA-REGDE
+                  - FAPA-REGDE-T
+                  - FAPA-REGDE-P
+                  - FAPA-REGPA
+                  - FAPA-REGPA-T
+                  - FAPA-REGPA-P
+                  - FAPA-REINS
+                  - FAPA-REINS-T
+                  - FAPA-REINS-P
+                  - FAPA-RELED
+                  - FAPA-RELED-T
+                  - FAPA-RELED-P
+                  - FAPA-RELEL
+                  - FAPA-RELEL-T
+                  - FAPA-RELEL-P
+                  - FAPA-SAFED
+                  - FAPA-SAFED-T
+                  - FAPA-SAFED-P
+                  - FAPA-SAFEV
+                  - FAPA-SAFEV-T
+                  - FAPA-SAFEV-P
+                  - FAPR-BCDET
+                  - FAPR-BCDET-T
+                  - FAPR-BCDET-P
+                  - FAPR-BOOTC
+                  - FAPR-BOOTC-T
+                  - FAPR-BOOTC-P
+                  - FAPR-DETDT
+                  - FAPR-DETDT-T
+                  - FAPR-DETDT-P
+                  - FAPR-DETRE
+                  - FAPR-DETRE-T
+                  - FAPR-DETRE-P
+                  - FAPR-JUDDE
+                  - FAPR-JUDDE-T
+                  - FAPR-JUDDE-P
+                  - FAPR-JUDRE
+                  - FAPR-JUDRE-T
+                  - FAPR-JUDRE-P
+                  - FAPR-PBD # MiCase code; crosswalks to legacy FAPR-REINS-P (modal match, some ambiguity)
+                  - FAPR-PBD-T
+                  - FAPR-PBD-P
+                  - FAPR-REINS
+                  - FAPR-REINS-T
+                  - FAPR-REINS-P
+                  - FAPR-RETSP
+                  - FAPR-RETSP-T
+                  - FAPR-RETSP-P
+                  - FAPR-SPLIT
+                  - FAPR-SPLIT-T
+                  - FAPR-SPLIT-P
+                  - FAPR-SPLTD
+                  - FAPR-SPLTD-T
+                  - FAPR-SPLTD-P
+                StateIncarcerationPeriodReleaseReason.RELEASE_FROM_WEEKEND_CONFINEMENT:
+                  - CCFA-WKEND
+                  - CCFA-WKEND-T
+                  - CCFA-WKEND-P
+                  - FACC-WKRET
+                  - FACC-WKRET-T
+                  - FACC-WKRET-P
+                  - FAPR-WKRET
+                  - FAPR-WKRET-T
+                  - FAPR-WKRET-P
+                  - PRFA-WKEND
+                  - PRFA-WKEND-T
+                  - PRFA-WKEND-P
+                StateIncarcerationPeriodReleaseReason.SENTENCE_SERVED:
+                  - DVDI-COURT
+                  - DVDI-COURT-T
+                  - DVDI-COURT-P
+                  - FADI-ADMDI
+                  - FADI-ADMDI-T
+                  - FADI-ADMDI-P
+                  - FADI-COURT
+                  - FADI-COURT-T
+                  - FADI-COURT-P
+                  - FADI-EXPDE
+                  - FADI-EXPDE-T
+                  - FADI-EXPDE-P
+                  - FADI-EXPIR
+                  - FADI-EXPIR-T
+                  - FADI-EXPIR-P
+                  - FADI-MAX # MiCase code; crosswalks to legacy FADI-EXPIR-P (modal match, some ambiguity)
+                  - FADI-MAX-T
+                  - FADI-MAX-P
+                  - PADI-CLINT
+                  - PADI-CLINT-T
+                  - PADI-CLINT-P
+                  - PADI-COURT
+                  - PADI-COURT-T
+                  - PADI-COURT-P
+                  - PADI-EXPIR
+                  - PADI-EXPIR-T
+                  - PADI-EXPIR-P
+                  - CCDI-COURT
+                  - CCDI-COURT-T
+                  - CCDI-COURT-P
+                  - CCDI-EXPIR
+                  - CCDI-EXPIR-T
+                  - CCDI-EXPIR-P
+                  - CCDI-SPTER
+                  - CCDI-SPTER-T
+                  - CCDI-SPTER-P
+                  - PRDI-CLINT
+                  - PRDI-CLINT-T
+                  - PRDI-CLINT-P
+                  - PRDI-COURT
+                  - PRDI-COURT-T
+                  - PRDI-COURT-P
+                  - PRDI-EXPIR
+                  - PRDI-EXPIR-T
+                  - PRDI-EXPIR-P
+                  - PRDI-MIDIS
+                  - PRDI-MIDIS-T
+                  - PRDI-MIDIS-P
+                  - PRDI-MIVOK
+                  - PRDI-MIVOK-T
+                  - PRDI-MIVOK-P
+                  - PRDI-SPTER
+                  - PRDI-SPTER-T
+                  - PRDI-SPTER-P
+                StateIncarcerationPeriodReleaseReason.STATUS_CHANGE:
+                  - CUSTCHANGEFH-CUST_CHANGE
+                  - CUSTCHANGEFH-CUST_CHANGE-T
+                  - CUSTCHANGEFH-CUST_CHANGE-P
+                StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE:
+                  - FAFU-FURPA
+                  - FAFU-FURPA-T
+                  - FAFU-FURPA-P
+                  - FAFU-1DAY-T
+                  - FAFU-3DAY-T
+                  - FAWR-WKREL
+                  - FAWR-WKREL-T
+                  - FAWR-WKREL-P
+                  - FAWR-WSRCA # MiCase code; crosswalks to legacy FAWR-WKREL-T
+                  - FAWR-WSRCA-T
+                  - FAWR-WSRCA-P
+                StateIncarcerationPeriodReleaseReason.TRANSFER:
+                  - CTFA-INTRS
+                  - CTFA-INTRS-T
+                  - CTFA-INTRS-P
+                  - CTFA-NEWAD
+                  - CTFA-NEWAD-T
+                  - CTFA-NEWAD-P
+                  - CTFA-OUTNO
+                  - CTFA-OUTNO-T
+                  - CTFA-OUTNO-P
+                  - CTFA-OUTYS
+                  - CTFA-OUTYS-T
+                  - CTFA-OUTYS-P
+                  - CTFA-RETNO
+                  - CTFA-RETNO-T
+                  - CTFA-RETNO-P
+                  - CTFA-RTCHG
+                  - CTFA-RTCHG-T
+                  - CTFA-RTCHG-P
+                  - CTFA-SAREC
+                  - CTFA-SAREC-T
+                  - CTFA-SAREC-P
+                  - CTFA-SARES # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFA
+                  - FACT-OUTNO
+                  - FACT-OUTNO-T
+                  - FACT-OUTNO-P
+                  - FACT-OUTYS
+                  - FACT-OUTYS-T
+                  - FACT-OUTYS-P
+                  - FACT-SARET
+                  - FACT-SARET-T
+                  - FACT-SARET-P
+                  - FAFA-61DAY
+                  - FAFA-61DAY-T
+                  - FAFA-61DAY-P
+                  - FAFA-ADMIN
+                  - FAFA-ADMIN-T
+                  - FAFA-ADMIN-P
+                  - FAFA-ADSEG
+                  - FAFA-ADSEG-T
+                  - FAFA-ADSEG-P
+                  - FAFA-BOOTC
+                  - FAFA-BOOTC-T
+                  - FAFA-BOOTC-P
+                  - FAFA-CLASN
+                  - FAFA-CLASN-T
+                  - FAFA-CLASN-P
+                  - FAFA-CONIN
+                  - FAFA-CONIN-T
+                  - FAFA-CONIN-P
+                  - FAFA-COURT
+                  - FAFA-COURT-T
+                  - FAFA-COURT-P
+                  - FAFA-CUSTY
+                  - FAFA-CUSTY-T
+                  - FAFA-CUSTY-P
+                  - FAFA-DISCI
+                  - FAFA-DISCI-T
+                  - FAFA-DISCI-P
+                  - FAFA-FAILB
+                  - FAFA-FAILB-T
+                  - FAFA-FAILB-P
+                  - FAFA-INCIB
+                  - FAFA-INCIB-T
+                  - FAFA-INCIB-P
+                  - FAFA-INCIE
+                  - FAFA-INCIE-T
+                  - FAFA-INCIE-P
+                  - FAFA-INCOM
+                  - FAFA-INCOM-T
+                  - FAFA-INCOM-P
+                  - FAFA-INCVI
+                  - FAFA-INCVI-T
+                  - FAFA-INCVI-P
+                  - FAFA-INTRS
+                  - FAFA-INTRS-T
+                  - FAFA-INTRS-P
+                  - FAFA-JAILT
+                  - FAFA-JAILT-T
+                  - FAFA-JAILT-P
+                  - FAFA-JAORD
+                  - FAFA-JAORD-T
+                  - FAFA-JAORD-P
+                  - FAFA-JOBAS
+                  - FAFA-JOBAS-T
+                  - FAFA-JOBAS-P
+                  - FAFA-JOBTE
+                  - FAFA-JOBTE-T
+                  - FAFA-JOBTE-P
+                  - FAFA-MEDAD
+                  - FAFA-MEDAD-T
+                  - FAFA-MEDAD-P
+                  - FAFA-MEDRE
+                  - FAFA-MEDRE-T
+                  - FAFA-MEDRE-P
+                  - FAFA-MEDTE
+                  - FAFA-MEDTE-T
+                  - FAFA-MEDTE-P
+                  - FAFA-NELIG
+                  - FAFA-NELIG-T
+                  - FAFA-NELIG-P
+                  - FAFA-PANEL
+                  - FAFA-PANEL-T
+                  - FAFA-PANEL-P
+                  - FAFA-PGMCO
+                  - FAFA-PGMCO-T
+                  - FAFA-PGMCO-P
+                  - FAFA-POPMG
+                  - FAFA-POPMG-T
+                  - FAFA-POPMG-P
+                  - FAFA-RCPAR
+                  - FAFA-RCPAR-T
+                  - FAFA-RCPAR-P
+                  - FAFA-RELEL # no legacy crosswalk found -- true long-tail code, not yet root-caused
+                  - FAFA-RESEG
+                  - FAFA-RESEG-T
+                  - FAFA-RESEG-P
+                  - FAFA-SEXOF
+                  - FAFA-SEXOF-T
+                  - FAFA-SEXOF-P
+                  - FAFA-SICKB
+                  - FAFA-SICKB-T
+                  - FAFA-SICKB-P
+                  - FAFH-MEDTE
+                  - FAFH-MEDTE-T
+                  - FAFH-MEDTE-P
+                  - FAFH-SICKB
+                  - FAFH-SICKB-T
+                  - FAFH-SICKB-P
+                  - FHFA-FHOSP
+                  - FHFA-FHOSP-T
+                  - FHFA-FHOSP-P
+                  - FHFA-INTRS
+                  - FHFA-INTRS-T
+                  - FHFA-INTRS-P
+                  - FHFA-MBH # MiCase code; crosswalks to legacy FHFA-FHOSP-T
+                  - FHFA-MBH-T
+                  - FHFA-MBH-P
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT-T
+                  - UNITMOVEMENTFH-UNIT_MOVEMENT-P
+                StateIncarcerationPeriodReleaseReason.TRANSFER_TO_OTHER_JURISDICTION:
+                  - FAOJ-DETAN
+                  - FAOJ-DETAN-T
+                  - FAOJ-DETAN-P
+                  - FAOJ-IADDE
+                  - FAOJ-IADDE-T
+                  - FAOJ-IADDE-P
+                  - FAOJ-FEDER
+                  - FAOJ-FEDER-T
+                  - FAOJ-FEDER-P
+                  - FAOJ-MEDOJ-T
+                  - FAOJ-ISC
+                  - FAOJ-ISC-T
+                  - FAOJ-ISC-P
+                  - FAOJ-OUTCT
+                  - FAOJ-OUTCT-T
+                  - FAOJ-OUTCT-P
