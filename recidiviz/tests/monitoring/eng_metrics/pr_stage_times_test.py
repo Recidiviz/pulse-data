@@ -244,6 +244,17 @@ def _issue_comment(
     }
 
 
+# The first feedback in most approval tests.
+_BOB_COMMENT_AT_5_11 = _issue_comment(
+    pr_number=1,
+    crawl_id="c1",
+    comment_id="i1",
+    author_login=_BOB,
+    author_type="User",
+    created_at=_utc(5, 11),
+)
+
+
 class PrStageTimesViewTest(BigQueryEmulatorTestCase):
     """Tests for PR_STAGE_TIMES_VIEW_BUILDER."""
 
@@ -2129,6 +2140,811 @@ FROM ({PR_STAGE_TIMES_VIEW_BUILDER.build().view_query})
                     "first_feedback_kind": "review",
                     "pickup_hours": 65.0,
                     "pickup_business_hours": 14.0,
+                }
+            ],
+        )
+
+    def _run_approval_test(
+        self,
+        *,
+        merged_at: datetime | None,
+        intervals: list[dict],
+        issue_comments: Sequence[dict] = (),
+        reviews: list[dict],
+        columns: list[str],
+        expected_result: list[dict],
+    ) -> None:
+        """Runs _run_view_test with _ALICE_PR, merged at merged_at, as the only
+        pull_requests row.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [{**_ALICE_PR, "merged_at": merged_at}],
+                _PR_STATE_INTERVALS_ADDRESS: intervals,
+                ISSUE_COMMENTS_ADDRESS: list(issue_comments),
+                REVIEWS_ADDRESS: reviews,
+            },
+            columns=columns,
+            expected_result=expected_result,
+        )
+
+    def test_approval_as_first_feedback_and_merge(self) -> None:
+        self._run_approval_test(
+            merged_at=_utc(5, 15),
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 15),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 15),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 11),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "first_approval_login",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": _utc(5, 11),
+                    "first_approval_login": "bob",
+                    "review_hours": 0.0,
+                    "merge_hours": 4.0,
+                    "cycle_hours": 5.0,
+                }
+            ],
+        )
+
+    def test_approval_in_draft_before_feedback_is_ignored(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="draft",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="ready",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 11),
+                ),
+            ],
+            columns=[
+                "first_feedback_at",
+                "first_approval_at",
+                "review_hours",
+                "merge_hours",
+            ],
+            expected_result=[
+                {
+                    "first_feedback_at": None,
+                    "first_approval_at": None,
+                    "review_hours": None,
+                    "merge_hours": None,
+                }
+            ],
+        )
+
+    def test_merge_after_only_a_draft_approval_has_null_approval_and_a_cycle(
+        self,
+    ) -> None:
+        """Bob's approval while the PR is a draft is the only feedback, so it does
+        not count and the merge reads like a TBR merge.
+        """
+        self._run_approval_test(
+            merged_at=_utc(5, 12, 5),
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="draft",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="ready",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 12, 5),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="closed",
+                    interval_start=_utc(5, 12, 5),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_BOB,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 11),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": None,
+                    "review_hours": None,
+                    "merge_hours": None,
+                    # Five minutes ready, with the two draft hours before it not
+                    # counted.
+                    "cycle_hours": 0.08333333333333333,
+                }
+            ],
+        )
+
+    def test_approval_in_draft_after_feedback_counts(self) -> None:
+        # One hour ready after the comment, then one hour in draft.
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="draft",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 13),
+                ),
+            ],
+            columns=["first_approval_at", "first_approval_login", "review_hours"],
+            expected_result=[
+                {
+                    "first_approval_at": _utc(5, 13),
+                    "first_approval_login": "carol",
+                    "review_hours": 2.0,
+                }
+            ],
+        )
+
+    def test_return_to_draft_after_feedback_counts_in_review_time(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="draft",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 14),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 14),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 15),
+                ),
+            ],
+            columns=["first_approval_at", "review_hours"],
+            expected_result=[{"first_approval_at": _utc(5, 15), "review_hours": 4.0}],
+        )
+
+    def test_close_and_reopen_during_review_pauses_the_clock(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 14),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 14),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 15),
+                ),
+            ],
+            columns=["first_approval_at", "review_hours"],
+            expected_result=[{"first_approval_at": _utc(5, 15), "review_hours": 2.0}],
+        )
+
+    def test_closed_interval_across_a_weekend_in_business_hours(self) -> None:
+        # Pacific times: ready Fri 14:00, comment Fri 15:00, closed from Fri 16:00
+        # to Sat 12:00, approved Mon 08:00. Review is 1 hour on Friday plus the
+        # 44 hours from Sat 12:00 to Mon 08:00, of which 7 (Mon 01:00 to 08:00)
+        # are outside the weekend window.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(9, 21),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(9, 21),
+                        interval_end_exclusive=_utc(9, 23),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="closed",
+                        interval_start=_utc(9, 23),
+                        interval_end_exclusive=_utc(10, 19),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=2,
+                        pr_state="ready",
+                        interval_start=_utc(10, 19),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                ISSUE_COMMENTS_ADDRESS: [
+                    _issue_comment(
+                        pr_number=1,
+                        crawl_id="c1",
+                        comment_id="i1",
+                        author_login=_BOB,
+                        author_type="User",
+                        created_at=_utc(9, 22),
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=_CAROL,
+                        author_type="User",
+                        state="APPROVED",
+                        submitted_at=_utc(12, 15),
+                    ),
+                ],
+            },
+            columns=["review_hours", "review_business_hours"],
+            expected_result=[{"review_hours": 45.0, "review_business_hours": 8.0}],
+        )
+
+    def test_author_approving_own_pr_is_ignored(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[_READY_FROM_5_10],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            # alice is the PR author.
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_ALICE,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 13),
+                ),
+            ],
+            columns=["first_approval_at", "first_approval_login"],
+            expected_result=[
+                {"first_approval_at": _utc(5, 13), "first_approval_login": "carol"}
+            ],
+        )
+
+    def test_approval_from_a_deleted_account_on_a_deleted_authors_pr_counts(
+        self,
+    ) -> None:
+        # GitHub reports a deleted account's login as null, and two null logins
+        # are not known to be the same person.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=None,
+                        author_type=None,
+                        created_at=_utc(5, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [_READY_FROM_5_10],
+                ISSUE_COMMENTS_ADDRESS: [_BOB_COMMENT_AT_5_11],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=None,
+                        author_type=None,
+                        state="APPROVED",
+                        submitted_at=_utc(5, 12),
+                    ),
+                ],
+            },
+            columns=["first_approval_at", "first_approval_login"],
+            expected_result=[
+                {"first_approval_at": _utc(5, 12), "first_approval_login": None}
+            ],
+        )
+
+    def test_approval_at_merged_at_counts(self) -> None:
+        self._run_approval_test(
+            merged_at=_utc(5, 15),
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 15),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 15),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 15),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": _utc(5, 15),
+                    "review_hours": 4.0,
+                    "merge_hours": 0.0,
+                    "cycle_hours": 5.0,
+                }
+            ],
+        )
+
+    def test_open_pr_with_approval_has_null_merge_and_cycle(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[_READY_FROM_5_10],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": _utc(5, 12),
+                    "review_hours": 1.0,
+                    "merge_hours": None,
+                    "cycle_hours": None,
+                }
+            ],
+        )
+
+    def test_approvals_at_one_time_go_to_the_smaller_review_id(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[_READY_FROM_5_10],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            # Loaded r2 first to show the review_id, not the load order, decides.
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_DAVE,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            columns=["first_approval_at", "first_approval_login"],
+            expected_result=[
+                {"first_approval_at": _utc(5, 12), "first_approval_login": "dave"}
+            ],
+        )
+
+    def test_approval_while_closed_after_feedback_counts(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=_utc(5, 14),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=2,
+                    pr_state="ready",
+                    interval_start=_utc(5, 14),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 13),
+                ),
+            ],
+            columns=["first_approval_at", "review_hours"],
+            expected_result=[{"first_approval_at": _utc(5, 13), "review_hours": 1.0}],
+        )
+
+    def test_merge_and_cycle_business_hours_skip_the_weekend(self) -> None:
+        # Pacific times: opened ready Fri 12:00, approved Fri 14:00 and merged
+        # Mon 03:00. Merge is Fri 14:00 to 22:00 plus Mon 01:00 to 03:00 outside
+        # the weekend window, and cycle adds Fri 12:00 to 14:00.
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [
+                    _pull_request(
+                        pr_number=1,
+                        crawl_id="c1",
+                        crawled_at=_utc(20, 2),
+                        author_login=_ALICE,
+                        author_type="User",
+                        created_at=_utc(9, 19),
+                        merged_at=_utc(12, 10),
+                    ),
+                ],
+                _PR_STATE_INTERVALS_ADDRESS: [
+                    _interval(
+                        pr_number=1,
+                        interval_index=0,
+                        pr_state="ready",
+                        interval_start=_utc(9, 19),
+                        interval_end_exclusive=_utc(12, 10),
+                    ),
+                    _interval(
+                        pr_number=1,
+                        interval_index=1,
+                        pr_state="closed",
+                        interval_start=_utc(12, 10),
+                        interval_end_exclusive=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=_CAROL,
+                        author_type="User",
+                        state="APPROVED",
+                        submitted_at=_utc(9, 21),
+                    ),
+                ],
+            },
+            columns=[
+                "merge_hours",
+                "merge_business_hours",
+                "cycle_hours",
+                "cycle_business_hours",
+            ],
+            expected_result=[
+                {
+                    "merge_hours": 61.0,
+                    "merge_business_hours": 10.0,
+                    "cycle_hours": 63.0,
+                    "cycle_business_hours": 12.0,
+                }
+            ],
+        )
+
+    def test_dismissed_and_helperbot_approvals_are_ignored(self) -> None:
+        self._run_approval_test(
+            merged_at=None,
+            intervals=[_READY_FROM_5_10],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="DISMISSED",
+                    submitted_at=_utc(5, 12),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="helperbot-recidiviz",
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r3",
+                    author_login=_DAVE,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 14),
+                ),
+            ],
+            columns=["first_approval_at", "first_approval_login", "review_hours"],
+            expected_result=[
+                {
+                    "first_approval_at": _utc(5, 14),
+                    "first_approval_login": "dave",
+                    "review_hours": 3.0,
+                }
+            ],
+        )
+
+    def test_merge_without_human_approval(self) -> None:
+        self._run_approval_test(
+            merged_at=_utc(5, 16),
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 16),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 16),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="helperbot-recidiviz",
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 12),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+                "cycle_business_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": None,
+                    "review_hours": None,
+                    "merge_hours": None,
+                    "cycle_hours": 6.0,
+                    "cycle_business_hours": 6.0,
+                }
+            ],
+        )
+
+    def test_approval_after_the_merge_is_ignored(self) -> None:
+        # A TBR merge at 12:00 whose only human approval came an hour later.
+        self._run_approval_test(
+            merged_at=_utc(5, 12),
+            intervals=[
+                _interval(
+                    pr_number=1,
+                    interval_index=0,
+                    pr_state="ready",
+                    interval_start=_utc(5, 10),
+                    interval_end_exclusive=_utc(5, 12),
+                ),
+                _interval(
+                    pr_number=1,
+                    interval_index=1,
+                    pr_state="closed",
+                    interval_start=_utc(5, 12),
+                    interval_end_exclusive=None,
+                ),
+            ],
+            issue_comments=[_BOB_COMMENT_AT_5_11],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=_CAROL,
+                    author_type="User",
+                    state="APPROVED",
+                    submitted_at=_utc(5, 13),
+                ),
+            ],
+            columns=[
+                "first_approval_at",
+                "first_approval_login",
+                "review_hours",
+                "merge_hours",
+                "cycle_hours",
+            ],
+            expected_result=[
+                {
+                    "first_approval_at": None,
+                    "first_approval_login": None,
+                    "review_hours": None,
+                    "merge_hours": None,
+                    "cycle_hours": 2.0,
                 }
             ],
         )

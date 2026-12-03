@@ -96,16 +96,24 @@ READY_AT_SOURCE_READY_FOR_REVIEW_EVENT = "ready_for_review_event"
 FEEDBACK_KIND_REVIEW = "review"
 FEEDBACK_KIND_ISSUE_COMMENT = "issue_comment"
 
+# Value of reviews.state for an approving review.
+REVIEW_STATE_APPROVED = "APPROVED"
+
 _VIEW_DESCRIPTION = """One row per pull request in the measured repos, from its
 latest crawl, with the time it entered each stage and how long each stage took in
 raw hours and business hours. Every PR is a row, labeled by author_kind; filter to
 human for headline numbers. Stage columns are null until the stage completes.
 Ready time is the start of the PR's first ready interval. First feedback is the
 earliest human review or comment that arrives while the PR is ready and open, and
-pickup is the ready time spent waiting for it. Durations are summed over the PR's
-ready, draft and closed intervals (see pr_state_intervals) clipped to the stage,
-and the weekend window is applied to each interval, so closed time pauses the
-clock.
+pickup is the ready time spent waiting for it. The first approval is the earliest
+human approval at or after that feedback, and no later than the merge. Durations
+are summed over the PR's ready, draft and closed intervals (see
+pr_state_intervals) clipped to the stage, and the weekend window is applied to
+each interval, so closed time pauses the clock. The three stage durations can
+add up to less than cycle_hours, because pickup leaves out draft time and cycle
+counts it. A null first approval means no counted human approval: for example a
+TBR merge, or a PR whose only approval came while it was a draft before any
+feedback.
 
 pr_first_feedback also reports first feedback, and the two can disagree. It reads
 webhook delivery times from the archived events, counts an inline review comment
@@ -176,8 +184,8 @@ def _interval_hours_sql(
 
 def _build_query_template() -> str:
     """Returns the view query template."""
-    # Draft time and ready time both count toward the draft stage, and closed time
-    # never counts.
+    # Draft time and ready time both count toward every stage except pickup, and
+    # closed time never counts.
     open_states = [PR_STATE_READY, PR_STATE_DRAFT]
     # Pickup pauses draft time too: a PR in draft is not waiting on a reviewer.
     pickup_states = [PR_STATE_READY]
@@ -295,6 +303,35 @@ first_feedback AS (
         ORDER BY feedback.feedback_at, feedback.kind_rank, feedback.feedback_login
     ) = 1
 ),
+-- An approval before first_feedback_at was given while the PR was in draft or
+-- closed, which the first feedback rule ignores, so it is ignored here too and
+-- review time is never negative. An approval after the first feedback counts
+-- whether the PR is ready, draft or closed, since rework in draft is part of
+-- review. An approval after the merge did not gate the merge, so a merged PR
+-- whose only human approval came afterward has no first approval. A null first
+-- approval therefore means no counted human approval: for example a TBR merge,
+-- or a PR whose only approval came while it was a draft before any feedback.
+first_approvals AS (
+    SELECT
+        reviews.repository_full_name,
+        reviews.pr_number,
+        reviews.submitted_at AS first_approval_at,
+        reviews.author_login AS first_approval_login
+    FROM prs
+    JOIN first_feedback
+    USING (repository_full_name, pr_number)
+    JOIN `{{project_id}}.{REVIEWS_ADDRESS.to_str()}` reviews
+    USING (repository_full_name, pr_number, crawl_id)
+    WHERE reviews.state = '{REVIEW_STATE_APPROVED}'
+        AND reviews.submitted_at >= first_feedback.first_feedback_at
+        AND (prs.merged_at IS NULL OR reviews.submitted_at <= prs.merged_at)
+        AND ({author_kind_sql("reviews.author_login", "reviews.author_type")}) = '{PRAuthorKind.HUMAN.value}'
+        AND {_is_not_pr_author_sql(login="reviews.author_login", pr_author_login="prs.author_login")}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY reviews.repository_full_name, reviews.pr_number
+        ORDER BY reviews.submitted_at, reviews.review_id
+    ) = 1
+),
 {_PR_STAGES_CTE} AS (
     SELECT
         prs.*,
@@ -308,6 +345,8 @@ first_feedback AS (
         first_feedback.first_feedback_at,
         first_feedback.first_feedback_login,
         first_feedback.first_feedback_kind,
+        first_approvals.first_approval_at,
+        first_approvals.first_approval_login,
         IFNULL(event_counts.ready_event_count, 0) AS ready_event_count,
         IFNULL(event_counts.draft_return_count, 0) AS draft_return_count
     FROM prs
@@ -318,6 +357,8 @@ first_feedback AS (
     LEFT JOIN event_counts
     USING (repository_full_name, pr_number)
     LEFT JOIN first_feedback
+    USING (repository_full_name, pr_number)
+    LEFT JOIN first_approvals
     USING (repository_full_name, pr_number)
 ),
 -- One row per PR with the hours of each stage that is measured over its state
@@ -330,7 +371,13 @@ stage_hours AS (
 {fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=False), indent_level=8)} AS draft_hours,
 {fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours,
 {fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=False), indent_level=8)} AS pickup_hours,
-{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=True), indent_level=8)} AS pickup_business_hours
+{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=True), indent_level=8)} AS pickup_business_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=False), indent_level=8)} AS review_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=True), indent_level=8)} AS review_business_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=False), indent_level=8)} AS merge_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=True), indent_level=8)} AS merge_business_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=False), indent_level=8)} AS cycle_hours,
+{fix_indent(_interval_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=True), indent_level=8)} AS cycle_business_hours
     FROM {_PR_STAGES_CTE}
     LEFT JOIN {_INTERVALS_CTE}
     USING (repository_full_name, pr_number)
@@ -339,7 +386,9 @@ stage_hours AS (
         pr_number,
         {_PR_STAGES_CTE}.created_at,
         {_PR_STAGES_CTE}.ready_at,
-        {_PR_STAGES_CTE}.first_feedback_at
+        {_PR_STAGES_CTE}.first_feedback_at,
+        {_PR_STAGES_CTE}.first_approval_at,
+        {_PR_STAGES_CTE}.merged_at
 )
 SELECT
     {_PR_ALIAS}.repository_full_name,
@@ -370,6 +419,8 @@ SELECT
     {_PR_ALIAS}.first_feedback_at,
     {_PR_ALIAS}.first_feedback_login,
     {_PR_ALIAS}.first_feedback_kind,
+    {_PR_ALIAS}.first_approval_at,
+    {_PR_ALIAS}.first_approval_login,
     {_PR_ALIAS}.merged_at,
     {_PR_ALIAS}.closed_at,
     {_PR_ALIAS}.ready_event_count,
@@ -390,7 +441,13 @@ SELECT
     stage_hours.draft_hours,
     stage_hours.draft_business_hours,
     stage_hours.pickup_hours,
-    stage_hours.pickup_business_hours
+    stage_hours.pickup_business_hours,
+    stage_hours.review_hours,
+    stage_hours.review_business_hours,
+    stage_hours.merge_hours,
+    stage_hours.merge_business_hours,
+    stage_hours.cycle_hours,
+    stage_hours.cycle_business_hours
 FROM {_PR_STAGES_CTE} AS {_PR_ALIAS}
 JOIN stage_hours
 USING (repository_full_name, pr_number)
@@ -555,6 +612,23 @@ def _schema() -> list[BigQueryViewColumn]:
             mode="NULLABLE",
         ),
         Timestamp(
+            name="first_approval_at",
+            description=(
+                "The earliest APPROVED review from a human who is not the PR "
+                "author, submitted at or after first_feedback_at and, for a merged "
+                "PR, at or before merged_at. Dismissed approvals do not count. "
+                "Null when there is no counted human approval: for example a TBR "
+                "merge, or a PR whose only approval came while it was a draft "
+                "before any feedback."
+            ),
+            mode="NULLABLE",
+        ),
+        String(
+            name="first_approval_login",
+            description="GitHub login of whoever gave the first approval.",
+            mode="NULLABLE",
+        ),
+        Timestamp(
             name="merged_at",
             description="When the PR was merged. Null if it was not.",
             mode="NULLABLE",
@@ -615,6 +689,51 @@ def _schema() -> list[BigQueryViewColumn]:
         Float(
             name="pickup_business_hours",
             description="pickup_hours outside the weekend window.",
+            mode="NULLABLE",
+        ),
+        Float(
+            name="review_hours",
+            description=(
+                "Hours from first_feedback_at to first_approval_at, counting ready "
+                "and draft time and pausing for closed time. Zero when the approval "
+                "is the first feedback. Null when first_approval_at is null."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="review_business_hours",
+            description="review_hours outside the weekend window.",
+            mode="NULLABLE",
+        ),
+        Float(
+            name="merge_hours",
+            description=(
+                "Hours from first_approval_at to merged_at, counting ready and "
+                "draft time and pausing for closed time. Null when first_approval_at "
+                "is null: no counted human approval, for example a TBR merge, or a "
+                "PR whose only approval came while it was a draft before any "
+                "feedback."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="merge_business_hours",
+            description="merge_hours outside the weekend window.",
+            mode="NULLABLE",
+        ),
+        Float(
+            name="cycle_hours",
+            description=(
+                "Hours from ready_at to merged_at, counting ready and draft time "
+                "and pausing for closed time. Null for a PR that is not merged. "
+                "Pickup, review and merge hours can add up to less than this, "
+                "because pickup leaves out draft time and this counts it."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name="cycle_business_hours",
+            description="cycle_hours outside the weekend window.",
             mode="NULLABLE",
         ),
     ]
