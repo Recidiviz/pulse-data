@@ -26,6 +26,13 @@ locals {
     ? "serviceAccount:13012629248-compute@developer.gserviceaccount.com"
     : "serviceAccount:626425930051-compute@developer.gserviceaccount.com"
   )
+
+  # The dashboards' staff-server runs on App Engine as its project's default service account.
+  dashboard_app_engine_service_account = (
+    var.project_id == "recidiviz-123"
+    ? "serviceAccount:recidiviz-dashboard-production@appspot.gserviceaccount.com"
+    : "serviceAccount:recidiviz-dashboard-staging@appspot.gserviceaccount.com"
+  )
 }
 
 module "justice-counts-data-bucket" {
@@ -134,6 +141,15 @@ module "dashboard-data" {
   name_suffix   = "dashboard-data"
   storage_class = "MULTI_REGIONAL"
   use_cmek      = true
+}
+
+# dashboard-demo.recidiviz.org reads its Lantern, Vitals, and some Pathways metric files from this bucket.
+resource "google_storage_bucket_iam_member" "dashboard-data-demo-dashboard-reader" {
+  count = var.project_id == "recidiviz-staging" ? 1 : 0
+
+  bucket = "${var.project_id}-dashboard-data-demo"
+  role   = google_project_iam_custom_role.gcs-object-and-bucket-viewer.id
+  member = local.dashboard_app_engine_service_account
 }
 
 module "public-pathways-data" {
@@ -736,11 +752,7 @@ resource "google_storage_bucket_iam_member" "user-data-downloads-dashboard-membe
   for_each = toset(["roles/storage.objectCreator", "roles/storage.objectViewer"])
   bucket   = module.user-data-downloads.name
   role     = each.key
-  member = (
-    var.project_id == "recidiviz-123"
-    ? "serviceAccount:recidiviz-dashboard-production@appspot.gserviceaccount.com"
-    : "serviceAccount:recidiviz-dashboard-staging@appspot.gserviceaccount.com"
-  )
+  member   = local.dashboard_app_engine_service_account
 }
 
 module "us-tn-persistence-redirect" {
