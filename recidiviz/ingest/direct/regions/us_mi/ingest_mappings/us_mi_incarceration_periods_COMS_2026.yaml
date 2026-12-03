@@ -456,10 +456,11 @@ output:
                         - "G2 - General Population - Level 2"
                         - "G4 - General Population - Level 4"
                         - "G5 - General Population - Level 5"
+                        # We are going to rely on the Segregation screen to determine segregation designations
+                        # for people housed in beds with room type "SEG - Segregation"
+                        - "SEG - Segregation"
                       StateIncarcerationPeriodHousingUnitType.TEMPORARY_SOLITARY_CONFINEMENT:
                         - "TS - Temporary Segregation"
-                        # TODO(MI-8763) Ask MDOC what kind of segregation this is
-                        - "SEG - Segregation"
                       StateIncarcerationPeriodHousingUnitType.OTHER_SOLITARY_CONFINEMENT:
                         - "SRT - START"
                       StateIncarcerationPeriodHousingUnitType.MENTAL_HEALTH_SOLITARY_CONFINEMENT:
