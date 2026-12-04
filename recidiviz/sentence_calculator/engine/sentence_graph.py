@@ -18,8 +18,10 @@
 from collections.abc import Sequence
 from datetime import date, timedelta
 
+import attr
 import networkx as nx
 
+from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_adjustments import (
     calculate_sentence_adjustment,
@@ -60,8 +62,24 @@ class SentenceGraph:
     refactor, I'll break this into a state-specific implementation.
     """
 
-    def __init__(self, sentences: Sequence[Sentence]) -> None:
+    def __init__(
+        self, sentences: Sequence[Sentence], *, last_synced_date: date
+    ) -> None:
+        """
+        Args:
+            sentences: The sentences to calculate, each consecutive to at most one
+                other sentence.
+            last_synced_date: The day the inputs are current through. A
+                consecutive sentence's own start date counts only if it's on or
+                before this day.
+        """
         self._sentences_by_id = {s.sentence_id: s for s in sentences}
+        self._start_dates_by_id = {
+            s.sentence_id: _start_date_for_traversal(
+                s, last_synced_date=last_synced_date
+            )
+            for s in sentences
+        }
 
         # TODO(NV-9) Possible to remove NetworkX now -- in the Claude-written version
         # it did some heavy lifting, but now I only use it to find cycles and get the
@@ -69,14 +87,6 @@ class SentenceGraph:
         graph: nx.DiGraph = nx.DiGraph()
         edges = []
         for sentence in sentences:
-            if sentence.parent_sentence_id and sentence.start_date is not None:
-                # TODO(NV-5): Log errors rather than throwing.
-                raise ValueError(
-                    f"Consecutive sentence [{sentence.sentence_id}] has start date "
-                    f"[{sentence.start_date}]. The parent sentence is "
-                    f"[{sentence.parent_sentence_id}]. Remove the start date from the "
-                    f"consecutive sentence."
-                )
             # TODO(NV-9): This class is probably not the right place for this kind of
             # general validation. Move it elsewhere when there is an 'elsewhere' to do
             # validation.
@@ -103,11 +113,16 @@ class SentenceGraph:
     def display_graph(self) -> DisplayGraph:
         return self._display_graph
 
+    def _start_date(self, sentence: Sentence) -> date | None:
+        """Returns the start date the traversal starts the sentence on, or None if
+        the sentence starts the day after its parent ends."""
+        return self._start_dates_by_id[sentence.sentence_id]
+
     def longest_path(
         self,
         *,
         engine: RuleEngine,
-        as_of_date: date,
+        last_synced_date: date,
         discipline_records: DisciplineRecords,
         earned_credit_history: EarnedCreditHistory | None,
     ) -> TrackedLongestSentencePath | None:
@@ -121,9 +136,6 @@ class SentenceGraph:
          - No sentence can have multiple parents (i.e. be consecutive to two sentences).
            TODO(NV-10) this assumption is never checked in the code. This needs input
             validation when we hook up the route.
-         - There are no temporal "gaps" not covered by a sentence. E.g. it is not
-           possible to have a graph with two chains where one chain starts after
-           the other ends.
 
         Each individual connected component in the sentence graph represents a chain
         of sentences consecutive to one another. Disconnected components represent
@@ -146,23 +158,47 @@ class SentenceGraph:
         sentence date, with that date moving forward as we choose each controlling
         sentence.
 
-        A LIFE, LWO, or DEATH sentence has no end date. Once one becomes
-        controlling, it stays controlling unless a later sentence with no end date
-        outranks it. Sentences with no end date rank the same way as sentences
-        that end on the same date: by sentence type (DEATH, then LWO, then LIFE),
-        then by the state's severity_rank, then by lower sentence ID. So a later
-        LIFE sentence takes control from an earlier LIFE sentence if its offense
-        is more severe, or if the offenses rank the same and its sentence ID is
-        lower. A sentence consecutive to a sentence with no end date never
-        starts, so neither do that sentence's own consecutive sentences. The
+        A consecutive sentence the person has started serving starts on its own
+        start_date, even if its parent is still active then. (This can happen when a
+        person paroles off the parent sentence.) A start_date after the
+        graph's last_synced_date is a projection, so the traversal ignores it. A
+        consecutive sentence with no start_date on or before last_synced_date starts the
+        day after its parent ends.
+
+        If no sentence is active between one sentence ending and the next sentence
+        with its own start date starting, the traversal skips that gap. No sentence
+        is active during it, so no credit dated within it reduces any sentence. The
+        path's total days still run from its first start date through its last end
+        date, gaps included, and the total's formula names each gap. We do this
+        because there are real gaps in the ingested sentence data.
+
+        A sentence the person has stopped serving, by parole or expiration, ends the
+        day before its actual_end_date_exclusive, not on its projected end date.
+        Then, its status (in the data sent from the state) changes from 'active' to
+        'paroled' or 'discharged', even if it's a LIFE, LWO, or DEATH sentence, and a
+        consecutive sentence with no start date of its own starts on that date. An
+        actual end on or before the sentence's start date is ignored. This lets us
+        respect historical start dates even if there's a gap between a recorded end
+        date and the next sentence's start date.
+
+        A LIFE, LWO, or DEATH sentence the person is still serving has no end date.
+        Once one becomes controlling, it stays controlling unless a later sentence
+        with no end date outranks it. Sentences with no end date rank the same way
+        as sentences that end on the same date: by sentence type (DEATH, then LWO,
+        then LIFE), then by the state's severity_rank, then by lower sentence ID. So
+        a later LIFE sentence takes control from an earlier LIFE sentence if its
+        offense is more severe, or if the offenses rank the same and its sentence ID
+        is lower. A sentence consecutive to a sentence with no end date never
+        starts unless it has its own start date on or before last_synced_date, and
+        neither do its own consecutive sentences that have no such start date. The
         traversal still follows every other chain until its sentences end, so
         their sentences get term calculations.
 
         Each sentence's terms are adjusted by the regime's rules (a term multiplier
         or projected good time credits, plus jail credit) before its end date and
         PED are computed. Calendar-based term conversion counts from the date the
-        sentence starts, which for a consecutive sentence depends on when its
-        parent ends.
+        sentence starts, which for a consecutive sentence with no start date of its
+        own depends on when its parent ends.
 
         A sentence's earned credits come off its terms as it is adjusted, so a
         consecutive sentence starts the day after its parent ends with the parent's
@@ -173,7 +209,7 @@ class SentenceGraph:
 
         Args:
             engine: Rule engine for the regime that governs the sentences.
-            as_of_date: The day credits held so far are counted through.
+            last_synced_date: The day credits held so far are counted through.
             discipline_records: The sanctions and forfeitures the state recorded.
             earned_credit_history: The credits the person has earned, or None if
                 there is no record of them.
@@ -200,14 +236,15 @@ class SentenceGraph:
         # TODO(NV-17): Handle the case where there's sentences from two JOCs and
         # they have different amounts of jail time.
         def get_start_date(sentence: Sentence) -> TrackedValue[date]:
-            """Returns a root sentence's own start date, or for a consecutive sentence,
-            the day after its parent sentence ends."""
-            if not sentence.parent_sentence_id:
+            """Returns the sentence's own start date if the traversal uses it, or
+            else the day after its parent sentence ends."""
+            if (start_date := self._start_date(sentence)) is not None:
                 return TrackedValue.input(
-                    assert_type(sentence.start_date, date),
-                    f"{sentence.sentence_id}.start_date",
+                    start_date, f"{sentence.sentence_id}.start_date"
                 )
-            parent = self._sentences_by_id[sentence.parent_sentence_id]
+            parent = self._sentences_by_id[
+                assert_type(sentence.parent_sentence_id, str)
+            ]
             # The traversal only starts a consecutive sentence once its parent ends.
             # The end date here is guaranteed not to be None, or we wouldn't have
             # hit this code branch.
@@ -224,11 +261,14 @@ class SentenceGraph:
             # TODO(NV-9) This logic doesn't account yet for the mandatory parole min -
             # not positive it needs to, given the 40% requirement, but should check.
             start_date = get_start_date(sentence)
+            actual_end_date_exclusive = sentence.actual_end_date_exclusive_after(
+                start_date.value
+            )
             adjustment = calculate_sentence_adjustment(
                 sentence=sentence,
                 start_date=start_date,
                 engine=engine,
-                as_of_date=as_of_date,
+                last_synced_date=last_synced_date,
                 discipline_records=discipline_records,
                 earned_credit_history=earned_credit_history,
             )
@@ -247,6 +287,14 @@ class SentenceGraph:
                     else None
                 ),
                 has_end_date=sentence.has_end_date,
+                actual_end_date_exclusive=(
+                    TrackedValue.input(
+                        actual_end_date_exclusive,
+                        f"{sentence.sentence_id}.actual_end_date_exclusive",
+                    )
+                    if actual_end_date_exclusive is not None
+                    else None
+                ),
             )
 
         def get_sentence_term_calculation(
@@ -279,9 +327,6 @@ class SentenceGraph:
         # have the same child)
         root_nodes = [node for node, degree in self._graph.in_degree() if degree == 0]
 
-        root_sentences: list[Sentence] = []
-
-        earliest_start_date: date = date.max
         for sentence_id in root_nodes:
             try:
                 sentence = self._sentences_by_id[sentence_id]
@@ -290,21 +335,30 @@ class SentenceGraph:
                 raise ValueError(
                     f"Could not find a sentence associated with sentence ID [{sentence_id}]"
                 ) from e
-            if not sentence.start_date:
+            if not self._start_date(sentence):
                 # TODO(NV-5): Log errors rather than throwing.
                 raise ValueError(
                     f"No start date for root / Level 1 sentence [{sentence.sentence_id}]"
                 )
-            earliest_start_date = min(earliest_start_date, sentence.start_date)
-            root_sentences.append(sentence)
+
+        # Every root sentence has its own start date, and so does every consecutive
+        # sentence the person has started serving. Each starts on that date rather
+        # than when its parent ends.
+        sentences_with_start_dates = [
+            s for s in self._sentences_by_id.values() if self._start_date(s) is not None
+        ]
+        earliest_start_date = min(
+            assert_type(self._start_date(s), date) for s in sentences_with_start_dates
+        )
 
         # The most common case is that all level 1 / root sentences have the same start date.
         # We must start with a sentence with the earliest possibles start date: but if multiple
         # sentences start on that date, we should pick the one with the latest end.
 
-        # It is possible that some sentence chains start later than others.
-        # We won't consider these sentences until the "current" date is after
-        # their start date.
+        # It is possible that some sentence chains start later than others, and a
+        # consecutive sentence the person has started serving may start before its
+        # parent ends. We won't consider these sentences until the "current" date
+        # reaches their start date.
         # In theory active_sentences could be a heap, but it makes the code less
         # readable and the practical cost of all the sorting is very low: though
         # there may be many sentences in a graph, there are unlikely to be many
@@ -315,26 +369,60 @@ class SentenceGraph:
         active_sentences: list[NvSentenceWithSortableEndDate] = []
         # TODO(NV-9): This is slightly cleaner as not a tuple, but just sort by end
         # date in the lambda
-        later_sentence_chains: list[tuple[Sentence, date]] = []
-        for sentence in root_sentences:
+        later_starting_sentences: list[tuple[Sentence, date]] = []
+        for sentence in sentences_with_start_dates:
             # Known non-null from check above
-            start = assert_type(sentence.start_date, date)
+            start = assert_type(self._start_date(sentence), date)
             if start == earliest_start_date:
                 mark_sentence_active(sentence)
             else:
-                later_sentence_chains.append((sentence, start))
+                later_starting_sentences.append((sentence, start))
 
         # The sort order enables us to pop sentences off the end as the "current" date
         # moves forward
-        later_sentence_chains.sort(key=lambda s: s[1], reverse=True)
+        later_starting_sentences.sort(key=lambda s: s[1], reverse=True)
 
         controlling_sentences: list[NvSentenceWithSortableEndDate] = []
         active_sentences.sort(reverse=True)
+        # The sentence that most recently stopped being active, so a gap can name the
+        # sentence it follows.
+        # TODO(NV-135): This might not be that useful if the most recently expired
+        # sentence was on a different chain from the sentence that starts after the
+        # gap; it may be better to list the parent that ended significantly before its
+        # child started.
+        last_expired_sentence: NvSentenceWithSortableEndDate | None = None
+        gaps: list[_SentenceGap] = []
         # Set if every active sentence has no end date and no chain starts later, so no
         # other sentence will ever start or end -- it's an early return for the case
         # when a LIFE/LWO/DEATH sentence prevents consecutive sentences from starting.
         is_traversal_done = False
-        while active_sentences and not is_traversal_done:
+        while not is_traversal_done:
+            if not active_sentences:
+                if not later_starting_sentences:
+                    break
+                # No sentence is active until the next sentence with its own start
+                # date starts. The traversal skips that gap, so no sentence is active
+                # during it and no credit dated within it reduces any sentence.
+                # TODO(NV-135): Find out why these gaps happen and how Nevada counts
+                # the time in them.
+                next_start_date = later_starting_sentences[-1][1]
+                while (
+                    later_starting_sentences
+                    and later_starting_sentences[-1][1] == next_start_date
+                ):
+                    mark_sentence_active(later_starting_sentences.pop()[0])
+                active_sentences.sort(reverse=True)
+                previous_sentence = assert_type(
+                    last_expired_sentence, NvSentenceWithSortableEndDate
+                )
+                gaps.append(
+                    _SentenceGap(
+                        previous_sentence_id=previous_sentence.sentence.sentence_id,
+                        previous_end_date=assert_type(previous_sentence.end_date, date),
+                        next_sentence_id=active_sentences[0].sentence.sentence_id,
+                        next_start_date=next_start_date,
+                    )
+                )
             # The next controlling sentence is the active sentence that ends latest.
             # It stays active until the "current" date passes its end date.
             controlling_sentence = active_sentences[0]
@@ -367,12 +455,12 @@ class SentenceGraph:
                     if soonest_end_date is not None
                     else None
                 )
-                if later_sentence_chains and (
+                if later_starting_sentences and (
                     event_date is None
                     # These dates aren't consecutive to anything, so we don't add a day
-                    or later_sentence_chains[-1][1] < event_date
+                    or later_starting_sentences[-1][1] < event_date
                 ):
-                    event_date = later_sentence_chains[-1][1]
+                    event_date = later_starting_sentences[-1][1]
                 if event_date is None:
                     is_traversal_done = True
                     break
@@ -384,28 +472,24 @@ class SentenceGraph:
                     and expiring_end_date < event_date
                 ):
                     expiring_sentence = active_sentences.pop()
-                    for successor in self._graph.successors(
+                    last_expired_sentence = expiring_sentence
+                    for successor_id in self._graph.successors(
                         expiring_sentence.sentence.sentence_id
                     ):
-                        newly_active_sentences.append(self._sentences_by_id[successor])
+                        successor = self._sentences_by_id[successor_id]
+                        # A successor with its own start date is already scheduled
+                        # to start on that date.
+                        if self._start_date(successor) is None:
+                            newly_active_sentences.append(successor)
                 while (
-                    later_sentence_chains and later_sentence_chains[-1][1] == event_date
+                    later_starting_sentences
+                    and later_starting_sentences[-1][1] == event_date
                 ):
-                    newly_active_sentences.append(later_sentence_chains.pop()[0])
+                    newly_active_sentences.append(later_starting_sentences.pop()[0])
 
                 for sentence in newly_active_sentences:
                     mark_sentence_active(sentence)
                 active_sentences.sort(reverse=True)
-
-        if later_sentence_chains:
-            remaining_sentences = str(
-                list(map(lambda x: x[0].sentence_id, later_sentence_chains))
-            )
-            # TODO(NV-5): Log errors rather than throwing.
-            raise ValueError(
-                "A sentence chain was never reached. Either there's a gap in the "
-                f"sentences or an implementation error. Unreached chains: [{remaining_sentences}]"
-            )
 
         path_end_date = get_sentence_term_calculation(
             controlling_sentences[-1].sentence
@@ -416,16 +500,15 @@ class SentenceGraph:
                     controlling_sentences[0].sentence
                 ).start_date,
                 end_date=path_end_date,
+                gaps=gaps,
             )
             if path_end_date is not None
             else None
         )
 
-        # Every sentence the traversal never activated runs consecutive to a
-        # sentence with no end date.
-        # TODO(NV-46): A parole grant on a LIFE sentence starts its consecutive
-        # sentence. Start these sentences once the calculator reads parole grants.
-        # This shouldn't actually need any extra work, but important to verify.
+        # Every sentence the traversal never activated has no start date of its own
+        # on or before last_synced_date and runs consecutive to a sentence with no end
+        # date.
         unstarted_sentence_ids = [
             sentence_id
             for sentence_id in self._sentences_by_id
@@ -499,11 +582,67 @@ def _check_terms_match_sentence_type(sentence: Sentence) -> None:
         )
 
 
+def _start_date_for_traversal(
+    sentence: Sentence, *, last_synced_date: date
+) -> date | None:
+    """Returns the date the traversal starts the sentence on, or None if it starts
+    the day after its parent ends. A root sentence starts on its start_date. A
+    consecutive sentence starts on its start_date only if that's on or before
+    last_synced_date, since NDOC records projected start dates for some consecutive
+    sentences the person hasn't started serving."""
+    if sentence.parent_sentence_id is None:
+        return sentence.start_date
+    # TODO(NV-150): Warn when a consecutive sentence's start_date is after
+    # last_synced_date, since the traversal ignores it.
+    if sentence.start_date is None or sentence.start_date > last_synced_date:
+        return None
+    # TODO(NV-150): Warn when a consecutive sentence's start_date is before its parent
+    # starts. The sentence then runs entirely before its parent, and the path
+    # reports a gap between them.
+    return sentence.start_date
+
+
+@attr.define(frozen=True, kw_only=True)
+class _SentenceGap:
+    """A stretch of days when no sentence is active, between one sentence ending and
+    the next sentence with its own start date starting."""
+
+    previous_sentence_id: str = attr.ib(validator=attr_validators.is_str)
+    """The sentence that ended last before the gap."""
+
+    previous_end_date: date = attr.ib(validator=attr_validators.is_date)
+    """The last day of previous_sentence_id, inclusive."""
+
+    next_sentence_id: str = attr.ib(validator=attr_validators.is_str)
+    """The controlling sentence once the gap ends."""
+
+    next_start_date: date = attr.ib(validator=attr_validators.is_date)
+    """The day the gap ends and next_sentence_id is active."""
+
+    @property
+    def days(self) -> int:
+        return (self.next_start_date - self.previous_end_date).days - 1
+
+    @property
+    def description(self) -> str:
+        """Returns a description of the gap for a derivation's formula."""
+        return (
+            f"includes a {self.days}-day gap with no active sentence, after "
+            f"{self.previous_sentence_id} ended on {self.previous_end_date.isoformat()} "
+            f"and before {self.next_sentence_id} started on "
+            f"{self.next_start_date.isoformat()}"
+        )
+
+
 def _path_total_days(
-    *, start_date: TrackedValue[date], end_date: TrackedValue[date]
+    *,
+    start_date: TrackedValue[date],
+    end_date: TrackedValue[date],
+    gaps: list[_SentenceGap],
 ) -> TrackedValue[int]:
     """Returns the days from the first controlling sentence's start_date through
-    the last controlling sentence's end_date, inclusive.
+    the last controlling sentence's end_date, inclusive. Those days include any gaps
+    when no sentence was active, and the formula names each gap.
 
     Controlling sentences can overlap, so this is not the sum of their terms. For
     example, if S1 runs 1000 days from 2025-01-01 and S2, on another chain, runs
@@ -514,6 +653,9 @@ def _path_total_days(
     return end_date.derive(
         new_value=(end_date.value - start_date.value).days + 1,
         label="path_total_days",
-        formula=f"{end_date.label} - {start_date.label} + 1 day",
+        formula="; ".join(
+            [f"{end_date.label} - {start_date.label} + 1 day"]
+            + [gap.description for gap in gaps]
+        ),
         other_sources=[start_date],
     )

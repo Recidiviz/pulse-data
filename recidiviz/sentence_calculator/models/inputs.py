@@ -230,7 +230,11 @@ class Sentence(abc.ABC):
     start_date: date | None = attr.ib(
         default=None, validator=attr_validators.is_opt_date
     )
-    """Date this sentence begins, if known."""
+    """Date this sentence begins. Every root sentence has one. A consecutive sentence
+    has one if the person has started serving it, and may have a projected one
+    after the input's last_synced_date, which the calculator ignores. Without a
+    start date on or before last_synced_date, a consecutive sentence starts the day
+    after its parent ends."""
 
     parent_sentence_id: str | None = attr.ib(
         default=None, validator=attr_validators.is_opt_str
@@ -257,6 +261,22 @@ class Sentence(abc.ABC):
         LWO, or DEATH sentence has no end date, so its max term is never read and a
         sentence consecutive to it never starts."""
         return self.sentence_type not in NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY
+
+    def actual_end_date_exclusive_after(self, start_date: date) -> date | None:
+        """Returns actual_end_date_exclusive, or None if the sentence has none or it's
+        on or before start_date. The sentence calculator input view sets an actual
+        end when a sentence goes from SERVING back to IMPOSED_PENDING_SERVING, and
+        that end can fall before the sentence's start date, so such ends are
+        ignored and the sentence runs to its projected end."""
+        # TODO(NV-138): Raise on an actual end on or before the start date again
+        # once the input view stops setting one for sentences that go back to
+        # IMPOSED_PENDING_SERVING.
+        if (
+            self.actual_end_date_exclusive is None
+            or self.actual_end_date_exclusive <= start_date
+        ):
+            return None
+        return self.actual_end_date_exclusive
 
     @property
     def is_parole_eligible(self) -> bool:
@@ -399,8 +419,9 @@ class EarnedCreditHistory:
     """The credits the state has recorded for a person so far."""
 
     current_date: date = attr.ib(validator=attr_validators.is_date)
-    """The present date, when the calculation runs. The calculator projects
-    credits only for time after this date."""
+    """The day the credit records are current through, which must equal the
+    calculation input's last_synced_date. The calculator projects credits only
+    for time after this date."""
 
     # TODO(NV-85): Check with the Nevada team whether projected credits such as
     # WORK and STAT can show up with a granted_date after current_date. If they
@@ -469,9 +490,15 @@ class SentenceCalculationInput:
     """The facts about the person the regime's conditions read, as the
     state's Person subclass."""
 
-    as_of_date: date = attr.ib(validator=attr_validators.is_date)
-    """The day the calculation runs. Credits held through this day come from the
-    records below; credits after it are projected."""
+    # TODO(NV-151): Derive EarnedCreditHistory.current_date from last_synced_date,
+    # so callers set the day the inputs are current through once instead of in
+    # two places that have to match.
+    last_synced_date: date = attr.ib(validator=attr_validators.is_date)
+    """The day the inputs are current through, such as the day the state's
+    sentence data was last synced, or the sentencing date for a calculation at
+    sentencing. Credits held through this day come from the records below;
+    credits after it are projected. A consecutive sentence's own start date
+    counts only if it's on or before this day."""
 
     discipline_records: DisciplineRecords = attr.ib(
         validator=attr.validators.instance_of(DisciplineRecords)
@@ -488,11 +515,12 @@ class SentenceCalculationInput:
     def __attrs_post_init__(self) -> None:
         if self.earned_credit_history is None:
             return
-        if self.earned_credit_history.current_date != self.as_of_date:
+        if self.earned_credit_history.current_date != self.last_synced_date:
             raise ValueError(
                 f"The earned credit history is current through "
-                f"[{self.earned_credit_history.current_date}], but the calculation "
-                f"runs as of [{self.as_of_date}]. Count both through the same day."
+                f"[{self.earned_credit_history.current_date}], but the inputs are "
+                f"current through last_synced_date [{self.last_synced_date}]. Count "
+                f"both through the same day."
             )
         sentence_ids = {sentence.sentence_id for sentence in self.sentences}
         for credit in self.earned_credit_history.credits:

@@ -139,7 +139,7 @@ def credit_ledger(
     *,
     sentence_id: str,
     start_date: date,
-    as_of_date: date,
+    last_synced_date: date,
     term_days: int,
     credit_rate: CreditRateRule,
     earning_delay: EarningDelay | None,
@@ -147,7 +147,7 @@ def credit_ledger(
     forfeitures: Sequence[CreditForfeiture],
     earning_stops_rule: EarningStopsRule | None,
 ) -> CreditLedger:
-    """Returns the sentence's credit ledger from start_date through as_of_date,
+    """Returns the sentence's credit ledger from start_date through last_synced_date,
     or through the day the term is covered if that comes first: its earning
     periods, its forfeitures, and the balance they leave.
 
@@ -156,8 +156,8 @@ def credit_ledger(
         start_date: The day the sentence started: its begin date, which for a
             root sentence is the sentencing date less its jail credit, so the
             days of jail credit count as served.
-        as_of_date: The day the balance is counted through. Days before it count as
-            served. Stops and forfeitures dated on it are applied, since they
+        last_synced_date: The day the balance is counted through. Days before it
+            count as served. Stops and forfeitures dated on it are applied, since they
             are known that day.
         term_days: The days the sentence must cover, counted from start_date.
             Earning ends on the first day the days served plus the credits
@@ -166,16 +166,16 @@ def credit_ledger(
         earning_delay: The regime's delay on the sentence's first earning day,
             or None if no delay rule applies to it.
         earning_stops: The sanctions that stopped the sentence's earning, in
-            any order, all on or before as_of_date.
+            any order, all on or before last_synced_date.
         forfeitures: The credits the sentence forfeited, in any order, all on
-            or before as_of_date.
+            or before last_synced_date.
         earning_stops_rule: The regime's earning_stops block, which says which
             stop kinds it accepts, or None for a regime that accepts none.
     """
-    if as_of_date < start_date:
+    if last_synced_date < start_date:
         raise ValueError(
             f"Sentence [{sentence_id}] cannot count credits through "
-            f"[{as_of_date}], which is before its start date [{start_date}]."
+            f"[{last_synced_date}], which is before its start date [{start_date}]."
         )
     if credit_rate.unit is not CreditRateUnit.DAY:
         raise ValueError(
@@ -190,7 +190,7 @@ def credit_ledger(
     intervals = _non_earning_intervals(
         sentence_id=sentence_id,
         start_date=start_date,
-        as_of_date=as_of_date,
+        last_synced_date=last_synced_date,
         earning_delay=earning_delay,
         earning_stops=earning_stops,
         earning_stops_rule=earning_stops_rule,
@@ -201,11 +201,11 @@ def credit_ledger(
                 f"Forfeiture [{forfeiture.source_id}] belongs to sentence "
                 f"[{forfeiture.sentence_id}], not [{sentence_id}]."
             )
-        if not start_date <= forfeiture.date <= as_of_date:
+        if not start_date <= forfeiture.date <= last_synced_date:
             raise ValueError(
                 f"Forfeiture [{forfeiture.source_id}] on sentence [{sentence_id}] is "
                 f"dated [{forfeiture.date}], outside the sentence's earning from "
-                f"[{start_date}] through [{as_of_date}]."
+                f"[{start_date}] through [{last_synced_date}]."
             )
 
     rate_per_day = Fraction(repr(credit_rate.rate)) / credit_rate.per_unit
@@ -216,7 +216,7 @@ def credit_ledger(
         return _earning_periods(
             sentence_id=sentence_id,
             start_date=start_date,
-            as_of_date=end_date_exclusive,
+            end_date_exclusive=end_date_exclusive,
             intervals=[i for i in intervals if i.start_date <= end_date_exclusive],
         )
 
@@ -224,12 +224,12 @@ def credit_ledger(
         earning_days = sum(p.days_through(end_date_exclusive) for p in periods)
         return int(earning_days * rate_per_day)
 
-    # The periods and forfeitures through as_of_date say on which day, if any,
+    # The periods and forfeitures through last_synced_date say on which day, if any,
     # the term was covered; the ledger is then counted again through that day.
-    full_periods, _, _ = periods_through(as_of_date)
+    full_periods, _, _ = periods_through(last_synced_date)
     covered_on = _day_term_is_covered(
         start_date=start_date,
-        end_date_exclusive=as_of_date,
+        end_date_exclusive=last_synced_date,
         term_days=term_days,
         credits_through=lambda d: credits_through(full_periods, d),
         forfeitures=_apply_forfeitures(
@@ -237,7 +237,7 @@ def credit_ledger(
             credits_through=lambda d: credits_through(full_periods, d),
         ),
     )
-    end_date_exclusive = as_of_date if covered_on is None else covered_on
+    end_date_exclusive = last_synced_date if covered_on is None else covered_on
     periods, last_earning_start_date, period_values = periods_through(
         end_date_exclusive
     )
@@ -373,7 +373,7 @@ def _non_earning_intervals(
     *,
     sentence_id: str,
     start_date: date,
-    as_of_date: date,
+    last_synced_date: date,
     earning_delay: EarningDelay | None,
     earning_stops: Sequence[EarningStop],
     earning_stops_rule: EarningStopsRule | None,
@@ -381,7 +381,7 @@ def _non_earning_intervals(
     """Returns the delay, if any, and then the stops in the order they took
     effect, raising if a stop is not the sentence's, is of a kind the regime
     does not accept, or did not take effect between the sentence's start date
-    and as_of_date."""
+    and last_synced_date."""
     intervals: list[_NonEarningInterval] = []
     if earning_delay is not None:
         earning_start_date = earning_delay.earning_start_date.value
@@ -426,11 +426,11 @@ def _non_earning_intervals(
                 f"[{start_date}]. A stop that predates the sentence belongs to an "
                 f"earlier one."
             )
-        if stop.start_date > as_of_date:
+        if stop.start_date > last_synced_date:
             raise ValueError(
                 f"Earning stop [{stop.source_id}] on sentence [{sentence_id}] starts "
                 f"[{stop.start_date}], after the date credits are counted through "
-                f"[{as_of_date}]."
+                f"[{last_synced_date}]."
             )
     intervals.extend(
         _NonEarningInterval(
@@ -447,11 +447,11 @@ def _earning_periods(
     *,
     sentence_id: str,
     start_date: date,
-    as_of_date: date,
+    end_date_exclusive: date,
     intervals: list[_NonEarningInterval],
 ) -> tuple[list[EarningPeriod], date, list[TrackedValue[int]]]:
-    """Returns the earning periods the intervals cut start_date through
-    as_of_date into, the day earning last resumed, and each period's days as
+    """Returns the earning periods the intervals cut start_date up to
+    end_date_exclusive into, the day earning last resumed, and each period's days as
     a tracked value naming the interval that ended it.
 
     Each interval ends the open period on its start date and earning resumes
@@ -480,7 +480,8 @@ def _earning_periods(
         )
         period_start = period_end + timedelta(days=interval.days)
     final_period = EarningPeriod(
-        start_date=period_start, end_date_exclusive=max(period_start, as_of_date)
+        start_date=period_start,
+        end_date_exclusive=max(period_start, end_date_exclusive),
     )
     periods.append(final_period)
     period_values.append(
@@ -488,7 +489,7 @@ def _earning_periods(
             value=final_period.days,
             label=f"{sentence_id}.earning_period_{len(periods)}",
             formula=(
-                f"{final_period.start_date} to {as_of_date} = "
+                f"{final_period.start_date} to {end_date_exclusive} = "
                 f"{final_period.days} days"
             ),
         )

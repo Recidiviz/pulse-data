@@ -67,13 +67,15 @@ def calculate_sentences(
     _check_person_class(calculation_input)
     engine.check_person_fields(calculation_input.person)
     earned_credit_history = calculation_input.earned_credit_history
-    graph = SentenceGraph(calculation_input.sentences)
+    graph = SentenceGraph(
+        calculation_input.sentences, last_synced_date=calculation_input.last_synced_date
+    )
     most_severe_no_end_date_sentence_type = _most_severe_no_end_date_sentence_type(
         calculation_input.sentences
     )
     longest_path = graph.longest_path(
         engine=engine,
-        as_of_date=calculation_input.as_of_date,
+        last_synced_date=calculation_input.last_synced_date,
         discipline_records=calculation_input.discipline_records,
         earned_credit_history=earned_credit_history,
     )

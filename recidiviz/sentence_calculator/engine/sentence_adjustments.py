@@ -228,7 +228,7 @@ def calculate_sentence_adjustment(
     sentence: Sentence,
     start_date: TrackedValue[date],
     engine: RuleEngine,
-    as_of_date: date,
+    last_synced_date: date,
     discipline_records: DisciplineRecords,
     earned_credit_history: EarnedCreditHistory | None,
 ) -> TrackedSentenceAdjustment:
@@ -253,19 +253,19 @@ def calculate_sentence_adjustment(
     year sentence starting 01/01/2023 ends 12/31/2023) add this in the formulas in
     their YAML rules; this result is then consumed in those formulas.
 
-    The credits a sentence holds on as_of_date come off its terms, read from
+    The credits a sentence holds on last_synced_date come off its terms, read from
     the records the state keeps. A regime with earning_stops reads a ledger
     over its credit rate, the sentence's earning delay, and the sentence's
     stops and forfeitures from discipline_records, counted from the RETRO date
     so the jail credit time earns at the rate and ended on the day the max term
     is covered, and projects the rate over the days after the ledger's last
     earning day; a sentence that has not started
-    by as_of_date and has no records projects every credit from its start.
+    by last_synced_date and has no records projects every credit from its start.
     Discipline records against a sentence whose regime declares no
     earning_stops are an error. Otherwise, with an earned credit history, the
     recorded credits that apply reduce the terms: under credit_rates they stand
     in for the credits on the jail credit time and on the days served through
-    as_of_date, and the regime projects credits only for the days after it;
+    last_synced_date, and the regime projects credits only for the days after it;
     under term_multipliers they come off the terms after the multiplier.
     Without a history, every credit is projected from the sentence start.
 
@@ -274,7 +274,7 @@ def calculate_sentence_adjustment(
         start_date: The date the sentence starts, used for calendar conversion,
             tracked back to the values it was computed from.
         engine: Rule engine for the regime that governs the sentence.
-        as_of_date: The day credits held so far are counted through.
+        last_synced_date: The day credits held so far are counted through.
         discipline_records: The sanctions and forfeitures the state recorded,
             from which the sentence's own are taken.
         earned_credit_history: The credits the state has recorded for the person,
@@ -326,12 +326,14 @@ def calculate_sentence_adjustment(
         # TODO(OBT-57268): Apply the regime's earning delay when every credit is
         # projected from the start. Today a delay reaches only the ledger.
         if regime.earning_stops is not None and (
-            as_of_date > start_date.value or sentence_stops or sentence_forfeitures
+            last_synced_date > start_date.value
+            or sentence_stops
+            or sentence_forfeitures
         ):
             ledger = credit_ledger(
                 sentence_id=sentence_id,
                 start_date=retro_date.value,
-                as_of_date=as_of_date,
+                last_synced_date=last_synced_date,
                 term_days=original_max_days.value,
                 credit_rate=assert_type(
                     engine.get_credit_rate_rule(sentence), CreditRateRule

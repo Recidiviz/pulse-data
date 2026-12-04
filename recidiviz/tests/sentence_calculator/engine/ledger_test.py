@@ -90,7 +90,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 3, 1),
+            last_synced_date=date(2024, 3, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -120,7 +120,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 3, 1),
+            last_synced_date=date(2024, 3, 1),
             term_days=7,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -147,7 +147,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 3, 1),
+            last_synced_date=date(2024, 3, 1),
             term_days=13,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -173,7 +173,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 3, 1),
+            last_synced_date=date(2024, 3, 1),
             term_days=14,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -185,11 +185,13 @@ class TestCreditLedger(unittest.TestCase):
         self.assertEqual(date(2024, 1, 14), ledger.end_date_exclusive)
         self.assertEqual(1, ledger.balance_days.value)
 
-    def test_the_as_of_date_ends_the_ledger_before_the_term_is_covered(self) -> None:
+    def test_the_last_synced_date_ends_the_ledger_before_the_term_is_covered(
+        self,
+    ) -> None:
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 1, 4),
+            last_synced_date=date(2024, 1, 4),
             term_days=7,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -205,7 +207,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 1, 12),
+            last_synced_date=date(2024, 1, 12),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -227,7 +229,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2015, 5, 6),
-            as_of_date=date(2016, 8, 31),
+            last_synced_date=date(2016, 8, 31),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -273,7 +275,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 4, 1),
+            last_synced_date=date(2024, 4, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -309,7 +311,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 6, 1),
+            last_synced_date=date(2024, 6, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -341,7 +343,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 2, 10),
+            last_synced_date=date(2024, 2, 10),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -354,11 +356,11 @@ class TestCreditLedger(unittest.TestCase):
         self.assertEqual(date(2024, 3, 2), ledger.last_earning_start_date)
         self.assertEqual(5, ledger.balance_days.value)
 
-    def test_stop_on_the_as_of_date_is_applied(self) -> None:
+    def test_stop_on_the_last_synced_date_is_applied(self) -> None:
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 2, 1),
+            last_synced_date=date(2024, 2, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -372,13 +374,13 @@ class TestCreditLedger(unittest.TestCase):
         self.assertEqual(date(2024, 3, 2), ledger.last_earning_start_date)
         self.assertEqual(5, ledger.balance_days.value)
 
-    def test_forfeiture_on_the_as_of_date_takes_from_credits_through_the_day_before(
+    def test_forfeiture_on_last_synced_date_takes_from_credits_through_the_day_before(
         self,
     ) -> None:
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 2, 1),
+            last_synced_date=date(2024, 2, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -397,7 +399,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 7, 1),
+            last_synced_date=date(2024, 7, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -423,7 +425,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 7, 1),
+            last_synced_date=date(2024, 7, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -461,7 +463,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 2, 1),
+            last_synced_date=date(2024, 2, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
@@ -479,7 +481,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2017, 4, 1),
-            as_of_date=date(2019, 4, 1),
+            last_synced_date=date(2019, 4, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=_delay("quarter_minimum", date(2018, 9, 30)),
@@ -513,7 +515,7 @@ class TestCreditLedger(unittest.TestCase):
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
-            as_of_date=date(2024, 6, 1),
+            last_synced_date=date(2024, 6, 1),
             term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=_delay("quarter_minimum", date(2024, 3, 1)),
@@ -547,7 +549,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=_delay("quarter_minimum", date(2023, 12, 31)),
@@ -566,7 +568,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
@@ -583,7 +585,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S2",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
@@ -592,7 +594,7 @@ class TestCreditLedger(unittest.TestCase):
                 earning_stops_rule=_PAROLE_CLASS_III_ACCEPTED,
             )
 
-    def test_stop_after_the_as_of_date_is_rejected(self) -> None:
+    def test_stop_after_the_last_synced_date_is_rejected(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
             r"^Earning stop \[DSC-1\] on sentence \[S1\] starts \[2024-07-01\], "
@@ -601,7 +603,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
@@ -619,7 +621,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
@@ -638,7 +640,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
@@ -666,7 +668,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2024, 6, 1),
+                last_synced_date=date(2024, 6, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=monthly,
                 earning_delay=None,
@@ -675,7 +677,7 @@ class TestCreditLedger(unittest.TestCase):
                 earning_stops_rule=None,
             )
 
-    def test_as_of_date_before_start_is_rejected(self) -> None:
+    def test_last_synced_date_before_start_is_rejected(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
             r"^Sentence \[S1\] cannot count credits through \[2023-12-01\], which is "
@@ -684,7 +686,7 @@ class TestCreditLedger(unittest.TestCase):
             credit_ledger(
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
-                as_of_date=date(2023, 12, 1),
+                last_synced_date=date(2023, 12, 1),
                 term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,

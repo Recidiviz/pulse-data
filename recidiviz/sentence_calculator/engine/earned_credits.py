@@ -72,8 +72,9 @@ def select_earned_credits(
     A credit whose rule applies to specified terms reduces those terms and only
     those terms. The date range associated with the credit is disregarded. A credit
     whose rule applies to active sentences reduces the sentence if and only if its
-    date range overlaps the time from the RETRO date until the sentence ends. Any terms
-    specified with the credit grant are disregarded.
+    date range overlaps the time from the RETRO date until the sentence ends (the day
+    before its actual_end_date_exclusive, populated if the sentence is paroled or
+    discharged). Any terms specified with the credit grant are disregarded.
 
     When the sentence ends depends on which credits are applied, a credit may be
     applied based on whether a sentence overlaps with its date range: the order in
@@ -154,12 +155,19 @@ def select_earned_credits(
     # ping-pong between the time we stop projecting those credits and the date they're
     # actually posted. This isn't a problem with any of our states right now, but
     # we might add some extra handling here if it becomes called for.
+    actual_end_date_exclusive = sentence.actual_end_date_exclusive_after(
+        start_date.value
+    )
     for credit, date_range, terms in sorted(
         active_credits, key=lambda item: (item[1], item[0].credit_id)
     ):
         last_day_served = start_date.value + timedelta(
             days=max_term_days_to_cover.value - max_term_credit_days - 1
         )
+        if actual_end_date_exclusive is not None:
+            last_day_served = min(
+                last_day_served, actual_end_date_exclusive - timedelta(days=1)
+            )
         first_day, last_day = date_range
         # TODO(NV-98): A credit that overlaps the sentence at all reduces it by its
         # full days, so when a parent ends partway through a credit's date range,

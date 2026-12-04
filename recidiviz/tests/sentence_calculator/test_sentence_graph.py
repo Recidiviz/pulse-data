@@ -54,13 +54,15 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.utils.types import assert_type
 
+# The day each test's inputs are current through. It's after every consecutive
+# sentence's start date except in tests of start dates after it.
+_LAST_SYNCED_DATE = date(2026, 6, 30)
+
+_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
+
 # A regime with no reductions and flat 365/30 conversion, so each sentence's adjusted
 # terms are its original terms less any jail credit. Tests of the traversal itself use it so
 # term lengths can be read directly off the inputs.
-
-_AS_OF_DATE = date(2024, 1, 1)
-_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
-
 _NO_ADJUSTMENT_ENGINE = RuleEngine(
     LawRegime(
         name="NO_ADJUSTMENT",
@@ -110,6 +112,7 @@ def _sentence(
     offense_category: NevadaOffenseCategory = NevadaOffenseCategory.CATEGORY_C,
     offense_group: NevadaOffenseGroup = NevadaOffenseGroup.OTHER,
     sentence_type: SentenceType = SentenceType.OTHER,
+    actual_end_date_exclusive: date | None = None,
 ) -> Sentence:
     """Returns a Nevada sentence with the given fields.
 
@@ -131,6 +134,7 @@ def _sentence(
         sentence_type=sentence_type,
         parent_sentence_id=parent_sentence_id,
         start_date=start_date,
+        actual_end_date_exclusive=actual_end_date_exclusive,
     )
 
 
@@ -142,7 +146,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
             [
                 _sentence("S1", max_term=Term(days=100)),
                 _sentence("S2", parent_sentence_id="S1", max_term=Term(days=100)),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         display_graph = graph.display_graph
@@ -160,7 +165,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                 [
                     _sentence("S1", parent_sentence_id="S2", max_term=Term(days=100)),
                     _sentence("S2", parent_sentence_id="S1", max_term=Term(days=100)),
-                ]
+                ],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_sentence_with_end_date_and_empty_max_term_surfaces_error(self) -> None:
@@ -170,7 +176,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
             r"sentence type to LIFE, LWO, or DEATH if it has no end\.$",
         ):
             SentenceGraph(
-                [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term())]
+                [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term())],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_lwo_sentence_with_a_term_surfaces_error(self) -> None:
@@ -189,7 +196,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                         max_term=Term(years=50),
                         sentence_type=SentenceType.LWO,
                     )
-                ]
+                ],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_death_sentence_with_a_term_surfaces_error(self) -> None:
@@ -208,7 +216,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                         min_term=Term(years=20),
                         sentence_type=SentenceType.DEATH,
                     )
-                ]
+                ],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_life_sentence_with_a_max_term_surfaces_error(self) -> None:
@@ -227,7 +236,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                         max_term=Term(years=50),
                         sentence_type=SentenceType.LIFE,
                     )
-                ]
+                ],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_sentence_with_end_date_and_zero_max_term_surfaces_error(self) -> None:
@@ -243,7 +253,8 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                         start_date=date(2024, 1, 1),
                         max_term=Term(years=0, months=0, days=0),
                     )
-                ]
+                ],
+                last_synced_date=_LAST_SYNCED_DATE,
             )
 
     def test_zero_terms_count_as_empty_on_no_end_date_sentences(self) -> None:
@@ -271,39 +282,19 @@ class TestSentenceGraphConstruction(unittest.TestCase):
                     max_term=zero_term,
                     sentence_type=SentenceType.LIFE,
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
-
-    def test_consecutive_sentence_with_start_date_surfaces_error(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError,
-            r"^Consecutive sentence \[S2\] has start date \[2024-04-11\]\. The parent "
-            r"sentence is \[S1\]\. Remove the start date from the consecutive "
-            r"sentence\.$",
-        ):
-            SentenceGraph(
-                [
-                    _sentence(
-                        "S1", start_date=date(2024, 1, 1), max_term=Term(days=100)
-                    ),
-                    _sentence(
-                        "S2",
-                        parent_sentence_id="S1",
-                        start_date=date(2024, 4, 11),
-                        max_term=Term(days=100),
-                    ),
-                ]
-            )
 
 
 class TestSentenceGraphLongestPath(unittest.TestCase):
     """Tests for SentenceGraph.longest_path(earned_credit_history=None)."""
 
     def test_empty_graph_returns_none(self) -> None:
-        graph = SentenceGraph([])
+        graph = SentenceGraph([], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -313,11 +304,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
     def test_single_sentence_returns_its_own_term_length(self) -> None:
         graph = SentenceGraph(
-            [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100))]
+            [_sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100))],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -347,10 +339,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             is_community_supervision_imposed=True,
             is_prison_a_condition_of_probation=False,
         )
-        graph = SentenceGraph([sentence])
+        graph = SentenceGraph([sentence], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -377,11 +369,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
                 _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(years=1)),
                 _sentence("S2", start_date=date(2024, 7, 1), max_term=Term(years=7)),
                 _sentence("S3", start_date=date(2030, 7, 1), max_term=Term(years=3)),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -400,14 +393,15 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             [
                 _sentence("S1", max_term=Term(days=100)),
                 _sentence("S2", start_date=date(2024, 1, 1), max_term=Term(days=100)),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         with self.assertRaisesRegex(
             ValueError, r"^No start date for root / Level 1 sentence \[S1\]$"
         ):
             graph.longest_path(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 engine=_NO_ADJUSTMENT_ENGINE,
                 earned_credit_history=None,
@@ -461,10 +455,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=5),
         )
 
-        graph = SentenceGraph([c1a, c1b, c1c, c1d, c2a, c2b])
+        graph = SentenceGraph(
+            [c1a, c1b, c1c, c1d, c2a, c2b], last_synced_date=_LAST_SYNCED_DATE
+        )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -505,10 +501,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=2),
         )
 
-        graph = SentenceGraph([c1a, c1b, c2a, c2b])
+        graph = SentenceGraph([c1a, c1b, c2a, c2b], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -547,10 +543,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         c2a = _sentence("C2a", start_date=date(2026, 1, 1), max_term=Term(years=5))
 
-        graph = SentenceGraph([c1a, c1b, c1c, c2a])
+        graph = SentenceGraph([c1a, c1b, c1c, c2a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -583,10 +579,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         c2a = _sentence("C2a", start_date=date(2024, 7, 1), max_term=Term(years=3))
 
-        graph = SentenceGraph([c1a, c1b, c2a])
+        graph = SentenceGraph([c1a, c1b, c2a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -605,8 +601,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         s1 = _sentence("S1", start_date=date(2025, 1, 1), max_term=Term(days=1000))
         s2 = _sentence("S2", start_date=date(2025, 6, 1), max_term=Term(days=1000))
 
-        result = SentenceGraph([s1, s2]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        result = SentenceGraph(
+            [s1, s2], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -646,10 +644,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         c3a = _sentence("C3a", start_date=date(2024, 7, 1), max_term=Term(years=5))
 
-        graph = SentenceGraph([c1a, c2a, c3a])
+        graph = SentenceGraph([c1a, c2a, c3a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -679,14 +677,18 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=5),
         )
 
-        shorter_sibling_first = SentenceGraph([c1a, c1b, c1c]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        shorter_sibling_first = SentenceGraph(
+            [c1a, c1b, c1c], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
         )
-        longer_sibling_first = SentenceGraph([c1a, c1c, c1b]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        longer_sibling_first = SentenceGraph(
+            [c1a, c1c, c1b], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -755,10 +757,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=4),
         )
 
-        graph = SentenceGraph([c1a, c1b, c1c, c2a, c2b])
+        graph = SentenceGraph(
+            [c1a, c1b, c1c, c2a, c2b], last_synced_date=_LAST_SYNCED_DATE
+        )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -795,10 +799,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         c1a = _sentence("C1a", start_date=date(2027, 1, 1), max_term=Term(years=1))
 
-        graph = SentenceGraph([c2a, c2b, c1a])
+        graph = SentenceGraph([c2a, c2b, c1a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -844,10 +848,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=5),
         )
 
-        graph = SentenceGraph([c1a, c1b, c2a, c2b])
+        graph = SentenceGraph([c1a, c1b, c2a, c2b], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -887,10 +891,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
 
         c2a = _sentence("C2a", start_date=date(2024, 4, 10), max_term=Term(days=150))
 
-        graph = SentenceGraph([c1a, c1b, c2a])
+        graph = SentenceGraph([c1a, c1b, c2a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -932,10 +936,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             offense_group=NevadaOffenseGroup.OTHER,
         )
 
-        graph = SentenceGraph([c1a, c2a, c2b])
+        graph = SentenceGraph([c1a, c2a, c2b], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -959,11 +963,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
                     min_term=Term(days=20),
                     max_term=Term(days=40),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1066,11 +1071,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
                     min_term=Term(months=1),
                     max_term=Term(months=3),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_CALENDAR_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1095,11 +1101,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
                     min_term=Term(days=40),
                     max_term=Term(days=100),
                 )
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1199,10 +1206,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=5),
         )
 
-        graph = SentenceGraph([c1a, c1b, c1c, c2a])
+        graph = SentenceGraph([c1a, c1b, c1c, c2a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1249,10 +1256,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             max_term=Term(years=1),
         )
 
-        graph = SentenceGraph([c1a, c2a])
+        graph = SentenceGraph([c1a, c2a], last_synced_date=_LAST_SYNCED_DATE)
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1279,11 +1286,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=100),
                     sentence_type=SentenceType.LIFE,
                 )
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1309,11 +1317,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(),
                     sentence_type=SentenceType.LIFE,
                 )
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1349,11 +1358,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=50),
                     max_term=Term(days=100),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1390,11 +1400,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=50),
                     max_term=Term(days=100),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1448,11 +1459,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=50),
                     max_term=Term(days=100),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1490,11 +1502,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     parent_sentence_id="S1",
                     sentence_type=SentenceType.LWO,
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1532,11 +1545,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=50),
                     max_term=Term(days=100),
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1564,11 +1578,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     start_date=date(2025, 1, 1),
                     sentence_type=SentenceType.DEATH,
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1596,11 +1611,12 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
                     min_term=Term(days=100),
                     sentence_type=SentenceType.LIFE,
                 ),
-            ]
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
         )
 
         result = graph.longest_path(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1610,6 +1626,495 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         self.assertEqual(["S1"], result.path_sentence_ids)
         self.assertEqual({"S1", "S2"}, set(result.sentence_terms))
         self.assertIsNone(result.max_ped)
+
+
+class TestSentenceGraphActualEndDates(unittest.TestCase):
+    """Tests for how SentenceGraph.longest_path uses the actual end dates of
+    sentences the person has stopped serving."""
+
+    def test_consecutive_sentence_starts_on_parents_actual_end_date(self) -> None:
+        """S1 is projected to end on 2024-04-09, but the person stopped serving it
+        on 2024-02-29, so S2 starts on 2024-03-01."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                    actual_end_date_exclusive=date(2024, 3, 1),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=20),
+                    max_term=Term(days=50),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            {
+                "label": "S2.start_date",
+                "value": "2024-03-01",
+                "formula": "S1.end_date + 1 day",
+                "derived_from": [
+                    {
+                        "label": "S1.end_date",
+                        "value": "2024-02-29",
+                        "formula": "S1.actual_end_date_exclusive - 1 day",
+                        "derived_from": [
+                            {
+                                "label": "S1.actual_end_date_exclusive",
+                                "value": "2024-03-01",
+                            }
+                        ],
+                    }
+                ],
+            },
+            result.sentence_terms["S2"].start_date.to_derivation_tree(),
+        )
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        # 2024-01-01 through S2's end on 2024-04-19.
+        self.assertEqual(110, assert_type(result.total_days, TrackedValue).value)
+
+    def test_sentence_stops_controlling_on_its_actual_end_date(self) -> None:
+        """C1 is projected to end after S1, but the person stopped serving C1 on
+        2024-01-31, before S1 ends on 2024-02-29, so S1 controls."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "C1",
+                    start_date=date(2024, 1, 1),
+                    max_term=Term(days=100),
+                    actual_end_date_exclusive=date(2024, 2, 1),
+                ),
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=60)),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual(60, assert_type(result.total_days, TrackedValue).value)
+
+    def test_life_sentence_with_actual_end_date_starts_its_consecutive_sentence(
+        self,
+    ) -> None:
+        """The person stopped serving the LIFE sentence S1 on 2024-05-31, so S2
+        starts the next day and becomes controlling."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                    actual_end_date_exclusive=date(2024, 6, 1),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    min_term=Term(days=50),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        self.assertEqual([], result.unstarted_sentence_ids)
+        self.assertEqual(date(2024, 6, 1), result.sentence_terms["S2"].start_date.value)
+        # 2024-01-01 through S2's end on 2024-09-08.
+        self.assertEqual(252, assert_type(result.total_days, TrackedValue).value)
+        # S2's PED, 2024-06-01 + 50 days - 1 day, is later than S1's.
+        self.assertEqual(
+            date(2024, 7, 20), assert_type(result.max_ped, TrackedValue).value
+        )
+
+    def test_actual_end_date_on_start_date_is_ignored(self) -> None:
+        """S1's actual end is its start date, so S1 runs to its projected end on
+        2024-04-09."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    max_term=Term(days=100),
+                    actual_end_date_exclusive=date(2024, 1, 1),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertIsNone(result.sentence_terms["S1"].actual_end_date_exclusive)
+        self.assertEqual(
+            date(2024, 4, 9),
+            assert_type(result.sentence_terms["S1"].end_date, TrackedValue).value,
+        )
+        self.assertEqual(100, assert_type(result.total_days, TrackedValue).value)
+
+    def test_actual_end_date_before_computed_start_is_ignored(self) -> None:
+        """S1 has no actual end date, so S2 starts after S1's projected end on
+        2024-04-09. S2's actual end is before that, so S2 runs to its projected
+        end on 2024-05-29."""
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    max_term=Term(days=50),
+                    actual_end_date_exclusive=date(2024, 3, 1),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            date(2024, 4, 10), result.sentence_terms["S2"].start_date.value
+        )
+        self.assertEqual(
+            date(2024, 5, 29),
+            assert_type(result.sentence_terms["S2"].end_date, TrackedValue).value,
+        )
+
+
+class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
+    """Tests for how SentenceGraph.longest_path starts consecutive sentences that
+    have their own start dates because the person has started serving them, and
+    sentences whose start dates are after last_synced_date."""
+
+    def test_started_consecutive_sentence_starts_on_its_own_start_date(
+        self,
+    ) -> None:
+        """S1 is projected to end on 2024-04-09, but the person started serving S2
+        on 2024-03-01, while still serving S1."""
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 3, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            {"label": "S2.start_date", "value": "2024-03-01"},
+            result.sentence_terms["S2"].start_date.to_derivation_tree(),
+        )
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        # 2024-01-01 through S2's end on 2024-06-08.
+        self.assertEqual(160, assert_type(result.total_days, TrackedValue).value)
+
+    def test_sentence_consecutive_to_a_started_sentence_starts_after_it_ends(
+        self,
+    ) -> None:
+        """S2 started on its own start date and ends on 2024-06-08, so S3, which has
+        no start date of its own, starts the next day."""
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 3, 1),
+                    max_term=Term(days=100),
+                ),
+                _sentence("S3", parent_sentence_id="S2", max_term=Term(days=100)),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            date(2024, 6, 8),
+            assert_type(result.sentence_terms["S2"].end_date, TrackedValue).value,
+        )
+        self.assertEqual(date(2024, 6, 9), result.sentence_terms["S3"].start_date.value)
+        self.assertEqual(["S1", "S2", "S3"], result.path_sentence_ids)
+
+    def test_started_sentence_consecutive_to_a_life_sentence_starts(self) -> None:
+        """The person is still serving the LIFE sentence S1, so it has no end date,
+        but they started serving S2 on 2024-06-01."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 6, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual([], result.unstarted_sentence_ids)
+        self.assertEqual(date(2024, 6, 1), result.sentence_terms["S2"].start_date.value)
+
+    def test_traversal_skips_the_gap_before_a_started_consecutive_sentence(
+        self,
+    ) -> None:
+        """S1 ends on 2024-04-09 and the person started serving S2 on 2024-06-01, so
+        no sentence is active from 2024-04-10 through 2024-05-31."""
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 6, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        total_days = assert_type(result.total_days, TrackedValue)
+        # 2024-01-01 through S2's end on 2024-09-08, including the gap.
+        self.assertEqual(252, total_days.value)
+        self.assertEqual(
+            "S2.end_date - S1.start_date + 1 day; includes a 52-day gap with no active "
+            "sentence, after S1 ended on 2024-04-09 and before S2 started on "
+            "2024-06-01",
+            total_days.formula,
+        )
+
+    def test_traversal_skips_the_gap_before_a_later_root_sentence(self) -> None:
+        """The person stopped serving C1 on 2024-02-29 and started serving C2, on
+        another chain, on 2024-03-10."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "C1",
+                    start_date=date(2024, 1, 1),
+                    max_term=Term(days=100),
+                    actual_end_date_exclusive=date(2024, 3, 1),
+                ),
+                _sentence("C2", start_date=date(2024, 3, 10), max_term=Term(days=100)),
+            ],
+            last_synced_date=_LAST_SYNCED_DATE,
+        )
+
+        result = graph.longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["C1", "C2"], result.path_sentence_ids)
+        total_days = assert_type(result.total_days, TrackedValue)
+        # 2024-01-01 through C2's end on 2024-06-17, including the gap.
+        self.assertEqual(169, total_days.value)
+        self.assertEqual(
+            "C2.end_date - C1.start_date + 1 day; includes a 9-day gap with no active "
+            "sentence, after C1 ended on 2024-02-29 and before C2 started on "
+            "2024-03-10",
+            total_days.formula,
+        )
+
+    def test_consecutive_start_date_after_last_synced_date_is_ignored(self) -> None:
+        """S2's start date of 2024-03-01 is after last_synced_date, so it's a
+        projection, and S2 starts the day after S1 ends on 2024-04-09."""
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 3, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=date(2024, 2, 29),
+        )
+
+        result = graph.longest_path(
+            last_synced_date=date(2024, 2, 29),
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        s2_start_date = result.sentence_terms["S2"].start_date
+        self.assertEqual(date(2024, 4, 10), s2_start_date.value)
+        self.assertEqual("S1.end_date + 1 day", s2_start_date.formula)
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        # 2024-01-01 through S2's end on 2024-07-18.
+        self.assertEqual(200, assert_type(result.total_days, TrackedValue).value)
+
+    def test_consecutive_start_date_on_last_synced_date_counts(self) -> None:
+        graph = SentenceGraph(
+            [
+                _sentence("S1", start_date=date(2024, 1, 1), max_term=Term(days=100)),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 3, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=date(2024, 3, 1),
+        )
+
+        result = graph.longest_path(
+            last_synced_date=date(2024, 3, 1),
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            {"label": "S2.start_date", "value": "2024-03-01"},
+            result.sentence_terms["S2"].start_date.to_derivation_tree(),
+        )
+        self.assertEqual(["S1", "S2"], result.path_sentence_ids)
+        # 2024-01-01 through S2's end on 2024-06-08.
+        self.assertEqual(160, assert_type(result.total_days, TrackedValue).value)
+
+    def test_sentence_with_future_start_date_after_a_life_sentence_never_starts(
+        self,
+    ) -> None:
+        """The person is still serving the LIFE sentence S1, so it has no end date,
+        and S2's start date of 2024-06-01 is after last_synced_date."""
+        graph = SentenceGraph(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2024, 1, 1),
+                    min_term=Term(days=100),
+                    sentence_type=SentenceType.LIFE,
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2024, 6, 1),
+                    max_term=Term(days=100),
+                ),
+            ],
+            last_synced_date=date(2024, 5, 31),
+        )
+
+        result = graph.longest_path(
+            last_synced_date=date(2024, 5, 31),
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(["S1"], result.path_sentence_ids)
+        self.assertEqual(["S2"], result.unstarted_sentence_ids)
+        self.assertEqual(["S1"], list(result.sentence_terms))
+
+    def test_root_sentence_with_start_date_after_last_synced_date_starts_on_it(
+        self,
+    ) -> None:
+        graph = SentenceGraph(
+            [_sentence("S1", start_date=date(2024, 6, 1), max_term=Term(days=100))],
+            last_synced_date=date(2024, 5, 31),
+        )
+
+        result = graph.longest_path(
+            last_synced_date=date(2024, 5, 31),
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
+        )
+
+        assert result is not None
+        self.assertEqual(
+            {"label": "S1.start_date", "value": "2024-06-01"},
+            result.sentence_terms["S1"].start_date.to_derivation_tree(),
+        )
+        self.assertEqual(["S1"], result.path_sentence_ids)
 
 
 class TestSentenceGraphAdjustments(unittest.TestCase):
@@ -1659,8 +2164,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(days=80),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        result = SentenceGraph(
+            [s1, s2], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=engine,
             earned_credit_history=None,
@@ -1698,8 +2205,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(days=40),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        result = SentenceGraph(
+            [s1, s2], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1731,8 +2240,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             initial_time_served=Term(days=30),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        result = SentenceGraph(
+            [s1, s2], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
@@ -1780,8 +2291,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
             max_term=Term(months=1),
         )
 
-        result = SentenceGraph([s1, s2]).longest_path(
-            as_of_date=_AS_OF_DATE,
+        result = SentenceGraph(
+            [s1, s2], last_synced_date=_LAST_SYNCED_DATE
+        ).longest_path(
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             engine=engine,
             earned_credit_history=None,
@@ -1836,7 +2349,6 @@ _EARNED_CREDIT_ENGINE = RuleEngine(
         earning_delays=[],
     )
 )
-_CURRENT_DATE = date(2026, 6, 30)
 
 
 def _credit(
@@ -1867,12 +2379,14 @@ def _earned_credit_terms(
 ) -> dict[str, SentenceTermCalculation]:
     """Returns the term calculation for each sentence under a regime that only
     applies earned_credits."""
-    longest_path = SentenceGraph(sentences).longest_path(
-        as_of_date=_AS_OF_DATE,
+    longest_path = SentenceGraph(
+        sentences, last_synced_date=_LAST_SYNCED_DATE
+    ).longest_path(
+        last_synced_date=_LAST_SYNCED_DATE,
         discipline_records=_NO_DISCIPLINE,
         engine=_EARNED_CREDIT_ENGINE,
         earned_credit_history=EarnedCreditHistory(
-            current_date=_CURRENT_DATE, credits=earned_credits
+            current_date=_LAST_SYNCED_DATE, credits=earned_credits
         ),
     )
     if longest_path is None:
@@ -1924,6 +2438,37 @@ class TestSentenceGraphEarnedCredits(unittest.TestCase):
         self.assertEqual(date(2025, 12, 2), terms["S2"].start_date.value)
         # The credit's date range ended before S2 started, so it does not reach S2.
         self.assertEqual(200, terms["S2"].total_days.value)
+        self.assertEqual(frozenset(), _applied_credit_ids(terms["S2"]))
+
+    def test_credit_dated_after_the_actual_end_reduces_no_sentence(self) -> None:
+        """The person stopped serving S1 on 2025-02-28, before its projected end, and
+        started serving S2 on 2025-06-01. C1's date range falls in the gap between
+        them."""
+        terms = _earned_credit_terms(
+            [
+                _sentence(
+                    "S1",
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=100),
+                    max_term=Term(days=365),
+                    actual_end_date_exclusive=date(2025, 3, 1),
+                ),
+                _sentence(
+                    "S2",
+                    parent_sentence_id="S1",
+                    start_date=date(2025, 6, 1),
+                    min_term=Term(days=50),
+                    max_term=Term(days=200),
+                ),
+            ],
+            [
+                _credit(
+                    "C1", NevadaCreditType.STAT, 30, date(2025, 4, 1), date(2025, 4, 30)
+                )
+            ],
+        )
+
+        self.assertEqual(frozenset(), _applied_credit_ids(terms["S1"]))
         self.assertEqual(frozenset(), _applied_credit_ids(terms["S2"]))
 
     def test_credit_during_the_child_reduces_only_the_child(self) -> None:

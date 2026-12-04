@@ -51,7 +51,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 )
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
 
-_AS_OF_DATE = date(2024, 1, 1)
+_LAST_SYNCED_DATE = date(2024, 1, 1)
 _NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _REGIME_NAME = "PRE_413"
@@ -126,7 +126,7 @@ def _two_to_five_year_sentence(
 def _calculate_adjustment(sentence: NevadaSentence) -> TrackedSentenceAdjustment:
     [adjustment] = calculate_sentences(
         SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_REGIME_NAME,
@@ -142,10 +142,10 @@ def _calculate_adjustment_with_history(
 ) -> TrackedSentenceAdjustment:
     [adjustment] = calculate_sentences(
         SentenceCalculationInput(
-            as_of_date=(
+            last_synced_date=(
                 earned_credit_history.current_date
                 if earned_credit_history is not None
-                else _AS_OF_DATE
+                else _LAST_SYNCED_DATE
             ),
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
@@ -313,7 +313,7 @@ class TestNevadaPre413Calculator(unittest.TestCase):
         from it pushes PED out while PEXD is unchanged."""
         standard = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,
@@ -331,7 +331,7 @@ class TestNevadaPre413Calculator(unittest.TestCase):
         ).projected_dates
         carved_out = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,

@@ -67,7 +67,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.utils.types import assert_type
 
-_AS_OF_DATE = date(2024, 1, 1)
+_LAST_SYNCED_DATE = date(2024, 1, 1)
 _NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _START_DATE = date(2025, 1, 1)
@@ -423,7 +423,7 @@ class TestCalendarTermConversion(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2024, 3, 15), "S1.start_date"),
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -491,7 +491,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=self.engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -517,7 +517,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=self.engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -532,7 +532,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=self.engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -585,7 +585,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=self.engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -669,7 +669,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=_S3_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -696,7 +696,7 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=_S3_START_DATE,
             engine=self.engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -724,7 +724,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -760,7 +760,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -783,7 +783,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -845,7 +845,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -878,7 +878,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -902,7 +902,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1021,7 +1021,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=calendar_engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1029,7 +1029,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=flat_engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1068,7 +1068,7 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S4.start_date"),
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1171,7 +1171,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2019, 7, 13), "S1.start_date"),
             engine=self._daily_engine(),
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1210,7 +1210,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1235,7 +1235,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1271,7 +1271,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1308,7 +1308,7 @@ class TestReductionOffMinTermOnly(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1359,7 +1359,7 @@ class TestReductionReachingNoTerms(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1397,7 +1397,7 @@ class TestReductionReachingNoTerms(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1425,7 +1425,7 @@ class TestNoReduction(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
@@ -1463,7 +1463,7 @@ def _calendar_adjusted_max_days(*, start_date: date, term_days: int) -> int:
         sentence=sentence,
         start_date=TrackedValue.input(start_date, "S1.start_date"),
         engine=engine,
-        as_of_date=_AS_OF_DATE,
+        last_synced_date=_LAST_SYNCED_DATE,
         discipline_records=_NO_DISCIPLINE,
         earned_credit_history=None,
     ).adjusted_max_days.value
@@ -1603,7 +1603,7 @@ def _recorded_credit_adjustment(
         sentence=sentence,
         start_date=TrackedValue.input(_RECORDED_CREDIT_START_DATE, "S1.start_date"),
         engine=engine,
-        as_of_date=(
+        last_synced_date=(
             _RECORDED_CREDIT_START_DATE if history is None else history.current_date
         ),
         discipline_records=_NO_DISCIPLINE,
@@ -1918,7 +1918,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
     def _adjust(
         self,
         *,
-        as_of_date: date,
+        last_synced_date: date,
         stops: list[EarningStop],
         forfeitures: list[CreditForfeiture],
         credit_caps: list[CreditCapRule] | None = None,
@@ -1939,7 +1939,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
-            as_of_date=as_of_date,
+            last_synced_date=last_synced_date,
             discipline_records=DisciplineRecords(
                 earning_stops=stops, forfeitures=forfeitures
             ),
@@ -1953,7 +1953,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
         50 credits are covered, leaving 1380 days to serve at seven for six:
         1183 days and 197 credits."""
         adjustment = self._adjust(
-            as_of_date=date(2026, 1, 1),
+            last_synced_date=date(2026, 1, 1),
             stops=[_stop(date(2025, 6, 1), 30)],
             forfeitures=[
                 CreditForfeiture(
@@ -1980,37 +1980,41 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
         held on the as-of date, which for other terms can land the end a day
         later than the projection: a 100 day term with no jail credit, counted
         three days in, serves 87 days to the projection's 86."""
-        from_the_start = self._adjust(as_of_date=_START_DATE, stops=[], forfeitures=[])
+        from_the_start = self._adjust(
+            last_synced_date=_START_DATE, stops=[], forfeitures=[]
+        )
         self.assertEqual(1535, from_the_start.adjusted_max_days.value)
 
         for days_in in (1, 31, 100, 200, 300, 365):
-            as_of_date = _START_DATE + timedelta(days=days_in)
-            with self.subTest(as_of_date=as_of_date):
+            last_synced_date = _START_DATE + timedelta(days=days_in)
+            with self.subTest(last_synced_date=last_synced_date):
                 with_ledger = self._adjust(
-                    as_of_date=as_of_date, stops=[], forfeitures=[]
+                    last_synced_date=last_synced_date, stops=[], forfeitures=[]
                 )
                 self.assertEqual(1535, with_ledger.adjusted_max_days.value)
 
-    def test_an_as_of_date_past_the_release_day_leaves_the_term_where_it_ended(
+    def test_a_last_synced_date_past_the_release_day_leaves_the_term_where_it_ended(
         self,
     ) -> None:
         """The term ends 1535 days after the start. Counting through a later
         as-of date must not keep earning past that day and pull the end in."""
         for days_in in (1535, 1536, 2000, 3650):
-            as_of_date = _START_DATE + timedelta(days=days_in)
-            with self.subTest(as_of_date=as_of_date):
+            last_synced_date = _START_DATE + timedelta(days=days_in)
+            with self.subTest(last_synced_date=last_synced_date):
                 adjustment = self._adjust(
-                    as_of_date=as_of_date, stops=[], forfeitures=[]
+                    last_synced_date=last_synced_date, stops=[], forfeitures=[]
                 )
                 self.assertEqual(1535, adjustment.adjusted_max_days.value)
 
-    def test_a_stop_still_running_on_the_as_of_date_delays_projection(self) -> None:
+    def test_a_stop_still_running_on_the_last_synced_date_delays_projection(
+        self,
+    ) -> None:
         """A 60 day stop from 2025-12-15 runs to 2026-02-13. The 378 days before
         it hold 63 credits, the stop's days are served with none, and the rate
         projects from the day earning resumes: 408 days served since the start,
         1324 to cover, served in 1135 days."""
         adjustment = self._adjust(
-            as_of_date=date(2026, 1, 1),
+            last_synced_date=date(2026, 1, 1),
             stops=[_stop(date(2025, 12, 15), 60)],
             forfeitures=[],
         )
@@ -2025,7 +2029,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
         """The min term's cap is 73 days. Held credits and projected credits
         together would be 90, so the cap takes 17 off the total."""
         adjustment = self._adjust(
-            as_of_date=date(2026, 1, 1),
+            last_synced_date=date(2026, 1, 1),
             stops=[_stop(date(2025, 6, 1), 30)],
             forfeitures=[
                 CreditForfeiture(
@@ -2039,7 +2043,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
 
     def test_no_ledger_until_the_sentence_starts(self) -> None:
         adjustment = self._adjust(
-            as_of_date=date(2024, 12, 31), stops=[], forfeitures=[]
+            last_synced_date=date(2024, 12, 31), stops=[], forfeitures=[]
         )
 
         self.assertEqual(1535, adjustment.adjusted_max_days.value)
@@ -2054,7 +2058,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
         2025-06-01 are 91 earning days, and from 2025-07-01 to the as-of date
         184 more: 275 days, 45 credits. 1385 days are left to cover."""
         adjustment = self._adjust(
-            as_of_date=date(2026, 1, 1),
+            last_synced_date=date(2026, 1, 1),
             stops=[_stop(date(2025, 6, 1), 30)],
             forfeitures=[],
             earning_delays=[
@@ -2093,7 +2097,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
                 sentence=_NONVIOLENT_SENTENCE,
                 start_date=_S2_START_DATE,
                 engine=engine,
-                as_of_date=date(2026, 1, 1),
+                last_synced_date=date(2026, 1, 1),
                 discipline_records=DisciplineRecords(
                     earning_stops=[_stop(date(2025, 6, 1), 30)], forfeitures=[]
                 ),
@@ -2105,7 +2109,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             ValueError, r"a credit ledger is only counted for a rate per DAY"
         ):
             self._adjust(
-                as_of_date=date(2026, 1, 1),
+                last_synced_date=date(2026, 1, 1),
                 stops=[],
                 forfeitures=[],
                 credit_rates=[_STAT_TIME],

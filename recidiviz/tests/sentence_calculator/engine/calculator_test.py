@@ -58,7 +58,7 @@ from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.tests.sentence_calculator.us_az.golden_case import arizona_sentence
 from recidiviz.utils.types import assert_type
 
-_AS_OF_DATE = date(2024, 1, 1)
+_LAST_SYNCED_DATE = date(2024, 1, 1)
 _NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _SB_413 = "SB_413"
@@ -69,7 +69,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_single_sentence_standard_reduction(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -123,7 +123,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_category_a_sentence_reduces_max_term_only(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -151,7 +151,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_jail_credit_comes_off_both_terms(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -179,7 +179,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_consecutive_chain_sums_adjusted_terms(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -226,9 +226,59 @@ class TestCalculateSentences(unittest.TestCase):
             result.projected_dates.dates["projected_expiration_date"].value,
         )
 
+    def test_consecutive_start_date_after_last_synced_date_is_ignored(self) -> None:
+        """S2's start date of 2026-06-01 is after the input's last_synced_date, so S2
+        starts the day after S1 ends, as if it had no start date."""
+        calculation_input = SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            last_synced_date=date(2026, 5, 31),
+            discipline_records=_NO_DISCIPLINE,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            sentences=[
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S1",
+                    offense_id=9999,
+                    status=SentenceStatus.ACTIVE,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S2",
+                    offense_id=9999,
+                    status=SentenceStatus.PENDING,
+                    parent_sentence_id="S1",
+                    start_date=date(2026, 6, 1),
+                    min_term=Term(days=200),
+                    max_term=Term(days=500),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                ),
+            ],
+        )
+
+        result = calculate_sentences(calculation_input)
+
+        assert result.longest_path is not None
+        # S1's adjusted max of 650 days ends on 2026-10-12.
+        self.assertEqual(
+            date(2026, 10, 13),
+            result.longest_path.sentence_terms["S2"].start_date.value,
+        )
+        self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
+        # 650 + 325
+        self.assertEqual(
+            975, assert_type(result.longest_path.total_days, TrackedValue).value
+        )
+
     def test_overlapping_controlling_sentences_expire_with_the_last_one(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -279,7 +329,7 @@ class TestCalculateSentences(unittest.TestCase):
         """Jail credit covers all of the reduced max term, so the 128 days the
         reduction took off it still count as good time."""
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -315,7 +365,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_jail_credit_days_comes_from_the_first_path_sentence(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -367,7 +417,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_concurrent_sentences_longer_one_controls(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -412,7 +462,7 @@ class TestCalculateSentences(unittest.TestCase):
         """S2's reduced max term ends later, so S2 controls, but S1's min term
         isn't reduced because S1 is a category A felony. S1 has the later PED."""
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -471,7 +521,7 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_mandatory_parole_release_left_out_for_short_max_term(self) -> None:
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -510,7 +560,7 @@ class TestCalculateSentences(unittest.TestCase):
         because 2024 is a leap year. That's as many days as 3 years from
         2025-01-01, but it's still short of 3 years."""
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -548,7 +598,7 @@ class TestCalculateSentences(unittest.TestCase):
         test_mandatory_parole_release_counts_calendar_years. Counted from the
         2024-04-10 start date instead, 1095 days would be exactly 3 years."""
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -584,7 +634,7 @@ class TestCalculateSentences(unittest.TestCase):
     def test_no_sentences(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
@@ -604,7 +654,7 @@ class TestCalculateSentences(unittest.TestCase):
         ):
             calculate_sentences(
                 SentenceCalculationInput(
-                    as_of_date=_AS_OF_DATE,
+                    last_synced_date=_LAST_SYNCED_DATE,
                     discipline_records=_NO_DISCIPLINE,
                     state_code=StateCode.US_NV,
                     law_regime_id="SB_999",
@@ -620,7 +670,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_death_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
@@ -652,7 +702,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_lwo_outranks_life(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
@@ -692,7 +742,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_life_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
@@ -724,7 +774,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         """S2 never starts, so the result reports only S1's adjustment."""
         result = calculate_sentences(
             SentenceCalculationInput(
-                as_of_date=_AS_OF_DATE,
+                last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
@@ -767,7 +817,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         """Conditions read the person's fields by name, so only the state's own
         Person subclass may be passed, whatever fields it happens to carry."""
         calculation_input = SentenceCalculationInput(
-            as_of_date=_AS_OF_DATE,
+            last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
@@ -798,7 +848,7 @@ def _earned_credit_input(
     history: EarnedCreditHistory | None,
 ) -> SentenceCalculationInput:
     return SentenceCalculationInput(
-        as_of_date=_AS_OF_DATE if history is None else history.current_date,
+        last_synced_date=_LAST_SYNCED_DATE if history is None else history.current_date,
         discipline_records=_NO_DISCIPLINE,
         state_code=StateCode.US_NV,
         law_regime_id=_SB_413,
@@ -1059,7 +1109,7 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                 state_code=StateCode.US_AZ,
                 law_regime_id="TIS_C",
                 person=ArizonaPerson(is_temporary_release_eligible=False),
-                as_of_date=date(2026, 1, 1),
+                last_synced_date=date(2026, 1, 1),
                 discipline_records=DisciplineRecords(
                     earning_stops=stops, forfeitures=[]
                 ),
@@ -1075,12 +1125,14 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
             )
         )
 
-    def test_an_as_of_date_past_the_release_day_holds_a_chain_s_dates(self) -> None:
+    def test_a_last_synced_date_past_the_release_day_holds_a_chain_s_dates(
+        self,
+    ) -> None:
         """A two year sentence with a three year sentence consecutive to it.
         Counting through a date years past the first sentence's release must
         give the same dates as counting from the start."""
 
-        def result(as_of_date: date) -> SentenceCalculationResult:
+        def result(last_synced_date: date) -> SentenceCalculationResult:
             first = arizona_sentence(
                 sentence_id="S1",
                 date_sentenced=date(2020, 1, 6),
@@ -1104,7 +1156,7 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                     state_code=StateCode.US_AZ,
                     law_regime_id="TIS_C",
                     person=ArizonaPerson(is_temporary_release_eligible=False),
-                    as_of_date=as_of_date,
+                    last_synced_date=last_synced_date,
                     discipline_records=DisciplineRecords(
                         earning_stops=[], forfeitures=[]
                     ),
@@ -1114,9 +1166,9 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
 
         from_the_start = result(date(2020, 1, 6))
         assert from_the_start.projected_dates is not None
-        for as_of_date in (date(2023, 1, 1), date(2026, 12, 1)):
-            with self.subTest(as_of_date=as_of_date):
-                later = result(as_of_date)
+        for last_synced_date in (date(2023, 1, 1), date(2026, 12, 1)):
+            with self.subTest(last_synced_date=last_synced_date):
+                later = result(last_synced_date)
                 assert later.projected_dates is not None
                 self.assertEqual(
                     {

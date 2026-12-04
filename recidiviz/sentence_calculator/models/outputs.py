@@ -264,8 +264,8 @@ class SentenceTermCalculation:
     start_date: TrackedValue[date] = attr.ib(
         validator=attr.validators.instance_of(TrackedValue)
     )
-    """Date the sentence starts: its own start date for a root sentence, or the
-    day after its parent ends for a consecutive sentence."""
+    """Date the sentence starts: its own start date if it has one, or else the day
+    after its parent ends."""
 
     adjustment: TrackedSentenceAdjustment = attr.ib(
         validator=attr.validators.instance_of(TrackedSentenceAdjustment)
@@ -280,7 +280,30 @@ class SentenceTermCalculation:
     as with an LWO or DEATH sentence."""
 
     has_end_date: bool = attr.ib(validator=attr_validators.is_bool)
-    """Whether the sentence ends. False for a LIFE, LWO, or DEATH sentence."""
+    """Whether the sentence has a projected end. False for a LIFE, LWO, or DEATH
+    sentence."""
+
+    actual_end_date_exclusive: TrackedValue[date] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
+    )
+    """The day after the last day the person served the sentence, or None if they
+    haven't stopped serving it. When set, it decides end_date in place of the
+    projected end, even for a LIFE, LWO, or DEATH sentence."""
+
+    def __attrs_post_init__(self) -> None:
+        if (
+            self.actual_end_date_exclusive is not None
+            and self.actual_end_date_exclusive.value <= self.start_date.value
+        ):
+            # TODO(NV-5): Log errors rather than throwing.
+            raise ValueError(
+                f"Sentence [{self.adjustment.sentence_id}] has actual end date "
+                f"(exclusive) [{self.actual_end_date_exclusive.value}], which is on or "
+                f"before its start date [{self.start_date.value}]. Correct its actual "
+                f"end date. For a consecutive sentence with no start date of its "
+                f"own, the start date is the day after its parent ends, so the parent "
+                f"may be missing an actual end date."
+            )
 
     @property
     def total_days(self) -> TrackedValue[int]:
@@ -289,10 +312,28 @@ class SentenceTermCalculation:
 
     @property
     def end_date(self) -> TrackedValue[date] | None:
-        """Last day served on the sentence's term (inclusive), or None if the
-        sentence has no end date. A consecutive sentence starts the day after. The
-        start date is the first day served, so a term of n days ends n - 1 days
-        after the start."""
+        """Last day served on the sentence (inclusive), or None if the sentence has
+        no end date. A consecutive sentence starts the day after.
+
+        If the person has stopped serving the sentence, this is the day before
+        actual_end_date_exclusive. Otherwise it's the projected end. The start date
+        is the first day served, so a term of n days ends n - 1 days after the
+        start. A LIFE, LWO, or DEATH sentence has no projected end, so it has no end
+        date until the person stops serving it.
+        """
+        if self.actual_end_date_exclusive is not None:
+            # TODO(NV-132): A sentence that paroled to its consecutive sentence ends
+            # here, so it stops being active and can't stay controlling. If the
+            # consecutive sentence ends before this one would have expired, the
+            # projected expiration date lands on the consecutive sentence's end,
+            # before this sentence expires. Nevada may instead want this sentence to
+            # stay active until it expires, but the input doesn't say whether an
+            # actual end was a parole or an expiration.
+            return self.actual_end_date_exclusive.derive(
+                new_value=self.actual_end_date_exclusive.value - timedelta(days=1),
+                label=f"{self.adjustment.sentence_id}.end_date",
+                formula=f"{self.actual_end_date_exclusive.label} - 1 day",
+            )
         if not self.has_end_date:
             return None
         # TODO(NV-49): An adjusted term can be 0 days, when jail credit covers the
@@ -342,8 +383,9 @@ class TrackedLongestSentencePath:
     sentence_terms: dict[str, SentenceTermCalculation] = attr.ib(
         validator=attr_validators.is_dict_of(str, SentenceTermCalculation)
     )
-    # IDs of the sentences that never start because they run consecutive, directly or
-    # through other sentences, to a LIFE, LWO, or DEATH sentence. They have no term
+    # IDs of the sentences that never start because they have no start date of their
+    # own and run consecutive, directly or through other such sentences, to a LIFE,
+    # LWO, or DEATH sentence the person is still serving. They have no term
     # calculation. In input order.
     unstarted_sentence_ids: list[str] = attr.ib(
         validator=attr_validators.is_list_of(str)

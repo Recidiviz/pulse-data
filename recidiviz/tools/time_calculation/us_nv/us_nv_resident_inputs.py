@@ -179,10 +179,11 @@ class UsNvResidentInputs:
         return [r for r in self.sentence_rows if r.aggregate_sentence_id is None]
 
     def build_calculation_input(
-        self, *, as_of_date: datetime.date
+        self, *, last_synced_date: datetime.date
     ) -> SentenceCalculationInput:
         """Returns the SB 413 calculator input for the resident's calculated
-        sentence rows, calculated as of as_of_date, the date of the sentence data.
+        sentence rows, calculated as of last_synced_date, the day the sentence
+        data was last synced.
 
         A sentence consecutive to a sentence inside an aggregate is made
         consecutive to the aggregate instead, since the calculator never sees
@@ -209,7 +210,7 @@ class UsNvResidentInputs:
             ],
             law_regime_id=US_NV_LAW_REGIME_ID,
             person=NevadaPerson(),
-            as_of_date=as_of_date,
+            last_synced_date=last_synced_date,
             # Nevada's sanctions and forfeitures aren't read yet, like its earned
             # credits.
             discipline_records=DisciplineRecords(earning_stops=[], forfeitures=[]),
