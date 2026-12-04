@@ -620,6 +620,33 @@
     width: 24
     height: 6
 
+  - name: gang_ParticipantOffender
+    title: gang_ParticipantOffender
+    explore: us_ix_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_ix_gang_ParticipantOffender.primary_key,
+      us_ix_gang_ParticipantOffender.ParticipantId,
+      us_ix_gang_ParticipantOffender.ClassCode,
+      us_ix_gang_ParticipantOffender.OffenderId,
+      us_ix_gang_ParticipantOffender.Locking,
+      us_ix_gang_ParticipantOffender.InsertDate__raw,
+      us_ix_gang_ParticipantOffender.InsertUserId,
+      us_ix_gang_ParticipantOffender.UpdateDate__raw,
+      us_ix_gang_ParticipantOffender.UpdateUserId,
+      us_ix_gang_ParticipantOffender.file_id,
+      us_ix_gang_ParticipantOffender.is_deleted]
+    sorts: [us_ix_gang_ParticipantOffender.InsertDate__raw]
+    note_display: hover
+    note_text: "Maps the participant IDs used in the Atlas gang module to OffenderIds. Each row is one participant, and each participant belongs to exactly one person."
+    listen: 
+      View Type: us_ix_ind_Offender.view_type
+      US_IX_DOC: us_ix_ind_Offender.OffenderId
+    row: 78
+    col: 0
+    width: 24
+    height: 6
+
   - name: gsm_ParticipantOffender
     title: gsm_ParticipantOffender
     explore: us_ix_raw_data
@@ -642,7 +669,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 78
+    row: 84
     col: 0
     width: 24
     height: 6
@@ -673,7 +700,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 84
+    row: 90
     col: 0
     width: 24
     height: 6
@@ -711,7 +738,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 90
+    row: 96
     col: 0
     width: 24
     height: 6
@@ -752,7 +779,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 96
+    row: 102
     col: 0
     width: 24
     height: 6
@@ -782,7 +809,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 102
+    row: 108
     col: 0
     width: 24
     height: 6
@@ -817,7 +844,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 108
+    row: 114
     col: 0
     width: 24
     height: 6
@@ -850,7 +877,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 114
+    row: 120
     col: 0
     width: 24
     height: 6
@@ -886,7 +913,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 120
+    row: 126
     col: 0
     width: 24
     height: 6
@@ -924,7 +951,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 126
+    row: 132
     col: 0
     width: 24
     height: 6
@@ -963,7 +990,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 132
+    row: 138
     col: 0
     width: 24
     height: 6
@@ -996,7 +1023,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 138
+    row: 144
     col: 0
     width: 24
     height: 6
@@ -1024,7 +1051,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 144
+    row: 150
     col: 0
     width: 24
     height: 6
@@ -1052,7 +1079,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 150
+    row: 156
     col: 0
     width: 24
     height: 6
@@ -1084,7 +1111,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 156
+    row: 162
     col: 0
     width: 24
     height: 6
@@ -1117,7 +1144,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 162
+    row: 168
     col: 0
     width: 24
     height: 6
@@ -1158,7 +1185,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 168
+    row: 174
     col: 0
     width: 24
     height: 6
@@ -1205,7 +1232,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 174
+    row: 180
     col: 0
     width: 24
     height: 6
@@ -1251,7 +1278,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 180
+    row: 186
     col: 0
     width: 24
     height: 6
@@ -1299,7 +1326,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 186
+    row: 192
     col: 0
     width: 24
     height: 6
@@ -1331,7 +1358,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 192
+    row: 198
     col: 0
     width: 24
     height: 6
@@ -1379,7 +1406,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 198
+    row: 204
     col: 0
     width: 24
     height: 6
@@ -1472,7 +1499,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 204
+    row: 210
     col: 0
     width: 24
     height: 6
@@ -1526,7 +1553,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 210
+    row: 216
     col: 0
     width: 24
     height: 6
@@ -1570,7 +1597,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 216
+    row: 222
     col: 0
     width: 24
     height: 6
@@ -1665,7 +1692,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 222
+    row: 228
     col: 0
     width: 24
     height: 6
@@ -1713,7 +1740,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 228
+    row: 234
     col: 0
     width: 24
     height: 6
@@ -1760,7 +1787,7 @@
     listen: 
       View Type: us_ix_ind_Offender.view_type
       US_IX_DOC: us_ix_ind_Offender.OffenderId
-    row: 234
+    row: 240
     col: 0
     width: 24
     height: 6

@@ -94,6 +94,13 @@ explore: us_ix_raw_data_template {
     view_label: "us_ix_fin_AccountOwner"
   }
 
+  join: us_ix_gang_ParticipantOffender {
+    sql_on: ${us_ix_ind_Offender.OffenderId} = ${us_ix_gang_ParticipantOffender.OffenderId};;
+    type: full_outer
+    relationship: many_to_many
+    view_label: "us_ix_gang_ParticipantOffender"
+  }
+
   join: us_ix_gsm_ParticipantOffender {
     sql_on: ${us_ix_ind_Offender.OffenderId} = ${us_ix_gsm_ParticipantOffender.OffenderId};;
     type: full_outer
