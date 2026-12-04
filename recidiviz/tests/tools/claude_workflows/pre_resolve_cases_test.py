@@ -51,7 +51,27 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
 )
 from recidiviz.tools.claude_workflows.pg_ticket_diagnosis import (
+    pii_doc_fetching,
+    pii_identifier_resolution,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis import (
     run_pg_ticket_diagnosis as bot,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.diagnosis_context import (
+    DiagnosisContext,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.pii_identifier_resolution import (
+    ResolvedPiiIdentifiers,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.pii_scrubbing import (
+    PII_REDACTION_MARKER,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.runtime_config import (
+    RuntimeConfig,
+    default_prompts_dir,
+)
+from recidiviz.tools.claude_workflows.pg_ticket_diagnosis.system_prompt import (
+    build_system_prompt,
 )
 from recidiviz.utils.yaml_dict import YAMLDict
 
@@ -235,7 +255,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
             ],
         )
         self.create_mock_table(
-            address=bot.STATE_STAFF_ADDRESS,
+            address=pii_identifier_resolution.STATE_STAFF_ADDRESS,
             schema=[
                 schema_field_for_type("state_code", str),
                 schema_field_for_type("staff_id", int),
@@ -243,7 +263,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
             ],
         )
         self.create_mock_table(
-            address=bot.STATE_STAFF_EXTERNAL_ID_ADDRESS,
+            address=pii_identifier_resolution.STATE_STAFF_EXTERNAL_ID_ADDRESS,
             schema=[
                 schema_field_for_type("state_code", str),
                 schema_field_for_type("staff_id", int),
@@ -276,14 +296,14 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
             ],
         )
         self._load_rows_replacing_existing(
-            bot.STATE_STAFF_ADDRESS,
+            pii_identifier_resolution.STATE_STAFF_ADDRESS,
             [
                 {"state_code": state_code, "staff_id": s.staff_id, "email": s.email}
                 for s in case.staff
             ],
         )
         self._load_rows_replacing_existing(
-            bot.STATE_STAFF_EXTERNAL_ID_ADDRESS,
+            pii_identifier_resolution.STATE_STAFF_EXTERNAL_ID_ADDRESS,
             [
                 {
                     "state_code": state_code,
@@ -297,27 +317,28 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
 
     def _run_pii_steps(
         self, case: PreResolveCase
-    ) -> tuple[str, bot.ResolvedPiiIdentifiers, bot.DiagnosisContext]:
+    ) -> tuple[str, ResolvedPiiIdentifiers, DiagnosisContext]:
         """Returns the PII text, the people pre-resolve found, and the run's
         context, from running the bot's PII steps on the case."""
         self._load_case_into_emulator(case)
         issue = GithubIssue(repo="Recidiviz/pulse-data", number=case.issue_number)
-        config = bot.RuntimeConfig(
+        config = RuntimeConfig(
             gcp_project=self.project_id,
             bq_project=self.project_id,
             repo_path=_REPO_PATH,
             build_id="pre_resolve_cases_test",
             sa_email="test@example.com",
-            prompts_dir=bot.default_prompts_dir(_REPO_PATH),
+            prompts_dir=default_prompts_dir(_REPO_PATH),
             labeled_state_code=case.state_code,
         )
-        ctx = bot.DiagnosisContext()
+        ctx = DiagnosisContext()
         with mock.patch.object(
             ctx, "get_bq_client", return_value=self.bq_client.client
         ), mock.patch(
-            f"{_MODULE}._fetch_ticket_pii_doc", return_value=case.ticket_pii_doc_text
+            f"{pii_doc_fetching.__name__}._fetch_ticket_pii_doc",
+            return_value=case.ticket_pii_doc_text,
         ), mock.patch(
-            f"{_MODULE}._fetch_shared_pii_doc_section",
+            f"{pii_doc_fetching.__name__}._fetch_shared_pii_doc_section",
             return_value=case.shared_pii_doc_text,
         ), mock.patch(
             f"{_MODULE}.fetch_location_names_text",
@@ -328,7 +349,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
                 # An empty product area list loads every area's prompt, which
                 # keeps at least the words any real run would keep.
                 public_texts=[
-                    bot.build_system_prompt(config, case.state_code, []),
+                    build_system_prompt(config, case.state_code, []),
                     bot.build_ticket_text(
                         issue=issue,
                         state_code=case.state_code,
@@ -349,7 +370,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
 
     @staticmethod
     def _pii_forms_in_doc(
-        case: PreResolveCase, pii_text: str, ctx: bot.DiagnosisContext
+        case: PreResolveCase, pii_text: str, ctx: DiagnosisContext
     ) -> set[str]:
         """Returns the people's identifiers and name pieces that the PII doc
         contains, each name piece capitalized, in upper case, and inside a SQL
@@ -365,7 +386,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
             )
         }
         for piece in case.name_pieces:
-            if piece.lower() in ctx.public_words or not _appears_as_word(
+            if piece.lower() in ctx.redactor.public_words or not _appears_as_word(
                 piece, pii_text
             ):
                 continue
@@ -397,7 +418,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
                 leaked = {
                     form
                     for form in self._pii_forms_in_doc(case, pii_text, ctx)
-                    if bot.PII_REDACTION_MARKER not in ctx.scrub_known_pii(form)
+                    if PII_REDACTION_MARKER not in ctx.redactor.scrub_known_pii(form)
                 }
                 self.assertEqual(set(), leaked)
 
@@ -411,7 +432,7 @@ class PreResolveCasesTest(BigQueryEmulatorTestCase):
                         " ".join(case.location_words)
                     )
                     if _appears_as_word(word, pii_text)
-                    and ctx.scrub_known_pii(word) != word
+                    and ctx.redactor.scrub_known_pii(word) != word
                 }
                 self.assertEqual(set(), over_redacted)
 
