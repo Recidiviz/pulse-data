@@ -23,6 +23,7 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.general import good_time_reinstated
 from recidiviz.task_eligibility.criteria.general import custody_level_is_not_max
 from recidiviz.task_eligibility.criteria.state_specific.us_az import (
+    has_pciii_sanction_eligible_for_rescission,
     meets_functional_literacy_tpr,
     no_program_refusals_within_12_months,
     not_active_stg_status,
@@ -57,6 +58,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         # No refusal of mandatory programming
         no_program_refusals_within_12_months.VIEW_BUILDER,
         # Subsequent Rule Violations
+        has_pciii_sanction_eligible_for_rescission.VIEW_BUILDER,
         # Release Date more than 3 months and less than 5 years out
         StateSpecificTaskCriteriaGroupBigQueryViewBuilder(
             logic_type=TaskCriteriaGroupLogicType.AND,
