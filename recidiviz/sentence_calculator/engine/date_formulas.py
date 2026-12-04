@@ -120,6 +120,21 @@ class DateCalculationContext:
     path, since a sentence that never controls the max can have the latest PED.
     None when a sentence has no PED, as an LWO or DEATH sentence doesn't."""
 
+    aggregate_with_latest_ped_start_date: TrackedValue[date] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
+    )
+    """Start of the aggregate sentence whose original min term ends last, among
+    the started aggregates that are active, or among all the started aggregates
+    when none is active. Unlike the values above, it isn't limited to the
+    controlling path. None when no aggregate starts, or when any sentence has no
+    min term or no parole."""
+
+    aggregate_unadjusted_min_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
+    )
+    """Original min term of the aggregate that aggregate_with_latest_ped_start_date
+    is the start of. None when aggregate_with_latest_ped_start_date is."""
+
     person: Person = attr.ib(
         validator=attr.validators.instance_of(Person)  # type: ignore[type-abstract]
     )
@@ -145,6 +160,8 @@ class DateCalculationContext:
             "jail_credit_days": self.jail_credit_days,
             "good_time_days": self.good_time_days,
             "max_ped": self.max_ped,
+            "aggregate_with_latest_ped_start_date": self.aggregate_with_latest_ped_start_date,
+            "aggregate_unadjusted_min_days": self.aggregate_unadjusted_min_days,
         }
 
     def formula_variables(self) -> dict[str, TrackedValue[int | float | date]]:

@@ -112,8 +112,6 @@ class TestCalculateSentences(unittest.TestCase):
                 # projected_expiration_date - 12 months, since the unadjusted max
                 # term is at least three years.
                 "mandatory_parole_release_date": date(2027, 7, 23),
-                # 2025-01-01 + the unadjusted 1000 day min term - 1
-                "base_parole_eligibility_date": date(2027, 9, 27),
             },
             {
                 name: tracked.value
@@ -506,8 +504,6 @@ class TestCalculateSentences(unittest.TestCase):
                 # 2025-01-01 + S2's adjusted 1430 day max term - 1
                 "projected_expiration_date": date(2028, 11, 30),
                 "mandatory_parole_release_date": date(2027, 11, 30),
-                # 2025-01-01 + S2's unadjusted 400 day min term - 1
-                "base_parole_eligibility_date": date(2026, 2, 4),
             },
             {
                 name: tracked.value
@@ -517,6 +513,186 @@ class TestCalculateSentences(unittest.TestCase):
         self.assertEqual(
             (result.longest_path.max_ped,),
             result.projected_dates.dates["parole_eligibility_date"].sources,
+        )
+
+    def test_bped_counts_only_the_aggregate(self) -> None:
+        """S2, outside the aggregate S1, has the longer min term, but only the
+        aggregate's min term counts toward the BPED."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=1000),
+                        max_term=Term(days=2000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=False,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            # 2025-01-01 + S1's unadjusted 400 day min term - 1
+            date(2026, 2, 4),
+            result.projected_dates.dates["base_parole_eligibility_date"].value,
+        )
+
+    def test_bped_comes_from_the_aggregate_whose_min_term_ends_last(self) -> None:
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=1000),
+                        max_term=Term(days=2000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            # 2025-01-01 + S2's unadjusted 1000 day min term - 1
+            date(2027, 9, 27),
+            result.projected_dates.dates["base_parole_eligibility_date"].value,
+        )
+
+    def test_bped_prefers_an_active_aggregate(self) -> None:
+        """S2's min term ends later, but S2 has been discharged, so the active S1
+        sets the BPED."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=1000),
+                        max_term=Term(days=2000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.DISCHARGED,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            # 2025-01-01 + S1's unadjusted 400 day min term - 1
+            date(2026, 2, 4),
+            result.projected_dates.dates["base_parole_eligibility_date"].value,
+        )
+
+    def test_bped_comes_from_the_latest_aggregate_when_none_is_active(self) -> None:
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.DISCHARGED,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(days=1000),
+                        max_term=Term(days=2000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.DISCHARGED,
+                        sentence_type=SentenceType.OTHER,
+                        is_aggregate=True,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            # 2025-01-01 + S2's unadjusted 1000 day min term - 1
+            date(2027, 9, 27),
+            result.projected_dates.dates["base_parole_eligibility_date"].value,
         )
 
     def test_mandatory_parole_release_left_out_for_short_max_term(self) -> None:
@@ -550,7 +726,6 @@ class TestCalculateSentences(unittest.TestCase):
             [
                 "parole_eligibility_date",
                 "projected_expiration_date",
-                "base_parole_eligibility_date",
             ],
             list(projected_dates.dates),
         )
@@ -587,7 +762,6 @@ class TestCalculateSentences(unittest.TestCase):
             [
                 "parole_eligibility_date",
                 "projected_expiration_date",
-                "base_parole_eligibility_date",
             ],
             list(projected_dates.dates),
         )
@@ -626,7 +800,6 @@ class TestCalculateSentences(unittest.TestCase):
             [
                 "parole_eligibility_date",
                 "projected_expiration_date",
-                "base_parole_eligibility_date",
             ],
             list(projected_dates.dates),
         )
@@ -715,7 +888,6 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                 "parole_eligibility_date": date(2025, 9, 17),
                 # 2025-01-01 + S1's adjusted 650 day max term - 1
                 "projected_expiration_date": date(2026, 10, 12),
-                "base_parole_eligibility_date": date(2026, 2, 4),
             },
             {
                 name: tracked.value
@@ -1081,13 +1253,12 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         # The PEXD needs the adjusted max term, and the MPR's condition needs the
-        # max term's years, which a LIFE sentence leaves undefined. The PED and
-        # BPED need only the min term.
+        # max term's years, which a LIFE sentence leaves undefined. The PED needs
+        # only the min term, and S1 isn't an aggregate, so it has no BPED.
         assert result.projected_dates is not None
         self.assertEqual(
             {
                 "parole_eligibility_date": date(2044, 12, 31),
-                "base_parole_eligibility_date": date(2044, 12, 31),
             },
             {
                 name: tracked.value
@@ -1132,7 +1303,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
 
     def test_life_sentence_next_to_one_without_min_term_gets_no_bped(self) -> None:
         """S2 is life without parole, so the person never becomes eligible for
-        parole, though S1 has a min term."""
+        parole, though S1 is an aggregate with a min term."""
         result = calculate_sentences(
             SentenceCalculationInput(
                 last_synced_date=_LAST_SYNCED_DATE,
@@ -1151,6 +1322,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         offense_group=NevadaOffenseGroup.VIOLENCE,
                         status=SentenceStatus.ACTIVE,
                         sentence_type=SentenceType.LIFE,
+                        is_aggregate=True,
                     ),
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S2",
@@ -1176,9 +1348,9 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
             },
         )
 
-    def test_life_sentence_with_consecutive_sentence_keeps_its_bped(self) -> None:
+    def test_life_aggregate_with_consecutive_sentence_keeps_its_bped(self) -> None:
         """S2 never starts, so there's no PED, but every sentence has a min term, so
-        S1's BPED stays."""
+        the aggregate S1 keeps its BPED."""
         result = calculate_sentences(
             SentenceCalculationInput(
                 last_synced_date=_LAST_SYNCED_DATE,
@@ -1197,6 +1369,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         offense_group=NevadaOffenseGroup.VIOLENCE,
                         status=SentenceStatus.ACTIVE,
                         sentence_type=SentenceType.LIFE,
+                        is_aggregate=True,
                     ),
                     NevadaSentence(  # pylint: disable=abstract-class-instantiated
                         sentence_id="S2",
@@ -1382,8 +1555,6 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
                 # 2025-01-01 + 1200 days - 1
                 "projected_expiration_date": date(2028, 4, 14),
                 "mandatory_parole_release_date": date(2027, 4, 14),
-                # The unadjusted min term, which credits do not change.
-                "base_parole_eligibility_date": date(2027, 9, 27),
             },
             {
                 name: tracked.value

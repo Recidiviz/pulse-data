@@ -1567,7 +1567,8 @@ class TestLawRegimeValidation(unittest.TestCase):
             ValueError,
             r"^Rule \[release_date\] has a floor on \[adjusted_min_days\], which is "
             r"not a date\. Available dates: "
-            r"\['earliest_start_date', 'max_ped', 'release_date'\]\.$",
+            r"\['aggregate_with_latest_ped_start_date', 'earliest_start_date', "
+            r"'max_ped', 'release_date'\]\.$",
         ):
             _law_regime(
                 term_multipliers=[],

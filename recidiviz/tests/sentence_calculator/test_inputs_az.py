@@ -85,6 +85,7 @@ class TestArizonaSentence(unittest.TestCase):
                 "parent_sentence_id": str,
                 "actual_end_date_exclusive": date,
                 "is_vacated": bool,
+                "is_aggregate": bool,
                 "offense_category": ArizonaOffenseCategory,
                 "offense_group": ArizonaOffenseGroup,
                 "offense_date": date,

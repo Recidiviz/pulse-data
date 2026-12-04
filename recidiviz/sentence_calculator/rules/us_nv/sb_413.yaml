@@ -84,8 +84,11 @@ projected_dates:
     formula: projected_expiration_date - months(12)
     statute: NRS 213.1215
 
-  # TODO(NV-45) This is absolutely wrong, but I'm not sure what 'right' should look
-  # like. Details in the ticket.
+  # TODO(NV-45): OSM counts the BPED from the aggregate's RETRO date, adds the
+  # share of its min term that must be served (BottomAggregateMin) rather than the
+  # whole min term, and doesn't subtract 1.
   base_parole_eligibility_date:
-    description: Base Parole Eligibility Date (BPED), the full unadjusted minimum term.
-    formula: earliest_start_date + unadjusted_min_days - 1
+    description: >-
+      Bottom Parole Eligibility Date (BPED), from an aggregate sentence's start
+      and its full unadjusted minimum term. Only an aggregate has one.
+    formula: aggregate_with_latest_ped_start_date + aggregate_unadjusted_min_days - 1

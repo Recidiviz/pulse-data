@@ -261,6 +261,11 @@ class Sentence(abc.ABC):
     becomes a root sentence. A sentence calculated at sentencing is never
     vacated."""
 
+    is_aggregate: bool = attr.ib(default=False, validator=attr_validators.is_bool)
+    """Whether the state combined other sentences into this one and serves it in
+    their place, as Nevada does with an aggregate sentence. The calculator gets
+    the aggregate, not the sentences inside it. Only an aggregate gets a BPED."""
+
     @property
     def has_end_date(self) -> bool:
         """Whether the sentence ends on a date the calculator can project. A LIFE,

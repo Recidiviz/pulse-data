@@ -125,6 +125,7 @@ def create_sentence(
     initial_time_served: Term | None = None,
     actual_end_date_exclusive: date | None = None,
     is_vacated: bool = False,
+    is_aggregate: bool = False,
 ) -> Sentence:
     """Builds the state-specific Sentence subclass for state_code.
 
@@ -147,6 +148,7 @@ def create_sentence(
         initial_time_served=initial_time_served or Term(),
         actual_end_date_exclusive=actual_end_date_exclusive,
         is_vacated=is_vacated,
+        is_aggregate=is_aggregate,
         offense_category=sentence_types.offense_category_type(raw_offense_category),
         offense_group=sentence_types.offense_group_type(raw_offense_group),
     )

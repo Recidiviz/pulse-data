@@ -100,6 +100,7 @@ class TestSentenceConditionFieldTypes(unittest.TestCase):
                 "parent_sentence_id": str,
                 "actual_end_date_exclusive": date,
                 "is_vacated": bool,
+                "is_aggregate": bool,
                 "offense_category": NevadaOffenseCategory,
                 "offense_group": NevadaOffenseGroup,
                 "qualified_for_enhanced_good_time": bool,
@@ -356,7 +357,7 @@ class TestConditionParser(unittest.TestCase):
             ValueError,
             r"^Invalid conditions in term_multipliers entry \[standard\]\. They use "
             r"the field \[offense_type\], which conditions here can't compare\. "
-            r"Fields they can compare: \['is_vacated', 'offense_category', 'offense_date', "
+            r"Fields they can compare: \['is_aggregate', 'is_vacated', 'offense_category', 'offense_date', "
             r"'offense_group', 'offense_id', 'qualified_for_enhanced_good_time', "
             r"'sentence_id', 'sentence_type', 'status'\]\.$",
         ):

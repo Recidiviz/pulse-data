@@ -36,11 +36,13 @@ from recidiviz.sentence_calculator.models.inputs import (
     Person,
     Sentence,
     SentenceCalculationInput,
+    SentenceStatus,
     SentenceType,
     Term,
 )
 from recidiviz.sentence_calculator.models.outputs import (
     SentenceCalculationResult,
+    SentenceTermCalculation,
     TrackedLongestSentencePath,
     TrackedProjectedDates,
     UnappliedEarnedCredit,
@@ -249,12 +251,22 @@ def _calculate_projected_dates(
     A LIFE sentence never ends, so with one the values summed from max terms are
     left undefined. An LWO or DEATH sentence also has no parole, so with one the
     values summed from min terms are left undefined too, and the dates that need
-    any of them are left out (see evaluate_date_formulas). A sentence with no min
+    any of them are left out (see evaluate_date_formulas).
+
+    Only an aggregate sentence has a BPED, so the aggregate values come from the
+    aggregate whose min term ends last, preferring active ones, not from the
+    controlling path. They're
+    left undefined when no aggregate starts, or when any sentence has no min
     term, such as Nevada's life without parole (a LIFE sentence with an empty min
-    term), leaves the unadjusted min days undefined, so there's no BPED."""
+    term)."""
     has_max_terms = most_severe_no_end_date_sentence_type is None
     has_min_terms = most_severe_no_end_date_sentence_type in (None, SentenceType.LIFE)
     has_every_min_term = all(sentence.min_term != Term() for sentence in sentences)
+    latest_aggregate_min_term = (
+        _latest_aggregate_min_term(sentences=sentences, longest_path=longest_path)
+        if has_min_terms and has_every_min_term
+        else None
+    )
     sentences_by_id = {s.sentence_id: s for s in sentences}
     path_terms = [
         longest_path.sentence_terms[sentence_id]
@@ -306,7 +318,7 @@ def _calculate_projected_dates(
             tracked_sum(
                 [a.original_min_days for a in path_adjustments], "unadjusted_min_days"
             )
-            if has_min_terms and has_every_min_term
+            if has_min_terms
             else None
         ),
         unadjusted_max_days=unadjusted_max_days,
@@ -337,6 +349,14 @@ def _calculate_projected_dates(
             if has_max_terms
             else longest_path.max_ped
         ),
+        aggregate_with_latest_ped_start_date=(
+            latest_aggregate_min_term.start_date if latest_aggregate_min_term else None
+        ),
+        aggregate_unadjusted_min_days=(
+            latest_aggregate_min_term.adjustment.original_min_days
+            if latest_aggregate_min_term
+            else None
+        ),
         person=person,
         sentences=[
             sentences_by_id[sentence_id]
@@ -346,6 +366,34 @@ def _calculate_projected_dates(
     return TrackedProjectedDates(
         earliest_start_date=earliest_start_date,
         dates=evaluate_date_formulas(regime=engine.regime, context=context),
+    )
+
+
+def _latest_aggregate_min_term(
+    *, sentences: Sequence[Sentence], longest_path: TrackedLongestSentencePath
+) -> SentenceTermCalculation | None:
+    """Returns the term calculation of the aggregate sentence whose original min
+    term ends last, among the started aggregates that are active, or among all
+    the started aggregates when none is active. Returns None if none starts."""
+    # TODO(NV-159): Decide which aggregate's BPED a person with more than one gets.
+    started_aggregates = [
+        sentence
+        for sentence in sentences
+        if sentence.is_aggregate and sentence.sentence_id in longest_path.sentence_terms
+    ]
+    active_aggregates = [
+        sentence
+        for sentence in started_aggregates
+        if sentence.status is SentenceStatus.ACTIVE
+    ]
+    return max(
+        (
+            longest_path.sentence_terms[sentence.sentence_id]
+            for sentence in active_aggregates or started_aggregates
+        ),
+        key=lambda term: term.start_date.value
+        + timedelta(days=term.adjustment.original_min_days.value),
+        default=None,
     )
 
 

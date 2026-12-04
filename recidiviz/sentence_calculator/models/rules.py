@@ -131,6 +131,11 @@ PROJECTED_DATE_VALUE_TYPES: dict[str, type] = {
     # Latest date any sentence, controlling or not, becomes eligible to go before
     # the parole board.
     "max_ped": datetime.date,
+    # The start and original min term of the aggregate sentence whose min term
+    # ends last, preferring active aggregates, for the BPED, which only an
+    # aggregate gets.
+    "aggregate_with_latest_ped_start_date": datetime.date,
+    "aggregate_unadjusted_min_days": int,
 }
 
 

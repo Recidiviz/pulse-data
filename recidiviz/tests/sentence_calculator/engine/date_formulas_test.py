@@ -97,6 +97,8 @@ def _context(
         jail_credit_days=TrackedValue.input(0, "jail_credit_days"),
         good_time_days=TrackedValue.input(639, "good_time_days"),
         max_ped=TrackedValue.input(date(2026, 4, 19), "max_ped"),
+        aggregate_with_latest_ped_start_date=None,
+        aggregate_unadjusted_min_days=None,
         person=person,
         sentences=sentences,
     )
@@ -381,6 +383,8 @@ class TestEvaluateDateFormulas(unittest.TestCase):
                 jail_credit_days=TrackedValue.input(0, "jail_credit_days"),
                 good_time_days=None,
                 max_ped=max_ped,
+                aggregate_with_latest_ped_start_date=None,
+                aggregate_unadjusted_min_days=None,
                 person=_INELIGIBLE_PERSON,
                 sentences=[_VIOLENT_SENTENCE],
             ),
