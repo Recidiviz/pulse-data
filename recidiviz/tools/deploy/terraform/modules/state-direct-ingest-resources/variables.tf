@@ -63,8 +63,47 @@ variable "use_cmek" {
   default = false
 }
 
+# Whether the Dataflow service account gets roles on the specific buckets and
+# datasets its pipelines use, in place of project-wide BigQuery, Storage and viewer
+# roles.
+variable "narrow_dataflow_roles" {
+  type    = bool
+  default = false
+}
+
+# Whether the state's own upload job signs in as the Dataflow service account, so
+# that account needs write access to the state's ingest bucket. Only read when
+# narrow_dataflow_roles is true; the project-wide roles cover it otherwise.
+variable "state_uploads_as_dataflow_account" {
+  type    = bool
+  default = false
+}
+
 locals {
   lower_state_code            = replace(lower(var.state_code), "_", "-")
   direct_ingest_formatted_str = "direct-ingest-state-${local.lower_state_code}"
   is_ingest_launched          = (!var.is_production || var.region_manifest.environment == "production")
+
+  # Every Dataflow flex template job uses these two buckets as its tempLocation and
+  # stagingLocation (PipelineParameters.flex_template_launch_body).
+  dataflow_working_buckets = toset([
+    "${var.project_id}-dataflow-templates-temporary",
+    "${var.project_id}-dataflow-templates",
+  ])
+
+  # Datasets the state's ingest and metrics pipelines read without writing to.
+  dataflow_read_datasets = toset([
+    "${lower(var.state_code)}_raw_data",
+    "${lower(var.state_code)}_raw_data_secondary",
+  ])
+
+  # Datasets the state's ingest and metrics pipelines load into. dataflow_metrics
+  # holds every state's metrics, so this grant still lets one state's account write
+  # another state's metrics rows.
+  dataflow_write_datasets = toset([
+    "${lower(var.state_code)}_ingest_view_results",
+    "${lower(var.state_code)}_state",
+    "${lower(var.state_code)}_normalized_state",
+    "dataflow_metrics",
+  ])
 }

@@ -45,18 +45,26 @@ resource "google_service_account" "dataflow_service_account" {
   display_name = "A service account for ${var.state_code} Direct Ingest in Dataflow."
 }
 
+# Project-wide roles for the Dataflow service account. They reach every state's
+# buckets and datasets, so narrow_dataflow_roles swaps them for the grants in the
+# next section.
 resource "google_project_iam_member" "bigquery_read_write_admin" {
+  count   = var.narrow_dataflow_roles ? 0 : 1
   project = var.project_id
   role    = "roles/bigquery.admin"
   member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
 resource "google_project_iam_member" "dataflow_service_agent" {
+  count   = var.narrow_dataflow_roles ? 0 : 1
   project = var.project_id
   role    = "roles/dataflow.serviceAgent"
   member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
+# roles/dataflow.worker includes storage.objects.get, storage.objects.create and
+# storage.buckets.get for the whole project, so the account can still read and
+# create objects in every bucket while it holds this role.
 resource "google_project_iam_member" "dataflow_worker" {
   project = var.project_id
   role    = "roles/dataflow.worker"
@@ -64,21 +72,118 @@ resource "google_project_iam_member" "dataflow_worker" {
 }
 
 resource "google_project_iam_member" "storage_object_admin" {
+  count   = var.narrow_dataflow_roles ? 0 : 1
   project = var.project_id
   role    = "roles/storage.objectAdmin"
   member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
 resource "google_project_iam_member" "viewer" {
+  count   = var.narrow_dataflow_roles ? 0 : 1
   project = var.project_id
   role    = "roles/viewer"
   member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
 resource "google_project_iam_member" "cloudprofiler_agent" {
+  count   = var.narrow_dataflow_roles ? 0 : 1
   project = var.project_id
   role    = "roles/cloudprofiler.agent"
   member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+moved {
+  from = google_project_iam_member.bigquery_read_write_admin
+  to   = google_project_iam_member.bigquery_read_write_admin[0]
+}
+
+moved {
+  from = google_project_iam_member.dataflow_service_agent
+  to   = google_project_iam_member.dataflow_service_agent[0]
+}
+
+moved {
+  from = google_project_iam_member.storage_object_admin
+  to   = google_project_iam_member.storage_object_admin[0]
+}
+
+moved {
+  from = google_project_iam_member.viewer
+  to   = google_project_iam_member.viewer[0]
+}
+
+moved {
+  from = google_project_iam_member.cloudprofiler_agent
+  to   = google_project_iam_member.cloudprofiler_agent[0]
+}
+
+# Narrow roles for the Dataflow service account: the working buckets, the worker
+# image, and the state's own datasets.
+resource "google_storage_bucket_iam_member" "dataflow_working_buckets" {
+  for_each = var.narrow_dataflow_roles ? local.dataflow_working_buckets : toset([])
+  bucket   = each.value
+  role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "dataflow_worker_image" {
+  count      = var.narrow_dataflow_roles ? 1 : 0
+  project    = var.project_id
+  location   = "us"
+  repository = "dataflow"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+resource "google_project_iam_member" "dataflow_metric_writer" {
+  count   = var.narrow_dataflow_roles ? 1 : 0
+  project = var.project_id
+  role    = "roles/monitoring.metricWriter"
+  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+resource "google_project_iam_member" "dataflow_viewer" {
+  count   = var.narrow_dataflow_roles ? 1 : 0
+  project = var.project_id
+  role    = "roles/dataflow.viewer"
+  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+# Beam's ReadFromBigQuery creates and deletes a temporary dataset on every read, so
+# the account needs bigquery.datasets.create on the project as well as the right to
+# run jobs. roles/bigquery.user carries both and no access to table data.
+resource "google_project_iam_member" "dataflow_bigquery_user" {
+  count   = var.narrow_dataflow_roles ? 1 : 0
+  project = var.project_id
+  role    = "roles/bigquery.user"
+  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+resource "google_bigquery_dataset_iam_member" "dataflow_read_datasets" {
+  for_each   = var.narrow_dataflow_roles ? local.dataflow_read_datasets : toset([])
+  project    = var.project_id
+  dataset_id = each.value
+  role       = "roles/bigquery.dataViewer"
+  member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+resource "google_bigquery_dataset_iam_member" "dataflow_write_datasets" {
+  for_each   = var.narrow_dataflow_roles ? local.dataflow_write_datasets : toset([])
+  project    = var.project_id
+  dataset_id = each.value
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
+# A state whose upload job signs in as the Dataflow service account loses its
+# uploads when the project-wide Storage role goes, unless the account can still
+# write to that state's ingest bucket. Remove once the state's job uses the
+# service-account resource above.
+resource "google_storage_bucket_iam_member" "dataflow_account_ingest_bucket_uploads" {
+  count  = var.narrow_dataflow_roles && var.state_uploads_as_dataflow_account ? 1 : 0
+  bucket = module.direct-ingest-bucket.name
+  role   = "roles/storage.objectUser"
+  member = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
 # Automatically add the Dataflow service account to the state's data access
