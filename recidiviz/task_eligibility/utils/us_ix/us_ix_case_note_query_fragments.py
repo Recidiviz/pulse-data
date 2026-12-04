@@ -27,6 +27,8 @@ from recidiviz.calculator.query.state.dataset_config import ANALYST_VIEWS_DATASE
 from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_release_district_spans import (
     ADDRESS_RELEASE_DISTRICT_COLUMN_NAME,
     PHYSICAL_ADDRESS_COLUMN_NAME,
+    PROPOSED_ADDRESS_COLUMN_NAME,
+    PROPOSED_ADDRESS_RELEASE_DISTRICT_COLUMN_NAME,
     RELEASE_DISTRICT_SOURCE_COLUMN_NAME,
     SENTENCING_COUNTY_NAME_COLUMN_NAME,
     SENTENCING_COUNTY_RELEASE_DISTRICT_COLUMN_NAME,
@@ -431,9 +433,10 @@ def victim_alert_notes(indent_level: int = 8) -> str:
 def release_district_case_notes() -> str:
     """Returns the case notes that show where a resident's release district comes
     from. A resident with CRC Request notes in the current incarceration gets those
-    notes. Otherwise they get one note explaining the district from their home address
-    or, without an Idaho one, from the county of their latest sentence, matching
-    release_district_source in us_ix_release_district_spans.
+    notes. Otherwise they get one note explaining the district from their proposed
+    release address, their home address or the county of their latest sentence,
+    whichever comes first, matching release_district_source in
+    us_ix_release_district_spans.
 
     For example, a resident with a CRC Request note this incarceration gets the first
     row below, and one with no such note but an Ada County home address gets the
@@ -479,6 +482,10 @@ def release_district_case_notes() -> str:
             pei.stable_person_external_id AS external_id,
             '{RELEASE_INFORMATION_STR}' AS criteria,
             CASE rds.{RELEASE_DISTRICT_SOURCE_COLUMN_NAME}
+                WHEN '{UsIxReleaseDistrictSource.PROPOSED_ADDRESS.value}' THEN CONCAT(
+                    'Release district from proposed address: ',
+                    rds.{PROPOSED_ADDRESS_RELEASE_DISTRICT_COLUMN_NAME}
+                )
                 WHEN '{UsIxReleaseDistrictSource.ADDRESS.value}' THEN CONCAT(
                     'Release district from home address: ',
                     rds.{ADDRESS_RELEASE_DISTRICT_COLUMN_NAME}
@@ -489,16 +496,24 @@ def release_district_case_notes() -> str:
                 )
             END AS note_title,
             CASE rds.{RELEASE_DISTRICT_SOURCE_COLUMN_NAME}
+                WHEN '{UsIxReleaseDistrictSource.PROPOSED_ADDRESS.value}' THEN CONCAT(
+                    'No CRC Request note this incarceration. Proposed address on file: ',
+                    rds.{PROPOSED_ADDRESS_COLUMN_NAME},
+                    ', which is in ',
+                    rds.{PROPOSED_ADDRESS_RELEASE_DISTRICT_COLUMN_NAME},
+                    '.'
+                )
                 WHEN '{UsIxReleaseDistrictSource.ADDRESS.value}' THEN CONCAT(
-                    'No CRC Request note this incarceration. Home address on file: ',
+                    'No CRC Request note or proposed address this incarceration. ',
+                    'Home address on file: ',
                     rds.{PHYSICAL_ADDRESS_COLUMN_NAME},
                     ', which is in ',
                     rds.{ADDRESS_RELEASE_DISTRICT_COLUMN_NAME},
                     '.'
                 )
                 WHEN '{UsIxReleaseDistrictSource.SENTENCING_COUNTY.value}' THEN CONCAT(
-                    'No CRC Request note this incarceration and no Idaho home address ',
-                    'on file. Most recent sentence was imposed in ',
+                    'No CRC Request note this incarceration and no Idaho proposed or ',
+                    'home address on file. Most recent sentence was imposed in ',
                     INITCAP(rds.{SENTENCING_COUNTY_NAME_COLUMN_NAME}),
                     ' County, which is in ',
                     rds.{SENTENCING_COUNTY_RELEASE_DISTRICT_COLUMN_NAME},
@@ -516,6 +531,7 @@ def release_district_case_notes() -> str:
                 end_date_column="rds.end_date_exclusive",
             )}
             AND rds.{RELEASE_DISTRICT_SOURCE_COLUMN_NAME} IN (
+                '{UsIxReleaseDistrictSource.PROPOSED_ADDRESS.value}',
                 '{UsIxReleaseDistrictSource.ADDRESS.value}',
                 '{UsIxReleaseDistrictSource.SENTENCING_COUNTY.value}'
             )"""
