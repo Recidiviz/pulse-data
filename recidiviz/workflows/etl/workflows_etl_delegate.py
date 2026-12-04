@@ -23,7 +23,7 @@ import logging
 import os
 import re
 from asyncio import TaskGroup
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import IO, Any, Iterator, Optional, Tuple
 
 from faker import Faker
@@ -155,7 +155,13 @@ class WorkflowsETLDelegate(abc.ABC):
                         record.get(PSEUDONYMIZED_ID) or getattr(self._faker, value)()
                     )
                     continue
-                record[field] = getattr(self._faker, value)()
+                fake_value = getattr(self._faker, value)()
+                # Providers such as date_of_birth return date objects, but exported
+                # records hold dates as ISO strings and nested JSON fields must stay
+                # serializable.
+                if isinstance(fake_value, date):
+                    fake_value = fake_value.isoformat()
+                record[field] = fake_value
             elif isinstance(value, dict):
                 # Nested fields such as person_name arrive as JSON strings. Parse them
                 # to reach their fields, then serialize them back so transform_row

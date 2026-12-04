@@ -239,7 +239,73 @@ class WorkflowsClientETLDelegateTest(IsolatedAsyncioTestCase):
         self.assertEqual("200", doc_id)
         self.assertEqual(expected, row)
 
+    # date_of_birth generates dates relative to today, so the seeded birthdate
+    # changes daily unless the clock is frozen.
+    @freeze_time("2026-12-02")
     def test_pseudonymize_record_replaces_pii_fields(self) -> None:
+        delegate = WorkflowsClientETLDelegate(StateCode.US_XX, CLIENT_FILENAME)
+        record = {
+            "person_external_id": "200",
+            "pseudonymized_id": "p200",
+            "display_id": "d200",
+            "display_person_external_id": "d200",
+            "state_code": "US_XX",
+            "person_name": json.dumps(
+                {
+                    "given_names": "Jane",
+                    "middle_names": "Fake",
+                    "name_suffix": "",
+                    "surname": "Realperson",
+                }
+            ),
+            "supervision_level": "MEDIUM",
+            "address": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_unstructured": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_structured": {
+                "address_line_1": "123 Real St.",
+                "address_line_2": "Apt. 1",
+                "address_city": "Real City",
+                "address_state": "XX",
+                "address_zip": "00000",
+            },
+            "phone_number": "1234567890",
+            "email_address": "jane.realperson@testdomain.com",
+            "metadata": json.dumps({"birthdate": "1990-01-01", "stg_id": "STG1"}),
+        }
+
+        self.assertEqual(
+            {
+                "person_external_id": "200",
+                "pseudonymized_id": "p200",
+                "display_id": "p200",
+                "display_person_external_id": "p200",
+                "state_code": "US_XX",
+                "person_name": json.dumps(
+                    {
+                        "given_names": "Ricardo",
+                        "middle_names": "Patricia",
+                        "name_suffix": "",
+                        "surname": "Macdonald",
+                    }
+                ),
+                "supervision_level": "MEDIUM",
+                "address": "80648 Ramirez Brook Apt. 759\nDiazhaven, GU 53542",
+                "current_physical_residence_address_unstructured": "874 Charles Place\nBowenside, NE 76492",
+                "current_physical_residence_address_structured": {
+                    "address_line_1": "7509 Sullivan Mall Apt. 893",
+                    "address_line_2": "Suite 378",
+                    "address_city": "Smithburgh",
+                    "address_state": "XX",
+                    "address_zip": "06609",
+                },
+                "phone_number": "882-642-1896x7391",
+                "email_address": "zclark@example.org",
+                "metadata": json.dumps({"birthdate": "1943-08-20", "stg_id": "STG1"}),
+            },
+            delegate.pseudonymize_record(record, seed="200"),
+        )
+
+    def test_pseudonymize_record_replaces_pii_fields_without_metadata(self) -> None:
         delegate = WorkflowsClientETLDelegate(StateCode.US_XX, CLIENT_FILENAME)
         record = {
             "person_external_id": "200",
@@ -296,6 +362,69 @@ class WorkflowsClientETLDelegateTest(IsolatedAsyncioTestCase):
                 },
                 "phone_number": "882-642-1896x7391",
                 "email_address": "zclark@example.org",
+            },
+            delegate.pseudonymize_record(record, seed="200"),
+        )
+
+    def test_pseudonymize_record_replaces_pii_fields_without_pii_metadata(self) -> None:
+        delegate = WorkflowsClientETLDelegate(StateCode.US_XX, CLIENT_FILENAME)
+        record = {
+            "person_external_id": "200",
+            "pseudonymized_id": "p200",
+            "display_id": "d200",
+            "display_person_external_id": "d200",
+            "state_code": "US_XX",
+            "person_name": json.dumps(
+                {
+                    "given_names": "Jane",
+                    "middle_names": "Fake",
+                    "name_suffix": "",
+                    "surname": "Realperson",
+                }
+            ),
+            "supervision_level": "MEDIUM",
+            "address": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_unstructured": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_structured": {
+                "address_line_1": "123 Real St.",
+                "address_line_2": "Apt. 1",
+                "address_city": "Real City",
+                "address_state": "XX",
+                "address_zip": "00000",
+            },
+            "phone_number": "1234567890",
+            "email_address": "jane.realperson@testdomain.com",
+            "metadata": json.dumps({"stg_id": "STG1"}),
+        }
+
+        self.assertEqual(
+            {
+                "person_external_id": "200",
+                "pseudonymized_id": "p200",
+                "display_id": "p200",
+                "display_person_external_id": "p200",
+                "state_code": "US_XX",
+                "person_name": json.dumps(
+                    {
+                        "given_names": "Ricardo",
+                        "middle_names": "Patricia",
+                        "name_suffix": "",
+                        "surname": "Macdonald",
+                    }
+                ),
+                "supervision_level": "MEDIUM",
+                "address": "80648 Ramirez Brook Apt. 759\nDiazhaven, GU 53542",
+                "current_physical_residence_address_unstructured": "874 Charles Place\nBowenside, NE 76492",
+                "current_physical_residence_address_structured": {
+                    "address_line_1": "7509 Sullivan Mall Apt. 893",
+                    "address_line_2": "Suite 378",
+                    "address_city": "Smithburgh",
+                    "address_state": "XX",
+                    "address_zip": "06609",
+                },
+                "phone_number": "882-642-1896x7391",
+                "email_address": "zclark@example.org",
+                "metadata": json.dumps({"stg_id": "STG1"}),
             },
             delegate.pseudonymize_record(record, seed="200"),
         )
