@@ -195,6 +195,18 @@ output:
           StateGender.FEMALE: "F"
 ```
 
+#### Changing an enum mapping
+
+Before changing which enum a raw value maps to, search for code that filters on
+the old enum value, such as TES criteria (for example
+`supervision_level_is_not_unassigned`), sessions views, and Workflows and
+Insights views. A remap from `UNASSIGNED` to `INTAKE` can silently change who is
+eligible for a live opportunity. List what you checked in the PR description,
+and add a `TODO` on any downstream criteria that still needs follow-up.
+
+When a state adds a new code, also add it to the raw data config's
+`known_values` (see `recidiviz/ingest/direct/regions/CLAUDE.md`).
+
 ### Entity Structure
 
 Standardized entities are defined in

@@ -41,6 +41,14 @@ Before writing new criteria: Check for existing helper functions. If the
 criteria relies on repeated logic, create or modify a helper function in the
 appropriate location.
 
+Before writing a criteria's query by hand, check whether a builder in
+`utils/general_criteria_builders.py`, `criteria/general/` or
+`utils/us_xx_query_fragments.py` already makes the same query, or its inverse.
+When a helper almost fits, add a parameter to it rather than copying its query,
+and don't copy the same query across several new criteria. Read spans from a
+sessions view rather than rebuilding them from `normalized_state`, unless the
+criteria needs logic the view doesn't have; if so, say why in a comment.
+
 | Function                              | Source                             | Description                                                                                                                               |
 | ------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `create_sub_sessions_with_attributes` | `sessions_query_fragments.py`      | Joins multiple span tables and subdivides at boundaries to avoid overlapping spans. Used often when combining two tables with time spans. |
@@ -104,6 +112,22 @@ criteria (negating an existing criteria), use
 `StateSpecificInvertedTaskCriteriaBigQueryViewBuilder` or
 `StateAgnosticInvertedTaskCriteriaBigQueryViewBuilder`. Look at existing
 criteria files.
+
+### Setting `meets_criteria_default`
+
+`meets_criteria_default` is the value a criteria takes on any day its query
+has no span for a person in the candidate population. With `True`, every row
+the query drops, whether through a filter, a NULL date or a missing join,
+becomes eligible. Use `True` only when the absence of a span really means the
+person meets the criteria, and say why in the criteria's description.
+
+### Renaming a Criteria or Its Reason Fields
+
+The Workflows frontend and the opportunity configs in the admin panel read
+criteria names and `reason` fields from eligibility spans. Renaming either one
+breaks a live opportunity unless those are updated in step. Follow the
+[opportunity record change guide](https://www.notion.so/recidiviz/How-to-make-a-change-to-the-Opportunity-Record-1d67889f4d19807f8109f9f2f007dde3)
+and say in the PR description which opportunities read the criteria.
 
 ### Adding a Criteria Group
 

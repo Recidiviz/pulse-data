@@ -101,6 +101,43 @@ JOIN (
 USING (person_id, sentence_id)
 ```
 
+## Join on external IDs together with `state_code`
+
+Two states can use the same external ID for different people or staff. A join on an external ID alone can match across states, so join on `state_code` too.
+
+```sql
+-- Bad: matches any officer in any state with the same ID.
+JOIN officers ON clients.officer_external_id = officers.external_id
+
+-- Good:
+JOIN officers
+    ON clients.state_code = officers.state_code
+    AND clients.officer_external_id = officers.external_id
+```
+
+## Filter a `LEFT JOIN`'s right-hand table in `ON`, not `WHERE`
+
+A `WHERE` condition on a column from the right-hand table of a `LEFT JOIN` discards the rows that had no match, because that column is NULL for them. The join silently becomes an inner join. Put the condition in the `ON` clause.
+
+```sql
+-- Bad: people with no open contact drop out entirely.
+SELECT p.person_id, c.contact_date
+FROM people p
+LEFT JOIN contacts c USING (person_id)
+WHERE c.status = 'OPEN'
+
+-- Good: people with no open contact keep a row with a NULL contact_date.
+SELECT p.person_id, c.contact_date
+FROM people p
+LEFT JOIN contacts c
+    ON p.person_id = c.person_id
+    AND c.status = 'OPEN'
+```
+
+## Name the columns in every `UNION ALL` branch
+
+`UNION ALL` matches columns by position, not by name. If one branch selects `district, case_id` and another selects `case_id, district`, the values silently land in each other's columns. Write out the same column list, in the same order, in every branch; don't use `SELECT *`.
+
 ## Never join two `@ALL` raw tables directly
 
 A raw data table's `@ALL` view contains every historical version of each row, one per `update_datetime`. Joining two `@ALL` tables on entity keys alone pairs rows from unrelated snapshots. Filter each side to a single snapshot, or make `update_datetime` part of the join.
@@ -116,6 +153,11 @@ WHERE old_status != new_status
 -- Good: NULL is compared like any other value.
 WHERE old_status IS DISTINCT FROM new_status
 ```
+
+Two related cases:
+
+- `x NOT IN (SELECT y FROM ...)` returns no rows at all if the subquery returns a single NULL. Use `NOT EXISTS`, or filter `y IS NOT NULL` inside the subquery.
+- `CONCAT` returns NULL when any argument is NULL. Wrap nullable arguments in `IFNULL` when the result must not be NULL, for example when it builds an ID.
 
 ## Null out invalid column values instead of dropping the row
 
@@ -137,10 +179,16 @@ FROM raw_persons
 - No `ANY_VALUE` to pick an arbitrary row's value — pick deliberately with explicit ordering (`QUALIFY ROW_NUMBER() OVER (...)`) or aggregate.
 - No `CURRENT_DATE`/`CURRENT_TIMESTAMP` in ingest view queries — results must be reproducible for a given input.
 - No `ORDER BY` in a view query outside a window function — it adds cost and guarantees nothing to consumers.
+- A `ROW_NUMBER()` that picks one row per group needs an `ORDER BY` that is unique within the partition. When the ordering column can tie, such as two rows with the same `update_datetime` or a column that is constant in the partition, add a tiebreaker column. `RANK()` keeps every tied row, so use it only when you want the ties.
+- Don't order by an ID stored as a string to pick the latest row: `'10'` sorts before `'9'`. Order by a date, or cast the ID to a number first.
+
+## Give every `CASE` an `ELSE`
+
+A `CASE` with no `ELSE` returns NULL for every value it doesn't list, so a new or unexpected value silently becomes NULL. Write the `ELSE`, even when it is `ELSE NULL`, so the reader sees that the fallthrough is intended. When an unexpected value should stop the query, `ELSE ERROR(...)` is fine. Like omitting `SAFE.` (below), it fails loudly instead of hiding the value.
 
 ## Run cheap filters first; optimize only when measured
 
-Write the direct, obviously correct query first; optimize once measured runtime shows the need. When you do optimize: cheap row-narrowing filters run first, and regex or full-text scans run only on surviving rows in a later stage; single-table predicates belong in `WHERE` or a pre-filtered subquery, not in a `JOIN ... ON`.
+Write the direct, obviously correct query first; optimize once measured runtime shows the need. When you do optimize: cheap row-narrowing filters run first, and regex or full-text scans run only on surviving rows in a later stage; single-table predicates belong in `WHERE` or a pre-filtered subquery, not in a `JOIN ... ON`. The exception is a predicate on the right-hand table of a `LEFT JOIN`, which belongs in `ON` (see above).
 
 ## Do not trust a column's name
 
