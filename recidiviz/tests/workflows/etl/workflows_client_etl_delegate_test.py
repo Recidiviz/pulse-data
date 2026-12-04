@@ -239,6 +239,67 @@ class WorkflowsClientETLDelegateTest(IsolatedAsyncioTestCase):
         self.assertEqual("200", doc_id)
         self.assertEqual(expected, row)
 
+    def test_pseudonymize_record_replaces_pii_fields(self) -> None:
+        delegate = WorkflowsClientETLDelegate(StateCode.US_XX, CLIENT_FILENAME)
+        record = {
+            "person_external_id": "200",
+            "pseudonymized_id": "p200",
+            "display_id": "d200",
+            "display_person_external_id": "d200",
+            "state_code": "US_XX",
+            "person_name": json.dumps(
+                {
+                    "given_names": "Jane",
+                    "middle_names": "Fake",
+                    "name_suffix": "",
+                    "surname": "Realperson",
+                }
+            ),
+            "supervision_level": "MEDIUM",
+            "address": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_unstructured": "123 Real St. Real City, XX 00000",
+            "current_physical_residence_address_structured": {
+                "address_line_1": "123 Real St.",
+                "address_line_2": "Apt. 1",
+                "address_city": "Real City",
+                "address_state": "XX",
+                "address_zip": "00000",
+            },
+            "phone_number": "1234567890",
+            "email_address": "jane.realperson@testdomain.com",
+        }
+
+        self.assertEqual(
+            {
+                "person_external_id": "200",
+                "pseudonymized_id": "p200",
+                "display_id": "p200",
+                "display_person_external_id": "p200",
+                "state_code": "US_XX",
+                "person_name": json.dumps(
+                    {
+                        "given_names": "Ricardo",
+                        "middle_names": "Patricia",
+                        "name_suffix": "",
+                        "surname": "Macdonald",
+                    }
+                ),
+                "supervision_level": "MEDIUM",
+                "address": "80648 Ramirez Brook Apt. 759\nDiazhaven, GU 53542",
+                "current_physical_residence_address_unstructured": "874 Charles Place\nBowenside, NE 76492",
+                "current_physical_residence_address_structured": {
+                    "address_line_1": "7509 Sullivan Mall Apt. 893",
+                    "address_line_2": "Suite 378",
+                    "address_city": "Smithburgh",
+                    "address_state": "XX",
+                    "address_zip": "06609",
+                },
+                "phone_number": "882-642-1896x7391",
+                "email_address": "zclark@example.org",
+            },
+            delegate.pseudonymize_record(record, seed="200"),
+        )
+
     @patch("google.cloud.firestore_v1.AsyncClient")
     @patch("google.cloud.firestore_admin_v1.FirestoreAdminClient")
     @patch("google.cloud.firestore_v1.Client")

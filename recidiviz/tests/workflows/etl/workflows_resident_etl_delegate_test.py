@@ -179,6 +179,43 @@ class WorkflowsResidentETLDelegateTest(IsolatedAsyncioTestCase):
         self.assertEqual("300", doc_id)
         self.assertEqual(expected, row)
 
+    def test_pseudonymize_record_replaces_pii_fields(self) -> None:
+        delegate = WorkflowsResidentETLDelegate(StateCode.US_XX, RESIDENT_FILENAME)
+        record = {
+            "person_external_id": "300",
+            "pseudonymized_id": "p300",
+            "display_id": "d300",
+            "state_code": "US_XX",
+            "person_name": json.dumps(
+                {
+                    "given_names": "Jane",
+                    "middle_names": "Fake",
+                    "name_suffix": "",
+                    "surname": "Realperson",
+                }
+            ),
+            "custody_level": "MEDIUM",
+        }
+
+        self.assertEqual(
+            {
+                "person_external_id": "300",
+                "pseudonymized_id": "p300",
+                "display_id": "p300",
+                "state_code": "US_XX",
+                "person_name": json.dumps(
+                    {
+                        "given_names": "Grace",
+                        "middle_names": "Deborah",
+                        "name_suffix": "",
+                        "surname": "Mitchell",
+                    }
+                ),
+                "custody_level": "MEDIUM",
+            },
+            delegate.pseudonymize_record(record, seed="300"),
+        )
+
     @patch("google.cloud.firestore_v1.AsyncClient")
     @patch("google.cloud.firestore_admin_v1.FirestoreAdminClient")
     @patch("google.cloud.firestore_v1.Client")
