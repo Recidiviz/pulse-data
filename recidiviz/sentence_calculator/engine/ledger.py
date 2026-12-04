@@ -26,10 +26,13 @@ end rather than running at the same time. The credits earned are the earning day
 regime's daily rate, with the fraction dropped. Each forfeiture takes at most the
 credits the sentence had on the day of its violation, so the balance never goes
 below zero and no shortfall carries forward. Every stop and forfeiture must fall
-between the sentence's start date and the date counted through.
+between the sentence's start date and the date counted through. Earning ends on
+the first day the days served plus the credits held cover the term, since no
+credit is earned past release, so counting through a later date leaves the
+balance where it stood that day.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from fractions import Fraction
 
@@ -116,6 +119,10 @@ class CreditLedger:
     """The day the sentence last went back to earning, from which credits
     still to come are projected. The sentence's start date with no stops."""
 
+    end_date_exclusive: date = attr.ib(validator=attr_validators.is_date)
+    """The day after the last day the ledger counts: the as-of date, or the
+    day after the term was covered when that came first."""
+
     forfeitures: list[AppliedForfeiture] = attr.ib(
         validator=attr_validators.is_list_of(AppliedForfeiture)
     )
@@ -133,14 +140,16 @@ def credit_ledger(
     sentence_id: str,
     start_date: date,
     as_of_date: date,
+    term_days: int,
     credit_rate: CreditRateRule,
     earning_delay: EarningDelay | None,
     earning_stops: Sequence[EarningStop],
     forfeitures: Sequence[CreditForfeiture],
     earning_stops_rule: EarningStopsRule | None,
 ) -> CreditLedger:
-    """Returns the sentence's credit ledger from start_date through as_of_date:
-    its earning periods, its forfeitures, and the balance they leave.
+    """Returns the sentence's credit ledger from start_date through as_of_date,
+    or through the day the term is covered if that comes first: its earning
+    periods, its forfeitures, and the balance they leave.
 
     Args:
         sentence_id: The sentence the stops and forfeitures must belong to.
@@ -150,6 +159,9 @@ def credit_ledger(
         as_of_date: The day the balance is counted through. Days before it count as
             served. Stops and forfeitures dated on it are applied, since they
             are known that day.
+        term_days: The days the sentence must cover, counted from start_date.
+            Earning ends on the first day the days served plus the credits
+            held reach it.
         credit_rate: The rate the sentence earns at, which must be per day.
         earning_delay: The regime's delay on the sentence's first earning day,
             or None if no delay rule applies to it.
@@ -169,6 +181,11 @@ def credit_ledger(
         raise ValueError(
             f"Sentence [{sentence_id}] earns credits per {credit_rate.unit.value}, "
             f"but a credit ledger is only counted for a rate per DAY."
+        )
+    if term_days < 0:
+        raise ValueError(
+            f"Sentence [{sentence_id}] has a term of [{term_days}] days to cover; "
+            f"a credit ledger needs a term of zero days or more."
         )
     intervals = _non_earning_intervals(
         sentence_id=sentence_id,
@@ -191,55 +208,66 @@ def credit_ledger(
                 f"[{start_date}] through [{as_of_date}]."
             )
 
-    periods, last_earning_start_date, period_values = _earning_periods(
-        sentence_id=sentence_id,
-        start_date=start_date,
-        as_of_date=as_of_date,
-        intervals=intervals,
-    )
     rate_per_day = Fraction(repr(credit_rate.rate)) / credit_rate.per_unit
 
-    def credits_through(end_date_exclusive: date) -> int:
+    def periods_through(
+        end_date_exclusive: date,
+    ) -> tuple[list[EarningPeriod], date, list[TrackedValue[int]]]:
+        return _earning_periods(
+            sentence_id=sentence_id,
+            start_date=start_date,
+            as_of_date=end_date_exclusive,
+            intervals=[i for i in intervals if i.start_date <= end_date_exclusive],
+        )
+
+    def credits_through(periods: list[EarningPeriod], end_date_exclusive: date) -> int:
         earning_days = sum(p.days_through(end_date_exclusive) for p in periods)
         return int(earning_days * rate_per_day)
 
+    # The periods and forfeitures through as_of_date say on which day, if any,
+    # the term was covered; the ledger is then counted again through that day.
+    full_periods, _, _ = periods_through(as_of_date)
+    covered_on = _day_term_is_covered(
+        start_date=start_date,
+        end_date_exclusive=as_of_date,
+        term_days=term_days,
+        credits_through=lambda d: credits_through(full_periods, d),
+        forfeitures=_apply_forfeitures(
+            forfeitures=forfeitures,
+            credits_through=lambda d: credits_through(full_periods, d),
+        ),
+    )
+    end_date_exclusive = as_of_date if covered_on is None else covered_on
+    periods, last_earning_start_date, period_values = periods_through(
+        end_date_exclusive
+    )
+
     earned_days = tracked_sum(period_values, f"{sentence_id}.earning_days")
     credits_earned = earned_days.derive(
-        new_value=credits_through(as_of_date),
+        new_value=credits_through(periods, end_date_exclusive),
         label=f"{sentence_id}.credits_earned",
         formula=(
             f"int({earned_days.value} days × {credit_rate.rate_description}) = "
-            f"{credits_through(as_of_date)}"
+            f"{credits_through(periods, end_date_exclusive)}"
         ),
         rule_name=credit_rate.name,
     )
 
-    applied: list[AppliedForfeiture] = []
+    applied = _apply_forfeitures(
+        forfeitures=forfeitures,
+        credits_through=lambda d: credits_through(periods, d),
+    )
     forfeiture_values: list[TrackedValue[int]] = []
-    taken_so_far = 0
-    for forfeiture in sorted(forfeitures, key=lambda f: (f.date, f.source_id)):
-        # A forfeiture is dated to its violation, not to the hearing that later
-        # imposed it, and takes only the credits held on that day, the
-        # violation day itself counted as earned and earlier forfeitures
-        # already taken off. The rest of it is dropped rather than carried
-        # against later credits.
-        credits_earned_by_then = credits_through(forfeiture.date + timedelta(days=1))
-        earlier_forfeited = taken_so_far
-        credits_on_date = credits_earned_by_then - earlier_forfeited
-        days_taken = min(forfeiture.days, credits_on_date)
-        taken_so_far += days_taken
-        applied.append(
-            AppliedForfeiture(
-                forfeiture=forfeiture,
-                credits_on_date=credits_on_date,
-                days_taken=days_taken,
-            )
-        )
+    earlier_forfeited = 0
+    for applied_forfeiture in applied:
+        forfeiture = applied_forfeiture.forfeiture
+        credits_on_date = applied_forfeiture.credits_on_date
+        days_taken = applied_forfeiture.days_taken
         held_that_day = (
             f"{credits_on_date} credits held that day"
             if earlier_forfeited == 0
             else (
-                f"{credits_earned_by_then} credits earned by then - "
+                f"{credits_on_date + earlier_forfeited} credits earned by then - "
                 f"{earlier_forfeited} already forfeited = {credits_on_date} held "
                 f"that day"
             )
@@ -255,22 +283,90 @@ def credit_ledger(
                 ),
             )
         )
+        earlier_forfeited += days_taken
     forfeited = tracked_sum(forfeiture_values, f"{sentence_id}.credits_forfeited")
+    held = credits_earned.value - forfeited.value
+    # Credits past the term are not earned: on the day the term is covered the
+    # balance is at most the days the term still needed.
+    days_short_of_term = max(0, term_days - (end_date_exclusive - start_date).days)
+    balance = min(held, days_short_of_term) if covered_on is not None else held
+    balance_formula = (
+        f"{credits_earned.value} earned - {forfeited.value} forfeited = {held}"
+    )
+    if balance < held:
+        balance_formula += (
+            f", capped at the {days_short_of_term} days left of the term on "
+            f"{end_date_exclusive - timedelta(days=1)}"
+        )
     balance_days = credits_earned.derive(
-        new_value=credits_earned.value - forfeited.value,
+        new_value=balance,
         label=f"{sentence_id}.credit_balance_days",
-        formula=(
-            f"{credits_earned.value} earned - {forfeited.value} forfeited = "
-            f"{credits_earned.value - forfeited.value}"
-        ),
+        formula=balance_formula,
         other_sources=[forfeited],
     )
     return CreditLedger(
         earning_periods=periods,
         last_earning_start_date=last_earning_start_date,
+        end_date_exclusive=end_date_exclusive,
         forfeitures=applied,
         balance_days=balance_days,
     )
+
+
+def _apply_forfeitures(
+    *,
+    forfeitures: Sequence[CreditForfeiture],
+    credits_through: Callable[[date], int],
+) -> list[AppliedForfeiture]:
+    """Returns the forfeitures in date order with the credits each took.
+
+    A forfeiture is dated to its violation, not to the hearing that later
+    imposed it, and takes only the credits held on that day, the violation day
+    itself counted as earned and earlier forfeitures already taken off. The
+    rest of it is dropped rather than carried against later credits.
+    """
+    applied: list[AppliedForfeiture] = []
+    taken_so_far = 0
+    for forfeiture in sorted(forfeitures, key=lambda f: (f.date, f.source_id)):
+        credits_on_date = (
+            credits_through(forfeiture.date + timedelta(days=1)) - taken_so_far
+        )
+        days_taken = min(forfeiture.days, credits_on_date)
+        taken_so_far += days_taken
+        applied.append(
+            AppliedForfeiture(
+                forfeiture=forfeiture,
+                credits_on_date=credits_on_date,
+                days_taken=days_taken,
+            )
+        )
+    return applied
+
+
+def _day_term_is_covered(
+    *,
+    start_date: date,
+    end_date_exclusive: date,
+    term_days: int,
+    credits_through: Callable[[date], int],
+    forfeitures: Sequence[AppliedForfeiture],
+) -> date | None:
+    """Returns the day after the first day on which the days served since
+    start_date plus the credits held reach term_days, or None when no day
+    before end_date_exclusive does."""
+    forfeited = 0
+    next_forfeiture = 0
+    for served in range(1, (end_date_exclusive - start_date).days + 1):
+        day_after = start_date + timedelta(days=served)
+        while (
+            next_forfeiture < len(forfeitures)
+            and forfeitures[next_forfeiture].forfeiture.date < day_after
+        ):
+            forfeited += forfeitures[next_forfeiture].days_taken
+            next_forfeiture += 1
+        if served + credits_through(day_after) - forfeited >= term_days:
+            return day_after
+    return None
 
 
 def _non_earning_intervals(

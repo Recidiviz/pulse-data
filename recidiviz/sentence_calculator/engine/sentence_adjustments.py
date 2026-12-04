@@ -52,8 +52,10 @@ from dateutil.relativedelta import relativedelta
 
 from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.engine.earned_credits import select_earned_credits
+from recidiviz.sentence_calculator.engine.ledger import credit_ledger
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.models.inputs import (
+    DisciplineRecords,
     EarnedCreditHistory,
     Sentence,
     Term,
@@ -66,11 +68,13 @@ from recidiviz.sentence_calculator.models.outputs import (
 )
 from recidiviz.sentence_calculator.models.rules import (
     MONTHS_PER_YEAR,
+    CreditRateRule,
     CreditRateUnit,
     LawRegime,
     credit_rate_description,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.utils.types import assert_type
 
 # Labels naming which of a sentence's two terms is being calculated. They are
 # interpolated into TrackedValue labels, e.g. S1.adjusted_min_days.
@@ -224,6 +228,8 @@ def calculate_sentence_adjustment(
     sentence: Sentence,
     start_date: TrackedValue[date],
     engine: RuleEngine,
+    as_of_date: date,
+    discipline_records: DisciplineRecords,
     earned_credit_history: EarnedCreditHistory | None,
 ) -> TrackedSentenceAdjustment:
     """Returns sentence's original and adjusted terms in days.
@@ -247,18 +253,30 @@ def calculate_sentence_adjustment(
     year sentence starting 01/01/2023 ends 12/31/2023) add this in the formulas in
     their YAML rules; this result is then consumed in those formulas.
 
-    With an earned credit history, the recorded credits that apply also reduce the
-    terms. Under a regime with credit_rates, they stand in for the credits on the jail
-    credit time and on the days served through the history's current_date, and the
-    regime projects credits only for the days after it. Under a regime with
-    term_multipliers, they come off the terms after the multiplier. Without a
-    history, every credit is projected from the sentence start.
+    The credits a sentence holds on as_of_date come off its terms, read from
+    the records the state keeps. A regime with earning_stops reads a ledger
+    over its credit rate, the sentence's earning delay, and the sentence's
+    stops and forfeitures from discipline_records, counted from the RETRO date
+    so the jail credit time earns at the rate and ended on the day the max term
+    is covered, and projects the rate over the days after the ledger's last
+    earning day; a sentence that has not started
+    by as_of_date and has no records projects every credit from its start.
+    Discipline records against a sentence whose regime declares no
+    earning_stops are an error. Otherwise, with an earned credit history, the
+    recorded credits that apply reduce the terms: under credit_rates they stand
+    in for the credits on the jail credit time and on the days served through
+    as_of_date, and the regime projects credits only for the days after it;
+    under term_multipliers they come off the terms after the multiplier.
+    Without a history, every credit is projected from the sentence start.
 
     Args:
         sentence: The sentence to adjust.
         start_date: The date the sentence starts, used for calendar conversion,
             tracked back to the values it was computed from.
         engine: Rule engine for the regime that governs the sentence.
+        as_of_date: The day credits held so far are counted through.
+        discipline_records: The sanctions and forfeitures the state recorded,
+            from which the sentence's own are taken.
         earned_credit_history: The credits the state has recorded for the person,
             or None to project every credit from the sentence start, jail credit
             time included. An empty history is not the same as None; it projects
@@ -268,6 +286,14 @@ def calculate_sentence_adjustment(
     sentence_id = sentence.sentence_id
     # TODO(NV-73): Check that a consecutive sentence with jail credit has a CS_JC
     # credit in the earned credit history.
+    sentence_stops = discipline_records.earning_stops_for(sentence_id)
+    sentence_forfeitures = discipline_records.forfeitures_for(sentence_id)
+    if regime.earning_stops is None and (sentence_stops or sentence_forfeitures):
+        raise ValueError(
+            f"Sentence [{sentence_id}] has earning stops or forfeitures recorded, "
+            f"but regime [{regime.name}] declares no earning_stops block to count "
+            f"them under."
+        )
     jail_credit = _jail_credit_to_days(
         term=Term() if sentence.parent_sentence_id else sentence.initial_time_served,
         label=f"{sentence_id}.jail_credit",
@@ -297,7 +323,42 @@ def calculate_sentence_adjustment(
         applied_credits = None
         recorded_min_credits = None
         recorded_max_credits = None
-        if earned_credit_history is not None:
+        # TODO(OBT-57268): Apply the regime's earning delay when every credit is
+        # projected from the start. Today a delay reaches only the ledger.
+        if regime.earning_stops is not None and (
+            as_of_date > start_date.value or sentence_stops or sentence_forfeitures
+        ):
+            ledger = credit_ledger(
+                sentence_id=sentence_id,
+                start_date=retro_date.value,
+                as_of_date=as_of_date,
+                term_days=original_max_days.value,
+                credit_rate=assert_type(
+                    engine.get_credit_rate_rule(sentence), CreditRateRule
+                ),
+                earning_delay=engine.get_earning_delay(
+                    sentence=sentence,
+                    start_date=start_date,
+                    sentence_length_days=original_max_days,
+                ),
+                earning_stops=sentence_stops,
+                forfeitures=sentence_forfeitures,
+                earning_stops_rule=regime.earning_stops,
+            )
+            # The ledger counts the days before the day earning resumes; the
+            # recorded credits count the days through their date.
+            ledger_credits = _RecordedCredits(
+                through_date=max(
+                    ledger.last_earning_start_date, ledger.end_date_exclusive
+                )
+                - timedelta(days=1),
+                credit_days=ledger.balance_days,
+            )
+            if TermType.MIN_TERM in credit_rate.reduced_terms:
+                recorded_min_credits = ledger_credits
+            if TermType.MAX_TERM in credit_rate.reduced_terms:
+                recorded_max_credits = ledger_credits
+        elif earned_credit_history is not None:
             # TODO(NV-116): max_term_days_to_cover ignores the credit cap. When the
             # cap binds the max term, the sentence ends later than
             # select_earned_credits assumes, so it rejects credits whose date ranges

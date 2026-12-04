@@ -26,6 +26,7 @@ from recidiviz.sentence_calculator.engine.sentence_adjustments import (
 )
 from recidiviz.sentence_calculator.models.inputs import (
     NO_TERMS_SENTENCE_TYPES,
+    DisciplineRecords,
     EarnedCreditHistory,
     Sentence,
     SentenceType,
@@ -103,7 +104,12 @@ class SentenceGraph:
         return self._display_graph
 
     def longest_path(
-        self, *, engine: RuleEngine, earned_credit_history: EarnedCreditHistory | None
+        self,
+        *,
+        engine: RuleEngine,
+        as_of_date: date,
+        discipline_records: DisciplineRecords,
+        earned_credit_history: EarnedCreditHistory | None,
     ) -> TrackedLongestSentencePath | None:
         """Compute the path of controlling sentences from earliest start date to latest
         end date.
@@ -167,6 +173,8 @@ class SentenceGraph:
 
         Args:
             engine: Rule engine for the regime that governs the sentences.
+            as_of_date: The day credits held so far are counted through.
+            discipline_records: The sanctions and forfeitures the state recorded.
             earned_credit_history: The credits the person has earned, or None if
                 there is no record of them.
 
@@ -220,6 +228,8 @@ class SentenceGraph:
                 sentence=sentence,
                 start_date=start_date,
                 engine=engine,
+                as_of_date=as_of_date,
+                discipline_records=discipline_records,
                 earned_credit_history=earned_credit_history,
             )
             min_term_days = adjustment.adjusted_min_days

@@ -30,8 +30,11 @@ from recidiviz.sentence_calculator.models.conditions import (
     FieldCondition,
 )
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditForfeiture,
+    DisciplineRecords,
     EarnedCredit,
     EarnedCreditHistory,
+    EarningStop,
     SentenceStatus,
     Term,
     TermType,
@@ -46,9 +49,14 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditRateUnit,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
+    EarningDelayRule,
+    EarningStopsRule,
     LawRegime,
     ReductionTarget,
     TermMultiplierRule,
+)
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaEarningStopKind,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaCreditType,
@@ -58,6 +66,9 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.utils.types import assert_type
+
+_AS_OF_DATE = date(2024, 1, 1)
+_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _START_DATE = date(2025, 1, 1)
 _S1_START_DATE = TrackedValue.input(_START_DATE, "S1.start_date")
@@ -154,6 +165,8 @@ def _regime(
     use_calendar_term_conversion: bool,
     months_to_days: list[int] | None = None,
     earned_credits: list[EarnedCreditRule] | None = None,
+    earning_stops: EarningStopsRule | None = None,
+    earning_delays: list[EarningDelayRule] | None = None,
 ) -> LawRegime:
     return LawRegime(
         name="TEST_REGIME",
@@ -167,8 +180,8 @@ def _regime(
         credit_rates=credit_rates,
         credit_caps=credit_caps,
         earned_credits=earned_credits or [],
-        earning_stops=None,
-        earning_delays=[],
+        earning_stops=earning_stops,
+        earning_delays=earning_delays or [],
         projected_dates={},
     )
 
@@ -410,6 +423,8 @@ class TestCalendarTermConversion(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2024, 3, 15), "S1.start_date"),
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -476,6 +491,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=self.engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -500,6 +517,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=self.engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -513,6 +532,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=self.engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -564,6 +585,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=self.engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -646,6 +669,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=_S3_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -671,6 +696,8 @@ class TestTermMultiplierAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=_S3_START_DATE,
             engine=self.engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -697,6 +724,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -731,6 +760,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -752,6 +783,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -812,6 +845,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -843,6 +878,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -865,6 +902,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -982,12 +1021,16 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=calendar_engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
         flat_adjustment = calculate_sentence_adjustment(
             sentence=sentence,
             start_date=TrackedValue.input(date(2023, 2, 1), "S3.start_date"),
             engine=flat_engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1025,6 +1068,8 @@ class TestCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S4.start_date"),
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1126,6 +1171,8 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(date(2019, 7, 13), "S1.start_date"),
             engine=self._daily_engine(),
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1163,6 +1210,8 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1186,6 +1235,8 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=sentence,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=self._daily_engine(),
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1220,6 +1271,8 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=TrackedValue.input(_START_DATE, "S1.start_date"),
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1255,6 +1308,8 @@ class TestReductionOffMinTermOnly(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1304,6 +1359,8 @@ class TestReductionReachingNoTerms(unittest.TestCase):
             sentence=_VIOLENT_SENTENCE,
             start_date=_S1_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1340,6 +1397,8 @@ class TestReductionReachingNoTerms(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1366,6 +1425,8 @@ class TestNoReduction(unittest.TestCase):
             sentence=_NONVIOLENT_SENTENCE,
             start_date=_S2_START_DATE,
             engine=engine,
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             earned_credit_history=None,
         )
 
@@ -1402,6 +1463,8 @@ def _calendar_adjusted_max_days(*, start_date: date, term_days: int) -> int:
         sentence=sentence,
         start_date=TrackedValue.input(start_date, "S1.start_date"),
         engine=engine,
+        as_of_date=_AS_OF_DATE,
+        discipline_records=_NO_DISCIPLINE,
         earned_credit_history=None,
     ).adjusted_max_days.value
 
@@ -1540,6 +1603,10 @@ def _recorded_credit_adjustment(
         sentence=sentence,
         start_date=TrackedValue.input(_RECORDED_CREDIT_START_DATE, "S1.start_date"),
         engine=engine,
+        as_of_date=(
+            _RECORDED_CREDIT_START_DATE if history is None else history.current_date
+        ),
+        discipline_records=_NO_DISCIPLINE,
         earned_credit_history=history,
     )
 
@@ -1822,6 +1889,227 @@ class TestRecordedCreditsUnderTermMultiplier(unittest.TestCase):
 
         self.assertEqual(1186, adjustment.adjusted_max_days.value)
         self.assertEqual(639, adjustment.max_term_reduction_days.value)
+
+
+_PAROLE_CLASS_III_STOPS = EarningStopsRule(
+    kinds=frozenset({ArizonaEarningStopKind.PAROLE_CLASS_III})
+)
+
+
+def _stop(start_date: date, days: int) -> EarningStop:
+    return EarningStop(
+        sentence_id="S2",
+        kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
+        start_date=start_date,
+        days=days,
+        source_id=f"DHC-{start_date}",
+    )
+
+
+class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
+    """Tests for a regime with earning_stops, whose credit ledger stands in for
+    the recorded credits: the ledger runs from the RETRO date through the as-of
+    date, its balance comes off the term, and the rate projects the rest.
+
+    _NONVIOLENT_SENTENCE has a 5 year (1825 day) max term, a 2 year (730 day)
+    min term, and 30 days of jail credit, so its RETRO date is 2024-12-02.
+    """
+
+    def _adjust(
+        self,
+        *,
+        as_of_date: date,
+        stops: list[EarningStop],
+        forfeitures: list[CreditForfeiture],
+        credit_caps: list[CreditCapRule] | None = None,
+        credit_rates: list[CreditRateRule] | None = None,
+        earning_delays: list[EarningDelayRule] | None = None,
+    ) -> TrackedSentenceAdjustment:
+        engine = RuleEngine(
+            _regime(
+                term_multipliers=[],
+                credit_rates=credit_rates or [_ONE_FOR_SIX],
+                credit_caps=credit_caps or [],
+                use_calendar_term_conversion=False,
+                earning_stops=_PAROLE_CLASS_III_STOPS,
+                earning_delays=earning_delays,
+            )
+        )
+        return calculate_sentence_adjustment(
+            sentence=_NONVIOLENT_SENTENCE,
+            start_date=_S2_START_DATE,
+            engine=engine,
+            as_of_date=as_of_date,
+            discipline_records=DisciplineRecords(
+                earning_stops=stops, forfeitures=forfeitures
+            ),
+            earned_credit_history=None,
+        )
+
+    def test_balance_comes_off_the_term_and_the_rate_projects_the_rest(self) -> None:
+        """A year in, with a 30 day stop and a 10 day forfeiture: the 395 days
+        from the RETRO date less the stop are 365 earning days, 60 credits less
+        10 forfeited. Of the 1825 day term, 30 jail days, 365 days served, and
+        50 credits are covered, leaving 1380 days to serve at seven for six:
+        1183 days and 197 credits."""
+        adjustment = self._adjust(
+            as_of_date=date(2026, 1, 1),
+            stops=[_stop(date(2025, 6, 1), 30)],
+            forfeitures=[
+                CreditForfeiture(
+                    sentence_id="S2", date=date(2025, 9, 1), days=10, source_id="FF-1"
+                )
+            ],
+        )
+
+        self.assertEqual(365 + 1183, adjustment.adjusted_max_days.value)
+        self.assertEqual(50 + 197, adjustment.max_term_reduction_days.value)
+        self.assertIn(
+            "50 recorded days through 2025-12-31",
+            assert_type(adjustment.max_term_reduction_days.formula, str),
+        )
+        self.assertIn(
+            "S2.credit_balance_days",
+            [s.label for s in adjustment.max_term_reduction_days.sources],
+        )
+        self.assertIsNone(adjustment.earned_credits)
+
+    def test_a_ledger_with_no_discipline_matches_the_full_projection(self) -> None:
+        """On every as-of date in the first year the ledger ends the term on the
+        same day as the projection. The ledger drops the fraction of a credit
+        held on the as-of date, which for other terms can land the end a day
+        later than the projection: a 100 day term with no jail credit, counted
+        three days in, serves 87 days to the projection's 86."""
+        from_the_start = self._adjust(as_of_date=_START_DATE, stops=[], forfeitures=[])
+        self.assertEqual(1535, from_the_start.adjusted_max_days.value)
+
+        for days_in in (1, 31, 100, 200, 300, 365):
+            as_of_date = _START_DATE + timedelta(days=days_in)
+            with self.subTest(as_of_date=as_of_date):
+                with_ledger = self._adjust(
+                    as_of_date=as_of_date, stops=[], forfeitures=[]
+                )
+                self.assertEqual(1535, with_ledger.adjusted_max_days.value)
+
+    def test_an_as_of_date_past_the_release_day_leaves_the_term_where_it_ended(
+        self,
+    ) -> None:
+        """The term ends 1535 days after the start. Counting through a later
+        as-of date must not keep earning past that day and pull the end in."""
+        for days_in in (1535, 1536, 2000, 3650):
+            as_of_date = _START_DATE + timedelta(days=days_in)
+            with self.subTest(as_of_date=as_of_date):
+                adjustment = self._adjust(
+                    as_of_date=as_of_date, stops=[], forfeitures=[]
+                )
+                self.assertEqual(1535, adjustment.adjusted_max_days.value)
+
+    def test_a_stop_still_running_on_the_as_of_date_delays_projection(self) -> None:
+        """A 60 day stop from 2025-12-15 runs to 2026-02-13. The 378 days before
+        it hold 63 credits, the stop's days are served with none, and the rate
+        projects from the day earning resumes: 408 days served since the start,
+        1324 to cover, served in 1135 days."""
+        adjustment = self._adjust(
+            as_of_date=date(2026, 1, 1),
+            stops=[_stop(date(2025, 12, 15), 60)],
+            forfeitures=[],
+        )
+
+        self.assertEqual(408 + 1135, adjustment.adjusted_max_days.value)
+        self.assertIn(
+            "63 recorded days through 2026-02-12",
+            assert_type(adjustment.max_term_reduction_days.formula, str),
+        )
+
+    def test_the_cap_applies_once_to_held_and_projected_credits(self) -> None:
+        """The min term's cap is 73 days. Held credits and projected credits
+        together would be 90, so the cap takes 17 off the total."""
+        adjustment = self._adjust(
+            as_of_date=date(2026, 1, 1),
+            stops=[_stop(date(2025, 6, 1), 30)],
+            forfeitures=[
+                CreditForfeiture(
+                    sentence_id="S2", date=date(2025, 9, 1), days=10, source_id="FF-1"
+                )
+            ],
+            credit_caps=[_MIN_TERM_CREDIT_CAP],
+        )
+
+        self.assertEqual(730 - 30 - 73, adjustment.adjusted_min_days.value)
+
+    def test_no_ledger_until_the_sentence_starts(self) -> None:
+        adjustment = self._adjust(
+            as_of_date=date(2024, 12, 31), stops=[], forfeitures=[]
+        )
+
+        self.assertEqual(1535, adjustment.adjusted_max_days.value)
+        self.assertNotIn(
+            "recorded days",
+            assert_type(adjustment.max_term_reduction_days.formula, str),
+        )
+
+    def test_an_earning_delay_holds_credits_back_before_the_first_stop(self) -> None:
+        """Earning starts 60 days after the sentence, on 2025-03-02, so the
+        ledger's first period is empty. From then to the 30 day stop on
+        2025-06-01 are 91 earning days, and from 2025-07-01 to the as-of date
+        184 more: 275 days, 45 credits. 1385 days are left to cover."""
+        adjustment = self._adjust(
+            as_of_date=date(2026, 1, 1),
+            stops=[_stop(date(2025, 6, 1), 30)],
+            forfeitures=[],
+            earning_delays=[
+                EarningDelayRule(
+                    name="sixty_day_wait",
+                    description="Credits start sixty days into the sentence",
+                    when=None,
+                    earning_starts="sentence_start_date + 60",
+                    statute=None,
+                )
+            ],
+        )
+
+        self.assertEqual(365 + 1188, adjustment.adjusted_max_days.value)
+        self.assertIn(
+            "45 recorded days through 2025-12-31",
+            assert_type(adjustment.max_term_reduction_days.formula, str),
+        )
+
+    def test_records_under_a_regime_without_earning_stops_are_rejected(self) -> None:
+        engine = RuleEngine(
+            _regime(
+                term_multipliers=[],
+                credit_rates=[_ONE_FOR_SIX],
+                credit_caps=[],
+                use_calendar_term_conversion=False,
+            )
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S2\] has earning stops or forfeitures recorded, but regime "
+            r"\[TEST_REGIME\] declares no earning_stops block",
+        ):
+            calculate_sentence_adjustment(
+                sentence=_NONVIOLENT_SENTENCE,
+                start_date=_S2_START_DATE,
+                engine=engine,
+                as_of_date=date(2026, 1, 1),
+                discipline_records=DisciplineRecords(
+                    earning_stops=[_stop(date(2025, 6, 1), 30)], forfeitures=[]
+                ),
+                earned_credit_history=None,
+            )
+
+    def test_ledger_with_a_monthly_rate_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"a credit ledger is only counted for a rate per DAY"
+        ):
+            self._adjust(
+                as_of_date=date(2026, 1, 1),
+                stops=[],
+                forfeitures=[],
+                credit_rates=[_STAT_TIME],
+            )
 
 
 if __name__ == "__main__":

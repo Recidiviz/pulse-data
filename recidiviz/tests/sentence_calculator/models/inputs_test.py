@@ -21,11 +21,17 @@ import unittest
 from datetime import date
 
 from recidiviz.sentence_calculator.models.inputs import (
+    CreditForfeiture,
     CreditTarget,
+    DisciplineRecords,
     EarnedCredit,
     EarnedCreditHistory,
+    EarningStop,
     TermType,
     parse_credit_type,
+)
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaEarningStopKind,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaCreditType
 
@@ -166,6 +172,42 @@ class TestEarnedCreditHistory(unittest.TestCase):
             ],
         )
         self.assertEqual(["C1", "C2"], [c.credit_id for c in history.credits])
+
+
+class TestDisciplineRecords(unittest.TestCase):
+    """Tests for DisciplineRecords."""
+
+    def test_records_with_nothing_recorded_are_allowed(self) -> None:
+        records = DisciplineRecords(earning_stops=[], forfeitures=[])
+        self.assertEqual([], records.earning_stops_for("S1"))
+        self.assertEqual([], records.forfeitures_for("S1"))
+
+    def test_stops_and_forfeitures_are_taken_per_sentence(self) -> None:
+        s1_stop = EarningStop(
+            sentence_id="S1",
+            kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
+            start_date=date(2024, 2, 1),
+            days=30,
+            source_id="DHC-1",
+        )
+        s2_stop = EarningStop(
+            sentence_id="S2",
+            kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
+            start_date=date(2024, 5, 1),
+            days=30,
+            source_id="DHC-2",
+        )
+        s1_forfeiture = CreditForfeiture(
+            sentence_id="S1", date=date(2024, 4, 1), days=10, source_id="FF-1"
+        )
+        records = DisciplineRecords(
+            earning_stops=[s2_stop, s1_stop], forfeitures=[s1_forfeiture]
+        )
+
+        self.assertEqual([s1_stop], records.earning_stops_for("S1"))
+        self.assertEqual([s2_stop], records.earning_stops_for("S2"))
+        self.assertEqual([s1_forfeiture], records.forfeitures_for("S1"))
+        self.assertEqual([], records.forfeitures_for("S2"))
 
 
 class TestParseCreditType(unittest.TestCase):

@@ -425,6 +425,31 @@ class EarnedCreditHistory:
 
 
 @attr.define(frozen=True, kw_only=True)
+class DisciplineRecords:
+    """The discipline outcomes the state recorded against a person's sentences
+    that change their release credits: the sanctions that stopped earning and
+    the credits taken away. A state that records neither passes empty lists."""
+
+    earning_stops: Sequence[EarningStop] = attr.ib(
+        validator=attr_validators.is_sequence_of(EarningStop)
+    )
+    """Every sanction that stopped a sentence's earning, in any order."""
+
+    forfeitures: Sequence[CreditForfeiture] = attr.ib(
+        validator=attr_validators.is_sequence_of(CreditForfeiture)
+    )
+    """Every credit forfeiture the state recorded, in any order."""
+
+    def earning_stops_for(self, sentence_id: str) -> list[EarningStop]:
+        """Returns the earning stops recorded against sentence_id."""
+        return [stop for stop in self.earning_stops if stop.sentence_id == sentence_id]
+
+    def forfeitures_for(self, sentence_id: str) -> list[CreditForfeiture]:
+        """Returns the forfeitures recorded against sentence_id."""
+        return [f for f in self.forfeitures if f.sentence_id == sentence_id]
+
+
+@attr.define(frozen=True, kw_only=True)
 class SentenceCalculationInput:
     """Used by the calculator to determine the path through the sentence graph
     that defines the end date.
@@ -444,6 +469,15 @@ class SentenceCalculationInput:
     """The facts about the person the regime's conditions read, as the
     state's Person subclass."""
 
+    as_of_date: date = attr.ib(validator=attr_validators.is_date)
+    """The day the calculation runs. Credits held through this day come from the
+    records below; credits after it are projected."""
+
+    discipline_records: DisciplineRecords = attr.ib(
+        validator=attr.validators.instance_of(DisciplineRecords)
+    )
+    """The sanctions and forfeitures the state recorded against the sentences."""
+
     earned_credit_history: EarnedCreditHistory | None = attr.ib(
         default=None, validator=attr_validators.is_opt(EarnedCreditHistory)
     )
@@ -454,6 +488,12 @@ class SentenceCalculationInput:
     def __attrs_post_init__(self) -> None:
         if self.earned_credit_history is None:
             return
+        if self.earned_credit_history.current_date != self.as_of_date:
+            raise ValueError(
+                f"The earned credit history is current through "
+                f"[{self.earned_credit_history.current_date}], but the calculation "
+                f"runs as of [{self.as_of_date}]. Count both through the same day."
+            )
         sentence_ids = {sentence.sentence_id for sentence in self.sentences}
         for credit in self.earned_credit_history.credits:
             unknown_sentence_ids = sorted(

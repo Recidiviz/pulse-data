@@ -18,25 +18,35 @@
 SB_413 regime."""
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest import mock
+
+import attr
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.engine import calculator
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.models.inputs import (
     CreditTarget,
+    DisciplineRecords,
     EarnedCredit,
     EarnedCreditHistory,
+    EarningStop,
     SentenceCalculationInput,
     SentenceStatus,
     SentenceType,
     Term,
     TermType,
 )
-from recidiviz.sentence_calculator.models.outputs import UnappliedEarnedCredit
+from recidiviz.sentence_calculator.models.outputs import (
+    SentenceCalculationResult,
+    UnappliedEarnedCredit,
+)
 from recidiviz.sentence_calculator.models.rules import LawRegime
-from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
+from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
+    ArizonaEarningStopKind,
+    ArizonaPerson,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaCreditType,
     NevadaOffenseCategory,
@@ -45,7 +55,11 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.tests.sentence_calculator.us_az.golden_case import arizona_sentence
 from recidiviz.utils.types import assert_type
+
+_AS_OF_DATE = date(2024, 1, 1)
+_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _SB_413 = "SB_413"
 
@@ -55,6 +69,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_single_sentence_standard_reduction(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -107,6 +123,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_category_a_sentence_reduces_max_term_only(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -133,6 +151,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_jail_credit_comes_off_both_terms(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -159,6 +179,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_consecutive_chain_sums_adjusted_terms(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -206,6 +228,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_overlapping_controlling_sentences_expire_with_the_last_one(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -255,6 +279,8 @@ class TestCalculateSentences(unittest.TestCase):
         """Jail credit covers all of the reduced max term, so the 128 days the
         reduction took off it still count as good time."""
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -289,6 +315,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_jail_credit_days_comes_from_the_first_path_sentence(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -339,6 +367,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_concurrent_sentences_longer_one_controls(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -382,6 +412,8 @@ class TestCalculateSentences(unittest.TestCase):
         """S2's reduced max term ends later, so S2 controls, but S1's min term
         isn't reduced because S1 is a category A felony. S1 has the later PED."""
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -439,6 +471,8 @@ class TestCalculateSentences(unittest.TestCase):
 
     def test_mandatory_parole_release_left_out_for_short_max_term(self) -> None:
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -476,6 +510,8 @@ class TestCalculateSentences(unittest.TestCase):
         because 2024 is a leap year. That's as many days as 3 years from
         2025-01-01, but it's still short of 3 years."""
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -512,6 +548,8 @@ class TestCalculateSentences(unittest.TestCase):
         test_mandatory_parole_release_counts_calendar_years. Counted from the
         2024-04-10 start date instead, 1095 days would be exactly 3 years."""
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=NevadaPerson(),
@@ -546,6 +584,8 @@ class TestCalculateSentences(unittest.TestCase):
     def test_no_sentences(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
                 sentences=[],
@@ -564,6 +604,8 @@ class TestCalculateSentences(unittest.TestCase):
         ):
             calculate_sentences(
                 SentenceCalculationInput(
+                    as_of_date=_AS_OF_DATE,
+                    discipline_records=_NO_DISCIPLINE,
                     state_code=StateCode.US_NV,
                     law_regime_id="SB_999",
                     sentences=[],
@@ -578,6 +620,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_death_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
                 person=NevadaPerson(),
@@ -608,6 +652,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_lwo_outranks_life(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
                 person=NevadaPerson(),
@@ -646,6 +692,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
     def test_life_sentence_has_path_but_no_projected_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
                 person=NevadaPerson(),
@@ -676,6 +724,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         """S2 never starts, so the result reports only S1's adjustment."""
         result = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_SB_413,
                 person=NevadaPerson(),
@@ -717,6 +767,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         """Conditions read the person's fields by name, so only the state's own
         Person subclass may be passed, whatever fields it happens to carry."""
         calculation_input = SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_SB_413,
             person=ArizonaPerson(is_temporary_release_eligible=True),
@@ -746,6 +798,8 @@ def _earned_credit_input(
     history: EarnedCreditHistory | None,
 ) -> SentenceCalculationInput:
     return SentenceCalculationInput(
+        as_of_date=_AS_OF_DATE if history is None else history.current_date,
+        discipline_records=_NO_DISCIPLINE,
         state_code=StateCode.US_NV,
         law_regime_id=_SB_413,
         person=NevadaPerson(),
@@ -992,6 +1046,118 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             r"\['S9'\], which are not among the calculation's sentences \['S1'\]\.",
         ):
             _earned_credit_input(history)
+
+
+class TestDisciplineRecordsReachTheDates(unittest.TestCase):
+    """The records on the input reach the regime's projected dates: a sentence's
+    credit ledger comes off its term, so a stop that cost credits moves the
+    earned release credit date later."""
+
+    def _result(self, stops: list[EarningStop]) -> SentenceCalculationResult:
+        return calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_AZ,
+                law_regime_id="TIS_C",
+                person=ArizonaPerson(is_temporary_release_eligible=False),
+                as_of_date=date(2026, 1, 1),
+                discipline_records=DisciplineRecords(
+                    earning_stops=stops, forfeitures=[]
+                ),
+                sentences=[
+                    arizona_sentence(
+                        sentence_id="S1",
+                        date_sentenced=date(2025, 1, 1),
+                        jail_credit_days=0,
+                        term=Term(years=5),
+                        is_community_supervision_imposed=True,
+                    )
+                ],
+            )
+        )
+
+    def test_an_as_of_date_past_the_release_day_holds_a_chain_s_dates(self) -> None:
+        """A two year sentence with a three year sentence consecutive to it.
+        Counting through a date years past the first sentence's release must
+        give the same dates as counting from the start."""
+
+        def result(as_of_date: date) -> SentenceCalculationResult:
+            first = arizona_sentence(
+                sentence_id="S1",
+                date_sentenced=date(2020, 1, 6),
+                jail_credit_days=0,
+                term=Term(years=2),
+                is_community_supervision_imposed=True,
+            )
+            second = attr.evolve(
+                arizona_sentence(
+                    sentence_id="S2",
+                    date_sentenced=date(2020, 1, 6),
+                    jail_credit_days=0,
+                    term=Term(years=3),
+                    is_community_supervision_imposed=True,
+                ),
+                parent_sentence_id="S1",
+                start_date=None,
+            )
+            return calculate_sentences(
+                SentenceCalculationInput(
+                    state_code=StateCode.US_AZ,
+                    law_regime_id="TIS_C",
+                    person=ArizonaPerson(is_temporary_release_eligible=False),
+                    as_of_date=as_of_date,
+                    discipline_records=DisciplineRecords(
+                        earning_stops=[], forfeitures=[]
+                    ),
+                    sentences=[first, second],
+                )
+            )
+
+        from_the_start = result(date(2020, 1, 6))
+        assert from_the_start.projected_dates is not None
+        for as_of_date in (date(2023, 1, 1), date(2026, 12, 1)):
+            with self.subTest(as_of_date=as_of_date):
+                later = result(as_of_date)
+                assert later.projected_dates is not None
+                self.assertEqual(
+                    {
+                        k: v.value
+                        for k, v in from_the_start.projected_dates.dates.items()
+                    },
+                    {k: v.value for k, v in later.projected_dates.dates.items()},
+                )
+
+    def test_a_stop_moves_the_earned_release_credit_date_later(self) -> None:
+        """A year in, 365 earning days hold 60 credits. A 30 day stop leaves 335
+        earning days and 55 credits, five fewer, so the credit date is five
+        days later."""
+        without_stop = self._result(stops=[])
+        with_stop = self._result(
+            stops=[
+                EarningStop(
+                    sentence_id="S1",
+                    kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
+                    start_date=date(2025, 6, 1),
+                    days=30,
+                    source_id="DHC-1",
+                )
+            ]
+        )
+
+        [without_adjustment] = without_stop.sentence_adjustments
+        [with_adjustment] = with_stop.sentence_adjustments
+        self.assertEqual(
+            5,
+            with_adjustment.adjusted_max_days.value
+            - without_adjustment.adjusted_max_days.value,
+        )
+        assert without_stop.projected_dates is not None
+        assert with_stop.projected_dates is not None
+        date_name = "earned_release_credit_date_without_temporary_release"
+        self.assertEqual(
+            timedelta(days=5),
+            with_stop.projected_dates.dates[date_name].value
+            - without_stop.projected_dates.dates[date_name].value,
+        )
 
 
 if __name__ == "__main__":

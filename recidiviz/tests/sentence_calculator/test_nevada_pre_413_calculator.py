@@ -32,6 +32,7 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.models.inputs import (
+    DisciplineRecords,
     EarnedCredit,
     EarnedCreditHistory,
     SentenceCalculationInput,
@@ -49,6 +50,9 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
+
+_AS_OF_DATE = date(2024, 1, 1)
+_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _REGIME_NAME = "PRE_413"
 _START_DATE = date(2020, 1, 1)
@@ -122,6 +126,8 @@ def _two_to_five_year_sentence(
 def _calculate_adjustment(sentence: NevadaSentence) -> TrackedSentenceAdjustment:
     [adjustment] = calculate_sentences(
         SentenceCalculationInput(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_REGIME_NAME,
             person=NevadaPerson(),
@@ -136,6 +142,12 @@ def _calculate_adjustment_with_history(
 ) -> TrackedSentenceAdjustment:
     [adjustment] = calculate_sentences(
         SentenceCalculationInput(
+            as_of_date=(
+                earned_credit_history.current_date
+                if earned_credit_history is not None
+                else _AS_OF_DATE
+            ),
+            discipline_records=_NO_DISCIPLINE,
             state_code=StateCode.US_NV,
             law_regime_id=_REGIME_NAME,
             person=NevadaPerson(),
@@ -301,6 +313,8 @@ class TestNevadaPre413Calculator(unittest.TestCase):
         from it pushes PED out while PEXD is unchanged."""
         standard = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,
                 person=NevadaPerson(),
@@ -317,6 +331,8 @@ class TestNevadaPre413Calculator(unittest.TestCase):
         ).projected_dates
         carved_out = calculate_sentences(
             SentenceCalculationInput(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
                 state_code=StateCode.US_NV,
                 law_regime_id=_REGIME_NAME,
                 person=NevadaPerson(),

@@ -23,6 +23,7 @@ from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
     CreditTarget,
+    DisciplineRecords,
     EarnedCredit,
     EarnedCreditHistory,
     Sentence,
@@ -56,6 +57,10 @@ from recidiviz.utils.types import assert_type
 # A regime with no reductions and flat 365/30 conversion, so each sentence's adjusted
 # terms are its original terms less any jail credit. Tests of the traversal itself use it so
 # term lengths can be read directly off the inputs.
+
+_AS_OF_DATE = date(2024, 1, 1)
+_NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
+
 _NO_ADJUSTMENT_ENGINE = RuleEngine(
     LawRegime(
         name="NO_ADJUSTMENT",
@@ -298,7 +303,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         self.assertIsNone(result)
@@ -309,7 +317,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -339,7 +350,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([sentence])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -367,7 +381,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -389,7 +406,12 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError, r"^No start date for root / Level 1 sentence \[S1\]$"
         ):
-            graph.longest_path(engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None)
+            graph.longest_path(
+                as_of_date=_AS_OF_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                engine=_NO_ADJUSTMENT_ENGINE,
+                earned_credit_history=None,
+            )
 
     def test_concurrent_chains_pick_the_active_sentence_not_one_per_index(
         self,
@@ -442,7 +464,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c1c, c1d, c2a, c2b])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -483,7 +508,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c2a, c2b])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -522,7 +550,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c1c, c2a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -555,7 +586,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c2a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -572,7 +606,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         s2 = _sentence("S2", start_date=date(2025, 6, 1), max_term=Term(days=1000))
 
         result = SentenceGraph([s1, s2]).longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -612,7 +649,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c2a, c3a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -640,10 +680,14 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         shorter_sibling_first = SentenceGraph([c1a, c1b, c1c]).longest_path(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
         )
         longer_sibling_first = SentenceGraph([c1a, c1c, c1b]).longest_path(
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
             engine=_NO_ADJUSTMENT_ENGINE,
             earned_credit_history=None,
         )
@@ -714,7 +758,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c1c, c2a, c2b])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -751,7 +798,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c2a, c2b, c1a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -797,7 +847,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c2a, c2b])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -837,7 +890,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c2a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -879,7 +935,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c2a, c2b])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -904,7 +963,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1008,7 +1070,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_CALENDAR_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_CALENDAR_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1034,7 +1099,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1134,7 +1202,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c1b, c1c, c2a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1181,7 +1252,10 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         graph = SentenceGraph([c1a, c2a])
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1209,7 +1283,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1236,7 +1313,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1273,7 +1353,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1311,7 +1394,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1366,7 +1452,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1405,7 +1494,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1444,7 +1536,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1473,7 +1568,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1502,7 +1600,10 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         )
 
         result = graph.longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1559,7 +1660,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         )
 
         result = SentenceGraph([s1, s2]).longest_path(
-            engine=engine, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1595,7 +1699,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         )
 
         result = SentenceGraph([s1, s2]).longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1625,7 +1732,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         )
 
         result = SentenceGraph([s1, s2]).longest_path(
-            engine=_NO_ADJUSTMENT_ENGINE, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=_NO_ADJUSTMENT_ENGINE,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1671,7 +1781,10 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         )
 
         result = SentenceGraph([s1, s2]).longest_path(
-            engine=engine, earned_credit_history=None
+            as_of_date=_AS_OF_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            engine=engine,
+            earned_credit_history=None,
         )
 
         assert result is not None
@@ -1755,6 +1868,8 @@ def _earned_credit_terms(
     """Returns the term calculation for each sentence under a regime that only
     applies earned_credits."""
     longest_path = SentenceGraph(sentences).longest_path(
+        as_of_date=_AS_OF_DATE,
+        discipline_records=_NO_DISCIPLINE,
         engine=_EARNED_CREDIT_ENGINE,
         earned_credit_history=EarnedCreditHistory(
             current_date=_CURRENT_DATE, credits=earned_credits

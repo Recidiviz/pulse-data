@@ -72,7 +72,10 @@ def calculate_sentences(
         calculation_input.sentences
     )
     longest_path = graph.longest_path(
-        engine=engine, earned_credit_history=earned_credit_history
+        engine=engine,
+        as_of_date=calculation_input.as_of_date,
+        discipline_records=calculation_input.discipline_records,
+        earned_credit_history=earned_credit_history,
     )
     projected_dates = (
         _calculate_projected_dates(

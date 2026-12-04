@@ -313,6 +313,11 @@ class RuleEngine:
             reduced_terms=reduced_terms,
         )
 
+    def get_credit_rate_rule(self, sentence: Sentence) -> CreditRateRule | None:
+        """Returns the first credit_rates rule whose conditions sentence meets, or
+        None when no rule matches."""
+        return self._first_matching_rule(self.regime.credit_rates, sentence)
+
     def get_credit_rate(self, sentence: Sentence) -> ProjectedCreditRate:
         """Returns the credit_rates credits for sentence, or no credits (a rate
         of 0.0 that reduces no terms) if the regime has none."""

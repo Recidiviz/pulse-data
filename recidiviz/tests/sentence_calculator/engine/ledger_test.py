@@ -56,6 +56,9 @@ _PAROLE_CLASS_III_ACCEPTED = EarningStopsRule(
     kinds=frozenset({ArizonaEarningStopKind.PAROLE_CLASS_III})
 )
 
+# Longer than any case below serves, so the term never ends the ledger.
+_TERM_DAYS = 36500
+
 
 def _stop(source_id: str, start_date: date, days: int = 30) -> EarningStop:
     return EarningStop(
@@ -88,6 +91,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 3, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -110,11 +114,99 @@ class TestCreditLedger(unittest.TestCase):
         self.assertEqual("S1.credit_balance_days", ledger.balance_days.label)
         self.assertEqual("10 earned - 0 forfeited = 10", ledger.balance_days.formula)
 
+    def test_earning_ends_on_the_day_the_term_is_covered(self) -> None:
+        """A 7 day term: on the sixth day served, 6 days plus the 1 credit they
+        earned cover it, so the ledger ends there whatever the as-of date."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            as_of_date=date(2024, 3, 1),
+            term_days=7,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[],
+            earning_stops_rule=None,
+        )
+
+        self.assertEqual(date(2024, 1, 7), ledger.end_date_exclusive)
+        self.assertEqual(
+            [
+                EarningPeriod(
+                    start_date=date(2024, 1, 1), end_date_exclusive=date(2024, 1, 7)
+                )
+            ],
+            ledger.earning_periods,
+        )
+        self.assertEqual(1, ledger.balance_days.value)
+
+    def test_balance_is_capped_at_the_days_the_term_still_needed(self) -> None:
+        """A 13 day term: 11 days and 1 credit fall short, and the twelfth day
+        brings a second credit, so served plus held overshoot the term by one.
+        The balance keeps only the credit the term needed."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            as_of_date=date(2024, 3, 1),
+            term_days=13,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[],
+            earning_stops_rule=None,
+        )
+
+        self.assertEqual(date(2024, 1, 13), ledger.end_date_exclusive)
+        self.assertEqual(1, ledger.balance_days.value)
+        self.assertEqual(
+            "2 earned - 0 forfeited = 2, capped at the 1 days left of the term on "
+            "2024-01-12",
+            ledger.balance_days.formula,
+        )
+
+    def test_a_forfeiture_before_the_term_is_covered_pushes_the_cover_day_out(
+        self,
+    ) -> None:
+        """A 14 day term is covered on the twelfth day with 2 credits. Forfeiting
+        one of them on the tenth day leaves 1 held, so the term is not covered
+        until the thirteenth day."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            as_of_date=date(2024, 3, 1),
+            term_days=14,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[_forfeiture("FF-1", date(2024, 1, 10), 1)],
+            earning_stops_rule=None,
+        )
+
+        self.assertEqual(date(2024, 1, 14), ledger.end_date_exclusive)
+        self.assertEqual(1, ledger.balance_days.value)
+
+    def test_the_as_of_date_ends_the_ledger_before_the_term_is_covered(self) -> None:
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            as_of_date=date(2024, 1, 4),
+            term_days=7,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[],
+            earning_stops_rule=None,
+        )
+
+        self.assertEqual(date(2024, 1, 4), ledger.end_date_exclusive)
+        self.assertEqual(0, ledger.balance_days.value)
+
     def test_fraction_of_a_credit_is_dropped(self) -> None:
         ledger = credit_ledger(
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 1, 12),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -136,6 +228,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2015, 5, 6),
             as_of_date=date(2016, 8, 31),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[
@@ -181,6 +274,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 4, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[_stop("DSC-1", date(2024, 2, 1), days=10)],
@@ -216,6 +310,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 6, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[
@@ -247,6 +342,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 2, 10),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[_stop("DSC-1", date(2024, 2, 1), days=30)],
@@ -263,6 +359,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 2, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[_stop("DSC-1", date(2024, 2, 1), days=30)],
@@ -282,6 +379,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 2, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -300,6 +398,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 7, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -325,6 +424,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 7, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -362,6 +462,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 2, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=None,
             earning_stops=[],
@@ -379,6 +480,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2017, 4, 1),
             as_of_date=date(2019, 4, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=_delay("quarter_minimum", date(2018, 9, 30)),
             earning_stops=[],
@@ -412,6 +514,7 @@ class TestCreditLedger(unittest.TestCase):
             sentence_id="S1",
             start_date=date(2024, 1, 1),
             as_of_date=date(2024, 6, 1),
+            term_days=_TERM_DAYS,
             credit_rate=_ONE_FOR_SIX,
             earning_delay=_delay("quarter_minimum", date(2024, 3, 1)),
             earning_stops=[_stop("DSC-1", date(2024, 2, 1), days=10)],
@@ -445,6 +548,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=_delay("quarter_minimum", date(2023, 12, 31)),
                 earning_stops=[],
@@ -463,6 +567,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[_stop("DSC-1", date(2024, 2, 1))],
@@ -479,6 +584,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S2",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[_stop("DSC-1", date(2024, 2, 1))],
@@ -496,6 +602,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[_stop("DSC-1", date(2024, 7, 1))],
@@ -513,6 +620,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[_stop("DSC-1", date(2023, 12, 31))],
@@ -531,6 +639,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[],
@@ -558,6 +667,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2024, 6, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=monthly,
                 earning_delay=None,
                 earning_stops=[],
@@ -575,6 +685,7 @@ class TestCreditLedger(unittest.TestCase):
                 sentence_id="S1",
                 start_date=date(2024, 1, 1),
                 as_of_date=date(2023, 12, 1),
+                term_days=_TERM_DAYS,
                 credit_rate=_ONE_FOR_SIX,
                 earning_delay=None,
                 earning_stops=[],
