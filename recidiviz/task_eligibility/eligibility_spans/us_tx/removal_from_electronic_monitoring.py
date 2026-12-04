@@ -32,16 +32,11 @@ from recidiviz.task_eligibility.criteria.general import (
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_tx import (
     at_least_30_days_since_last_rejection_for_em_removal,
-    at_least_60_days_since_facility_or_temporary_housing_ended,
     electronic_monitoring_for_at_least_60_days,
     no_pending_charges,
     not_interstate_compact_in,
 )
-from recidiviz.task_eligibility.criteria_condition import (
-    EligibleCriteriaCondition,
-    PickNCompositeCriteriaCondition,
-    TimeDependentCriteriaCondition,
-)
+from recidiviz.task_eligibility.criteria_condition import TimeDependentCriteriaCondition
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
     SingleTaskEligibilitySpansBigQueryViewBuilder,
 )
@@ -56,8 +51,6 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     criteria_spans_view_builders=[
         electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
         at_least_30_days_since_last_rejection_for_em_removal.VIEW_BUILDER,
-        # TODO(TX-1100): Remove if we decide on start/end EM equipment service dates
-        at_least_60_days_since_facility_or_temporary_housing_ended.VIEW_BUILDER,
         latest_drug_test_is_negative_or_missing.VIEW_BUILDER,
         at_least_2_months_since_most_recent_positive_drug_test.VIEW_BUILDER,
         no_supervision_violation_within_30_days.VIEW_BUILDER,
@@ -65,47 +58,12 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         no_pending_charges.VIEW_BUILDER,
     ],
     completion_event_builder=case_type_downgrade_from_electronic_monitoring.VIEW_BUILDER,
-    # Two criteria resolve purely by waiting: the electronic monitoring duration and the
-    # wait after a facility or temporary or supportive housing. Someone counts as almost
-    # eligible only when every one of those clocks is either already met or within 30
-    # days, so a person who is days away on one but two months away on the other is not
-    # surfaced.
-    almost_eligible_condition=PickNCompositeCriteriaCondition(
-        sub_conditions_list=[
-            PickNCompositeCriteriaCondition(
-                sub_conditions_list=[
-                    EligibleCriteriaCondition(
-                        criteria=electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
-                        description="On electronic monitoring for at least 60 days",
-                    ),
-                    TimeDependentCriteriaCondition(
-                        criteria=electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
-                        reasons_date_field="eligible_date",
-                        interval_length=30,
-                        interval_date_part=BigQueryDateInterval.DAY,
-                        description="Within 30 days of being on electronic monitoring for 60 days",
-                    ),
-                ],
-                at_least_n_conditions_true=1,
-            ),
-            PickNCompositeCriteriaCondition(
-                sub_conditions_list=[
-                    EligibleCriteriaCondition(
-                        criteria=at_least_60_days_since_facility_or_temporary_housing_ended.VIEW_BUILDER,
-                        description="Out of a facility or temporary or supportive housing for at least 60 days",
-                    ),
-                    TimeDependentCriteriaCondition(
-                        criteria=at_least_60_days_since_facility_or_temporary_housing_ended.VIEW_BUILDER,
-                        reasons_date_field="eligible_date",
-                        interval_length=30,
-                        interval_date_part=BigQueryDateInterval.DAY,
-                        description="Within 30 days of being out of a facility or temporary or supportive housing for 60 days",
-                    ),
-                ],
-                at_least_n_conditions_true=1,
-            ),
-        ],
-        at_least_n_conditions_true=2,
+    almost_eligible_condition=TimeDependentCriteriaCondition(
+        criteria=electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
+        reasons_date_field="eligible_date",
+        interval_length=30,
+        interval_date_part=BigQueryDateInterval.DAY,
+        description="Within 30 days of being on electronic monitoring for 60 days",
     ),
 )
 

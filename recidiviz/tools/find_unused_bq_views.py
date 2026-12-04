@@ -166,6 +166,9 @@ from recidiviz.task_eligibility.criteria.state_specific.us_az.oras_risk_level_is
 from recidiviz.task_eligibility.criteria.state_specific.us_az.risk_release_assessment_level_is_minimum import (
     VIEW_BUILDER as US_AZ_RISK_RELEASE_ASSESSMENT_LEVEL_IS_MINIMUM,
 )
+from recidiviz.task_eligibility.criteria.state_specific.us_tx.at_least_60_days_since_facility_or_temporary_housing_ended import (
+    VIEW_BUILDER as US_TX_AT_LEAST_60_DAYS_SINCE_FACILITY_OR_TEMPORARY_HOUSING_ENDED,
+)
 from recidiviz.tools.unreferenced_bq_view_exemptions import (
     PERMANENT_UNREFERENCED_ADDRESSES_TO_KEEP,
     TEMPORARY_GRANDFATHERED_UNREFERENCED_ADDRESSES_TO_KEEP,
@@ -411,6 +414,12 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
         "Cross-state UNION ALL over per-state validation audit tables; Looker "
         "views are the downstream consumer. Tracked in TODO(OBT-55606). "
         "(Mayuka Sarukkai, 2026-10-27)"
+    ),
+    US_TX_AT_LEAST_60_DAYS_SINCE_FACILITY_OR_TEMPORARY_HOUSING_ENDED.address: (
+        "Removed from the US_TX EM removal opportunity because TDCJ confirmed the "
+        "60-day wait after a facility stay is not required. Kept because the "
+        "criterion came from an actual office's practice; TODO(TX-1272) checks "
+        "back with FSL whether it is still relevant. (Feona Dong, 2026-12-04)"
     ),
 }
 
