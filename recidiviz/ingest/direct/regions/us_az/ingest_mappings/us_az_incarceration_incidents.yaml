@@ -106,3 +106,39 @@ output:
                       report_date: report_date
                       outcome_description: penalty_free_text_description
                       punishment_length_days: number_of_penalty_days
+            # The hearing decision, as its own outcome, so an incident with no penalty
+            # still records whether it was dismissed, found not guilty, or is pending.
+            # GUILTY incidents get none; their penalties already describe them.
+            - $conditional:
+                - $if:
+                    $and:
+                      - $not_null: decision
+                      - $not_in:
+                          $value: decision
+                          $options:
+                            - $literal("GUILTY")
+                  $then:
+                    StateIncarcerationIncidentOutcome:
+                      external_id:
+                        $concat:
+                          $values:
+                            - STAFF_REVIEW_ID
+                            - $literal("DECISION")
+                      outcome_type:
+                        $enum_mapping:
+                          $raw_text: decision
+                          $mappings:
+                            StateIncarcerationIncidentOutcomeType.NOT_GUILTY:
+                              - NOT GUILTY
+                            StateIncarcerationIncidentOutcomeType.DISMISSED:
+                              - DISMISS
+                              - ENTERED IN ERROR
+                            StateIncarcerationIncidentOutcomeType.PENDING:
+                              - REFER TO DHO
+                              - REMAND FOR RE-HEARING
+                            # Resolved without a hearing; AZ hasn't said whether it
+                            # counts as a guilty finding.
+                            StateIncarcerationIncidentOutcomeType.INTERNAL_UNKNOWN:
+                              - INFORMAL RESOLUTION
+                      hearing_date: FIRST_HEARING_DTM
+                      report_date: report_date

@@ -315,9 +315,9 @@ def parse_penalty_type(
     # and only a note in the free text field.
     if re.search("REPRIMAND", str.upper(penalty_type_free_text)):
         return StateIncarcerationIncidentOutcomeType.WARNING
-    # If there is no penalty listed and no verbal reprimand documented in the free text
-    # field, assume the report was filed and dismissed without any other outcome.
-    return StateIncarcerationIncidentOutcomeType.DISMISSED
+    # A penalty row with no penalty type or reprimand doesn't say what the sanction was.
+    # Whether the incident was dismissed comes from its decision, not from this row.
+    return StateIncarcerationIncidentOutcomeType.INTERNAL_UNKNOWN
 
 
 def parse_staff_caseload_type(raw_text: str) -> Optional[StateStaffCaseloadType]:
