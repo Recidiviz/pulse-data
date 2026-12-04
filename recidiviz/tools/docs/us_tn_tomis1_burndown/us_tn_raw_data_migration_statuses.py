@@ -48,7 +48,7 @@ US_TN_RAW_DATA_MIGRATION_STATUSES: dict[str, RawDataMigrationStatus] = {
     "JOMiscellaneous": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "JOSentence": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "JOSpecialConditions": RawDataMigrationStatus.NEEDS_INVESTIGATION,
-    "OffenderMovement": RawDataMigrationStatus.NEEDS_INVESTIGATION,
+    "OffenderMovement": RawDataMigrationStatus.MIGRATED,
     "OffenderName": RawDataMigrationStatus.MIGRATED,
     "Sentence": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "SentenceAction": RawDataMigrationStatus.NEEDS_INVESTIGATION,
