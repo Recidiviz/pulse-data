@@ -42,7 +42,7 @@ class RawDataMigrationStatus(Enum):
 US_TN_RAW_DATA_MIGRATION_STATUSES: dict[str, RawDataMigrationStatus] = {
     "AssignedStaff": RawDataMigrationStatus.MIGRATED,
     "Classification": RawDataMigrationStatus.MIGRATED,
-    "Diversion": RawDataMigrationStatus.NEEDS_INVESTIGATION,
+    "Diversion": RawDataMigrationStatus.MIGRATED,
     "JOCharge": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "JOIdentification": RawDataMigrationStatus.NEEDS_INVESTIGATION,
     "JOMiscellaneous": RawDataMigrationStatus.NEEDS_INVESTIGATION,
