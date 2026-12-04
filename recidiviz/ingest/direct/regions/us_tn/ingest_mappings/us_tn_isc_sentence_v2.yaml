@@ -27,6 +27,7 @@ input_columns:
   SentenceImposedDate: DATE
   ISCSentencyType: STRING
   LifeSentenceFlag: STRING
+  LifePrisonFlag: STRING
 
   # StateChargeV2 information
   OffenseDate: DATE
@@ -89,13 +90,15 @@ output:
           # consumers that read it directly from sentence_metadata rather
           # than the imposed_date field. CASE_NUMBER is also stored here
           # for consumers that read it directly from sentence_metadata.
-          # TODO(TN-3566): Set Life_Prison_Flag here, as us_tn_isc_sentence does.
-          # CS_OMS_SENTENCE_INFO has no sentence text to derive it from.
+          # Life_Prison_Flag must keep the key us_tn_sentence_and_charge uses,
+          # since not_on_life_sentence_in_prison and us_tn_trustee_checklist
+          # read it by that name.
           sentence_metadata:
             $normalized_values_json_dict:
               SENTENCE_SOURCE: $literal("ISC")
               SENTENCE_IMPOSED_DATE: SentenceImposedDate
               CASE_NUMBER: CaseNumber
+              Life_Prison_Flag: LifePrisonFlag
           # We have very little information about charges for ISC sentences,
           # as all other charge information is found from judgement orders.
           charges:
