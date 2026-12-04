@@ -75,6 +75,11 @@ RAW_DATA_TABLES_ALLOWED_EMPTY_BY_INGEST_VIEW: dict[StateCode, dict[str, set[str]
     #         "raw_data_table_2"
     #   },
     # }
+    StateCode.US_MI: {
+        "security_classification_assessments_COMS_2026": {
+            "recidiviz_classification_forms",
+        },
+    },
 }
 
 
