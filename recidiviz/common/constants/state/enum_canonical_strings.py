@@ -310,6 +310,7 @@ state_incarceration_period_release_reason_vacated = "VACATED"
 state_person_address_type_physical_residence = "PHYSICAL_RESIDENCE"
 state_person_address_type_physical_other = "PHYSICAL_OTHER"
 state_person_address_type_mailing_only = "MAILING_ONLY"
+state_person_address_type_proposed_residence = "PROPOSED_RESIDENCE"
 
 # state_person_housing_status_period.py
 state_person_housing_status_type_unhoused = "UNHOUSED"

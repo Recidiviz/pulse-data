@@ -28,6 +28,7 @@ class StatePersonAddressType(StateEntityEnum):
     PHYSICAL_RESIDENCE = state_enum_strings.state_person_address_type_physical_residence
     PHYSICAL_OTHER = state_enum_strings.state_person_address_type_physical_other
     MAILING_ONLY = state_enum_strings.state_person_address_type_mailing_only
+    PROPOSED_RESIDENCE = state_enum_strings.state_person_address_type_proposed_residence
     INTERNAL_UNKNOWN = state_enum_strings.internal_unknown
     EXTERNAL_UNKNOWN = state_enum_strings.external_unknown
 
@@ -46,4 +47,9 @@ _STATE_PERSON_ADDRESS_VALUE_DESCRIPTIONS: Dict[StateEntityEnum, str] = {
     " (school, employer, street corner, etc).",
     StatePersonAddressType.MAILING_ONLY: "An address to which mail can be sent, "
     "even if the person doesn't reside there.",
+    StatePersonAddressType.PROPOSED_RESIDENCE: "An address a person has put forward as "
+    "where they intend to live, typically as part of a release plan. The address may "
+    "not be approved, and the person does not live there during the period, which "
+    "covers when the proposal was on file. A person can have several proposals open "
+    "at once, and a proposed address can also appear under another type.",
 }

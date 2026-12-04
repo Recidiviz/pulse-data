@@ -1735,6 +1735,60 @@ class TestStatePersonAddressPeriodChecks(unittest.TestCase):
         errors = validate_root_entity(mr_lion)
         assert not any(errors)
 
+    def test_proposed_residence_exempt_from_address_period_checks(self) -> None:
+        """Ensures PROPOSED_RESIDENCE periods can share an address with another type
+        and overlap each other."""
+        mr_lion = self._person()
+
+        residence = state_entities.StatePersonAddressPeriod(
+            state_code=self.STATE_CODE_VALUE,
+            address_line_1="14 Yellow Brick Road",
+            address_line_2="Unit 4401",
+            address_city="Emerald City",
+            address_start_date=date(2021, 1, 1),
+            address_type=StatePersonAddressType.PHYSICAL_RESIDENCE,
+        )
+        proposed_apartment = state_entities.StatePersonAddressPeriod(
+            state_code=self.STATE_CODE_VALUE,
+            address_line_1="14 Yellow Brick Road",
+            address_line_2="Unit 4401",
+            address_city="Emerald City",
+            address_start_date=date(2020, 6, 1),
+            address_end_date=date(2021, 1, 1),
+            address_type=StatePersonAddressType.PROPOSED_RESIDENCE,
+        )
+        proposed_den = state_entities.StatePersonAddressPeriod(
+            state_code=self.STATE_CODE_VALUE,
+            address_line_1="The Wilderness",
+            address_start_date=date(2020, 9, 1),
+            address_type=StatePersonAddressType.PROPOSED_RESIDENCE,
+        )
+        # Mr. Lion proposed two homes at once, and the approved one became his
+        # residence.
+        mr_lion.address_periods = [residence, proposed_apartment, proposed_den]
+        errors = validate_root_entity(mr_lion)
+        assert not any(errors)
+
+        # Overlapping residences still fail alongside proposed periods.
+        the_wilderness = state_entities.StatePersonAddressPeriod(
+            state_code=self.STATE_CODE_VALUE,
+            address_line_1="The Wilderness",
+            address_start_date=date(2022, 1, 1),
+            address_type=StatePersonAddressType.PHYSICAL_RESIDENCE,
+        )
+        mr_lion.address_periods = [
+            residence,
+            the_wilderness,
+            proposed_apartment,
+            proposed_den,
+        ]
+        errors = validate_root_entity(mr_lion)
+        assert len(errors) == 1
+        assert (
+            "of type StatePersonAddressType.PHYSICAL_RESIDENCE that overlap"
+            in errors[0]
+        )
+
     def test_adjacent_date_ranges_for_address_type_dont_throw(self) -> None:
         """Ensures address types with adjacent periods are not considered overlapping."""
         mr_lion = self._person()

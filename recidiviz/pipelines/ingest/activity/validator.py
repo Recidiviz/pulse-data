@@ -390,6 +390,8 @@ def _person_address_period_checks(
     This function checks that:
       - Addresses within a person's address periods have a distinct type.
       - Periods within a person's address periods *of the same type* do not overlap.
+    PROPOSED_RESIDENCE periods are exempt from both checks: a person can have several
+    proposals open at once, and a proposed address often becomes the residence later.
     For example in our state of OZ:
       - "14 Yellow Brick Road" cannot be both PHYSICAL_RESIDENCE and MAILING
       - "14 Yellow Brick Road" and "Room 205, Shiz University" cannot
@@ -403,6 +405,8 @@ def _person_address_period_checks(
         list
     )
     for period in person.address_periods:
+        if period.address_type is StatePersonAddressType.PROPOSED_RESIDENCE:
+            continue
         if (
             addr_type := by_address.get(period.full_address)
         ) is not None and addr_type != period.address_type:

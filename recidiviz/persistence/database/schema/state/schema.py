@@ -277,6 +277,7 @@ state_person_address_type = Enum(
     state_enum_strings.state_person_address_type_physical_residence,
     state_enum_strings.state_person_address_type_physical_other,
     state_enum_strings.state_person_address_type_mailing_only,
+    state_enum_strings.state_person_address_type_proposed_residence,
     state_enum_strings.internal_unknown,
     state_enum_strings.external_unknown,
     name="state_person_address_type",
