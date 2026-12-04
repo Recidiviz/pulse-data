@@ -30,16 +30,17 @@ output:
           address_state: address_state
           address_zip: address_zip
           address_type:
-            # The address_periods ingest view only emits confirmed physical
-            # residences ('Permanent Address', 'Local Address'); all other
-            # AddressTypeDesc values are filtered out upstream and never reach
-            # this mapping.
+            # The address_periods ingest view only emits these four
+            # AddressTypeDesc values; all others are filtered out upstream.
             $enum_mapping:
               $raw_text: AddressTypeDesc
               $mappings:
                 StatePersonAddressType.PHYSICAL_RESIDENCE:
                   - "Permanent Address"
                   - "Local Address"
+                StatePersonAddressType.PROPOSED_RESIDENCE:
+                  - "Proposed"
+                  - "Alternate Proposed"
           address_metadata:
             $normalized_values_json_dict:
               release_plan_type_id: ReleasePlanTypeId
