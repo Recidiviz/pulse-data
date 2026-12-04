@@ -552,6 +552,9 @@ from recidiviz.validation.views.state.workflows.pseudonymized_id_to_person_id_mi
 from recidiviz.validation.views.state.workflows.pseudonymized_id_to_person_id_valid_primary_key import (
     PSEUDONYMIZED_ID_TO_PERSON_ID_VALID_PRIMARY_KEY_VIEW_BUILDER,
 )
+from recidiviz.validation.views.state.workflows.snooze_archive_opportunity_types_without_config import (
+    SNOOZE_ARCHIVE_OPPORTUNITY_TYPES_WITHOUT_CONFIG_VIEW_BUILDER,
+)
 from recidiviz.validation.views.state.workflows.us_az_resident_metadata_columns_never_populated import (
     US_AZ_RESIDENT_METADATA_COLUMNS_NEVER_POPULATED_VIEW_BUILDER,
 )
@@ -840,6 +843,10 @@ def get_all_validations() -> List[DataValidationCheck]:
         ),
         ExistenceDataValidationCheck(
             view_builder=OPPORTUNITIES_WITHOUT_SURFACEABLE_PEOPLE_VIEW_BUILDER,
+            validation_category=ValidationCategory.INVARIANT,
+        ),
+        ExistenceDataValidationCheck(
+            view_builder=SNOOZE_ARCHIVE_OPPORTUNITY_TYPES_WITHOUT_CONFIG_VIEW_BUILDER,
             validation_category=ValidationCategory.INVARIANT,
         ),
         ExistenceDataValidationCheck(
