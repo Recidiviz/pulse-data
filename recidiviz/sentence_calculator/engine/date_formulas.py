@@ -26,6 +26,10 @@ formulas and floors that use it. A formula or floor that uses a date whose
 conditions don't hold raises, since that date has no value for the calculation.
 A rule's conditions may also compare the fields of the person on the context,
 which formulas can't use.
+
+A LIFE, LWO, or DEATH sentence leaves some of the context's values undefined,
+such as adjusted_max_days for a sentence that never ends. A date whose rule
+needs an undefined value is left out, and so is every date that uses it.
 """
 
 from datetime import date
@@ -38,6 +42,7 @@ from recidiviz.sentence_calculator.engine.rule_engine import sentence_meets_cond
 from recidiviz.sentence_calculator.models.conditions import (
     EARLIEST_START_DATE_VALUE,
     Condition,
+    condition_field_names,
 )
 from recidiviz.sentence_calculator.models.inputs import Person, Sentence
 from recidiviz.sentence_calculator.models.rules import (
@@ -65,49 +70,55 @@ class DateCalculationContext:
     )
     """Date the first sentence on the controlling path starts."""
 
-    unadjusted_min_days: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    unadjusted_min_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
-    """Sum of the original min terms on the controlling path, minus any overlap."""
+    """Sum of the original min terms on the controlling path, minus any overlap.
+    None when an LWO or DEATH sentence, which has no parole, is present."""
 
-    unadjusted_max_days: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    unadjusted_max_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
-    """Sum of the original max terms on the controlling path, minus any overlap."""
+    """Sum of the original max terms on the controlling path, minus any overlap.
+    None when a LIFE, LWO, or DEATH sentence, which never ends, is present."""
 
-    unadjusted_max_years: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    unadjusted_max_years: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
     """Whole years in unadjusted_max_days, counted the way the regime converts
     terms to days. With calendar conversion they count from the RETRO date, where
-    the terms start counting."""
+    the terms start counting. None when unadjusted_max_days is."""
 
-    adjusted_min_days: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    adjusted_min_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
-    """Sum of the adjusted min terms on the controlling path, minus any overlap."""
+    """Sum of the adjusted min terms on the controlling path, minus any overlap.
+    None when an LWO or DEATH sentence is present."""
 
-    adjusted_max_days: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    adjusted_max_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
-    """Sum of the adjusted max terms on the controlling path, minus any overlap."""
+    """Sum of the adjusted max terms on the controlling path, minus any overlap.
+    None when a LIFE, LWO, or DEATH sentence is present."""
 
     jail_credit_days: TrackedValue[int] = attr.ib(
         validator=attr.validators.instance_of(TrackedValue)
     )
     """Sum of the jail credit on the controlling path."""
 
-    good_time_days: TrackedValue[int] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    good_time_days: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
-    """Days the regime's reduction took off the controlling path's max terms."""
+    """Days the regime's reduction took off the controlling path's max terms. None
+    when a LIFE, LWO, or DEATH sentence is present."""
 
-    max_ped: TrackedValue[date] = attr.ib(
-        validator=attr.validators.instance_of(TrackedValue)
+    max_ped: TrackedValue[date] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
     )
     """Latest date any sentence, controlling or not, becomes eligible to go before
     the parole board. Unlike the values above, it isn't limited to the controlling
-    path, since a sentence that never controls the max can have the latest PED."""
+    path, since a sentence that never controls the max can have the latest PED.
+    None when a sentence has no PED, as an LWO or DEATH sentence doesn't."""
 
     person: Person = attr.ib(
         validator=attr.validators.instance_of(Person)  # type: ignore[type-abstract]
@@ -121,8 +132,9 @@ class DateCalculationContext:
     """The sentences on the controlling path, which each rule's sentence_condition
     is checked against."""
 
-    def formula_variables(self) -> dict[str, TrackedValue[int | float | date]]:
-        """Returns the aggregated values keyed by the names formulas use."""
+    def _all_formula_variables(
+        self,
+    ) -> dict[str, TrackedValue[int | float | date] | None]:
         return {
             EARLIEST_START_DATE_VALUE: self.earliest_start_date,
             "unadjusted_min_days": self.unadjusted_min_days,
@@ -133,6 +145,24 @@ class DateCalculationContext:
             "jail_credit_days": self.jail_credit_days,
             "good_time_days": self.good_time_days,
             "max_ped": self.max_ped,
+        }
+
+    def formula_variables(self) -> dict[str, TrackedValue[int | float | date]]:
+        """Returns the aggregated values keyed by the names formulas use, leaving
+        out the ones the calculation's sentences leave undefined."""
+        return {
+            name: value
+            for name, value in self._all_formula_variables().items()
+            if value is not None
+        }
+
+    def undefined_value_names(self) -> set[str]:
+        """Returns the names of the values the calculation's sentences leave
+        undefined, such as adjusted_max_days when a sentence never ends."""
+        return {
+            name
+            for name, value in self._all_formula_variables().items()
+            if value is None
         }
 
     def condition_values(self) -> dict[str, int | float | bool | date]:
@@ -176,24 +206,39 @@ def evaluate_date_formulas(
     conditions on calculation values (e.g. unadjusted_max_days) must all hold,
     and if it has a sentence_condition at least one sentence on the controlling
     path must meet it.
+
+    A date is also left out, without raising, when it needs a value the
+    calculation's sentences leave undefined (see DateCalculationContext), or a
+    date left out for that reason. It needs the value when the value is in its
+    matching rule's formula or floor, or in the conditions of that rule or of an
+    earlier rule, since which rule matches then can't be known.
     """
     rules_by_date = regime.projected_dates
     variables: dict[str, TrackedValue[int | float | date]] = context.formula_variables()
     calculated_dates: dict[str, TrackedValue[date]] = {}
     skipped_date_names: set[str] = set()
+    undefined_names = context.undefined_value_names()
     for date_name in regime.projected_date_evaluation_order:
-        matching_rule = next(
-            (
-                rule
-                for rule in rules_by_date[date_name]
-                if _condition_holds(
-                    rule.when,
-                    context=context,
-                    location=_rule_location(date_name=date_name, rule=rule),
-                )
-            ),
-            None,
-        )
+        matching_rule: DateFormulaRule | None = None
+        needs_undefined_value = False
+        for rule in rules_by_date[date_name]:
+            if _condition_value_names(rule.when) & undefined_names:
+                needs_undefined_value = True
+                break
+            if _condition_holds(
+                rule.when,
+                context=context,
+                location=_rule_location(date_name=date_name, rule=rule),
+            ):
+                matching_rule = rule
+                break
+        if matching_rule is not None and (
+            _formula_and_floor_value_names(matching_rule) & undefined_names
+        ):
+            needs_undefined_value = True
+        if needs_undefined_value:
+            undefined_names.add(date_name)
+            continue
         if matching_rule is None:
             skipped_date_names.add(date_name)
             continue
@@ -218,6 +263,23 @@ def evaluate_date_formulas(
         calculated_dates[date_name] = tracked_date
         variables[date_name] = tracked_date
     return calculated_dates
+
+
+def _condition_value_names(condition: ProjectedDateCondition | None) -> set[str]:
+    """Returns the names of the calculation values and person fields condition's
+    values_condition compares."""
+    if condition is None or condition.values_condition is None:
+        return set()
+    return set(condition_field_names(condition.values_condition))
+
+
+def _formula_and_floor_value_names(rule: DateFormulaRule) -> set[str]:
+    """Returns the names of the values and projected dates rule's formula and
+    floor use, including the names its floor's conditions compare."""
+    names = expression_variable_names(expression=rule.formula, rule_name=rule.name)
+    if rule.floor is not None:
+        names |= {rule.floor.date} | _condition_value_names(rule.floor.when)
+    return names
 
 
 def _rule_location(*, date_name: str, rule: DateFormulaRule) -> str:

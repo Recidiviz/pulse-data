@@ -976,7 +976,7 @@ class TestCalculateVacatedSentences(unittest.TestCase):
 class TestCalculateNoEndDateSentences(unittest.TestCase):
     """Tests for calculate_sentences with DEATH, LWO, and LIFE sentences."""
 
-    def test_death_sentence_has_path_but_no_projected_dates(self) -> None:
+    def test_death_sentence_gets_no_dates(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
                 last_synced_date=_LAST_SYNCED_DATE,
@@ -1006,7 +1006,10 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
         self.assertIsNone(result.longest_path.max_ped)
-        self.assertIsNone(result.projected_dates)
+        # A DEATH sentence has no min term, max term, or PED, so every SB 413
+        # date needs a value it leaves undefined.
+        assert result.projected_dates is not None
+        self.assertEqual({}, result.projected_dates.dates)
 
     def test_lwo_outranks_life(self) -> None:
         result = calculate_sentences(
@@ -1048,7 +1051,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         # Neither sentence ends, so the more severe LWO sentence controls.
         self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
 
-    def test_life_sentence_has_path_but_no_projected_dates(self) -> None:
+    def test_life_sentence_gets_only_the_dates_without_an_end_date(self) -> None:
         result = calculate_sentences(
             SentenceCalculationInput(
                 last_synced_date=_LAST_SYNCED_DATE,
@@ -1077,7 +1080,147 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
         )
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
-        self.assertIsNone(result.projected_dates)
+        # The PEXD needs the adjusted max term, and the MPR's condition needs the
+        # max term's years, which a LIFE sentence leaves undefined. The PED and
+        # BPED need only the min term.
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {
+                "parole_eligibility_date": date(2044, 12, 31),
+                "base_parole_eligibility_date": date(2044, 12, 31),
+            },
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
+
+    def test_life_sentence_without_min_term_gets_no_dates(self) -> None:
+        """A LIFE sentence with an empty min term is life without parole in Nevada, so
+        it has no PED, and no BPED."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_A,
+                        offense_group=NevadaOffenseGroup.VIOLENCE,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.LIFE,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {},
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
+
+    def test_life_sentence_next_to_one_without_min_term_gets_no_bped(self) -> None:
+        """S2 is life without parole, so the person never becomes eligible for
+        parole, though S1 has a min term."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(years=20),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_A,
+                        offense_group=NevadaOffenseGroup.VIOLENCE,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.LIFE,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_A,
+                        offense_group=NevadaOffenseGroup.VIOLENCE,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.LIFE,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {},
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
+
+    def test_life_sentence_with_consecutive_sentence_keeps_its_bped(self) -> None:
+        """S2 never starts, so there's no PED, but every sentence has a min term, so
+        S1's BPED stays."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(years=20),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_A,
+                        offense_group=NevadaOffenseGroup.VIOLENCE,
+                        status=SentenceStatus.ACTIVE,
+                        sentence_type=SentenceType.LIFE,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        parent_sentence_id="S1",
+                        min_term=Term(years=2),
+                        max_term=Term(years=5),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        status=SentenceStatus.PENDING,
+                        sentence_type=SentenceType.OTHER,
+                    ),
+                ],
+            )
+        )
+
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {"base_parole_eligibility_date": date(2044, 12, 31)},
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
 
     def test_sentence_consecutive_to_life_sentence_has_no_adjustment(self) -> None:
         """S2 never starts, so the result reports only S1's adjustment."""

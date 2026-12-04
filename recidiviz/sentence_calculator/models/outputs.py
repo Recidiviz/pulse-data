@@ -406,7 +406,9 @@ class TrackedProjectedDates:
         validator=attr_validators.is_dict_of(str, TrackedValue)
     )
     """Each computed date keyed by its name, e.g.
-    parole_eligibility_date. A date whose rules' conditions didn't hold is absent."""
+    parole_eligibility_date. A date whose rules' conditions didn't hold is absent,
+    and so is one that needs a value a LIFE, LWO, or DEATH sentence leaves
+    undefined, such as the adjusted max term."""
 
 
 @attr.define(frozen=True, kw_only=True)
@@ -434,8 +436,8 @@ class SentenceCalculationResult:
         validator=attr.validators.optional(attr.validators.in_(SentenceType))
     )
     """The most severe of DEATH, LWO, or LIFE among the sentences, or None if every
-    sentence has an end date. When it is set, the result has a path but no
-    projected dates."""
+    sentence has an end date. When it is set, the projected dates leave out the
+    ones that need a value this sentence type leaves undefined."""
 
     graph: DisplayGraph = attr.ib(validator=attr.validators.instance_of(DisplayGraph))
     """The sentence graph, for display."""
@@ -449,8 +451,9 @@ class SentenceCalculationResult:
     projected_dates: TrackedProjectedDates | None = attr.ib(
         validator=attr_validators.is_opt(TrackedProjectedDates)
     )
-    """The regime's projected dates, or None when there is no path or a sentence
-    has no end date."""
+    """The regime's projected dates, or None when there is no path. With a LIFE,
+    LWO, or DEATH sentence, the dates that need an end date (or, for LWO and
+    DEATH, a min term) are left out."""
 
     unapplied_earned_credits: list[UnappliedEarnedCredit] = attr.ib(
         validator=attr_validators.is_list_of(UnappliedEarnedCredit)

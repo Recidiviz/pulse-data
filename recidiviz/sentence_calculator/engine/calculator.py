@@ -91,8 +91,9 @@ def calculate_sentences(
             sentences=sentences,
             person=calculation_input.person,
             longest_path=longest_path,
+            most_severe_no_end_date_sentence_type=most_severe_no_end_date_sentence_type,
         )
-        if longest_path is not None and most_severe_no_end_date_sentence_type is None
+        if longest_path is not None
         else None
     )
     return SentenceCalculationResult(
@@ -239,10 +240,21 @@ def _calculate_projected_dates(
     sentences: Sequence[Sentence],
     person: Person,
     longest_path: TrackedLongestSentencePath,
+    most_severe_no_end_date_sentence_type: SentenceType | None,
 ) -> TrackedProjectedDates:
     """Returns the regime's projected dates, evaluated against values summed over
     the controlling path's sentences, the person's facts, and the latest PED
-    across all sentences. Only called when no sentence is DEATH, LWO, or LIFE."""
+    across all sentences.
+
+    A LIFE sentence never ends, so with one the values summed from max terms are
+    left undefined. An LWO or DEATH sentence also has no parole, so with one the
+    values summed from min terms are left undefined too, and the dates that need
+    any of them are left out (see evaluate_date_formulas). A sentence with no min
+    term, such as Nevada's life without parole (a LIFE sentence with an empty min
+    term), leaves the unadjusted min days undefined, so there's no BPED."""
+    has_max_terms = most_severe_no_end_date_sentence_type is None
+    has_min_terms = most_severe_no_end_date_sentence_type in (None, SentenceType.LIFE)
+    has_every_min_term = all(sentence.min_term != Term() for sentence in sentences)
     sentences_by_id = {s.sentence_id: s for s in sentences}
     path_terms = [
         longest_path.sentence_terms[sentence_id]
@@ -255,10 +267,16 @@ def _calculate_projected_dates(
     # jail_credit_days takes only the first path sentence's jail credit; the
     # other sums below still need the same fix.
     earliest_start_date = path_terms[0].start_date
-    unadjusted_max_days = tracked_sum(
-        [a.original_max_days for a in path_adjustments], "unadjusted_max_days"
+    unadjusted_max_days = (
+        tracked_sum(
+            [a.original_max_days for a in path_adjustments], "unadjusted_max_days"
+        )
+        if has_max_terms
+        else None
     )
-    adjusted_max_days = assert_type(longest_path.total_days, TrackedValue)
+    adjusted_max_days = (
+        assert_type(longest_path.total_days, TrackedValue) if has_max_terms else None
+    )
     # Only root sentences carry jail credit. That credit should be applied only
     # once, to the first sentence in the path.
     # TODO(NV-99): Right now, we get the earliest sentence BEFORE applying any jail
@@ -270,8 +288,12 @@ def _calculate_projected_dates(
         label="jail_credit_days",
         formula=first_jail_credit.label,
     )
-    good_time_days = tracked_sum(
-        [a.max_term_reduction_days for a in path_adjustments], "good_time_days"
+    good_time_days = (
+        tracked_sum(
+            [a.max_term_reduction_days for a in path_adjustments], "good_time_days"
+        )
+        if has_max_terms
+        else None
     )
     # The terms count from the RETRO date, so their whole years do too.
     # TODO(NV-99): This uses only the first path sentence's RETRO date, which is
@@ -280,23 +302,41 @@ def _calculate_projected_dates(
     retro_date = path_adjustments[0].retro_date
     context = DateCalculationContext(
         earliest_start_date=earliest_start_date,
-        unadjusted_min_days=tracked_sum(
-            [a.original_min_days for a in path_adjustments], "unadjusted_min_days"
+        unadjusted_min_days=(
+            tracked_sum(
+                [a.original_min_days for a in path_adjustments], "unadjusted_min_days"
+            )
+            if has_min_terms and has_every_min_term
+            else None
         ),
         unadjusted_max_days=unadjusted_max_days,
-        unadjusted_max_years=_whole_years(
-            days=unadjusted_max_days,
-            retro_date=retro_date,
-            regime=engine.regime,
-            label="unadjusted_max_years",
+        unadjusted_max_years=(
+            _whole_years(
+                days=unadjusted_max_days,
+                retro_date=retro_date,
+                regime=engine.regime,
+                label="unadjusted_max_years",
+            )
+            if unadjusted_max_days is not None
+            else None
         ),
-        adjusted_min_days=tracked_sum(
-            [a.adjusted_min_days for a in path_adjustments], "adjusted_min_days"
+        adjusted_min_days=(
+            tracked_sum(
+                [a.adjusted_min_days for a in path_adjustments], "adjusted_min_days"
+            )
+            if has_min_terms
+            else None
         ),
         adjusted_max_days=adjusted_max_days,
         jail_credit_days=jail_credit_days,
         good_time_days=good_time_days,
-        max_ped=assert_type(longest_path.max_ped, TrackedValue),
+        # max_ped is None only when a sentence has no PED or never starts, which takes a
+        # LIFE, LWO, or DEATH sentence. Without one, None would be a bug, so check it.
+        max_ped=(
+            assert_type(longest_path.max_ped, TrackedValue)
+            if has_max_terms
+            else longest_path.max_ped
+        ),
         person=person,
         sentences=[
             sentences_by_id[sentence_id]

@@ -342,6 +342,63 @@ class TestEvaluateDateFormulas(unittest.TestCase):
 
         self.assertEqual(["projected_expiration_date"], list(dates))
 
+    def test_dates_needing_an_undefined_value_are_left_out(self) -> None:
+        # The context has no max-term values, as with a LIFE sentence. The PEXD
+        # needs adjusted_max_days, and the parole review date needs the PEXD, so
+        # both are left out without raising. The PED needs only max_ped.
+        max_ped = TrackedValue.input(date(2026, 4, 19), "max_ped")
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "parole_review_date": [
+                    _date_rule(
+                        name="parole_review_date",
+                        when=None,
+                        formula="projected_expiration_date - 30",
+                        floor=None,
+                    )
+                ],
+                "parole_eligibility_date": [
+                    _date_rule(
+                        name="parole_eligibility_date",
+                        when=None,
+                        formula="max_ped",
+                        floor=None,
+                    )
+                ],
+            }
+        )
+
+        dates = evaluate_date_formulas(
+            regime=regime,
+            context=DateCalculationContext(
+                earliest_start_date=_EARLIEST_START_DATE,
+                unadjusted_min_days=TrackedValue.input(730, "unadjusted_min_days"),
+                unadjusted_max_days=None,
+                unadjusted_max_years=None,
+                adjusted_min_days=_ADJUSTED_MIN_DAYS,
+                adjusted_max_days=None,
+                jail_credit_days=TrackedValue.input(0, "jail_credit_days"),
+                good_time_days=None,
+                max_ped=max_ped,
+                person=_INELIGIBLE_PERSON,
+                sentences=[_VIOLENT_SENTENCE],
+            ),
+        )
+
+        self.assertEqual(
+            {
+                "parole_eligibility_date": TrackedValue(
+                    value=date(2026, 4, 19),
+                    label="parole_eligibility_date",
+                    sources=(max_ped,),
+                    rule_name="parole_eligibility_date",
+                    formula="max_ped",
+                ),
+            },
+            dates,
+        )
+
     def test_error_checking_conditions_names_the_date(self) -> None:
         """No calculation value can be missing today, so is_met is patched to
         raise the error a missing value would."""
