@@ -86,6 +86,7 @@ class ProductType(Enum):
     JII_OPPORTUNITIES_APP = "JII_OPPORTUNITIES_APP"
     LANTERN = "LANTERN"
     MILESTONES = "MILESTONES"
+    PAROLE_BOARD = "PAROLE_BOARD"
     PATHWAYS = "PATHWAYS"
     PUBLIC_PATHWAYS = "PUBLIC_PATHWAYS"
     PSI_CASE_INSIGHTS = "PSI_CASE_INSIGHTS"
@@ -151,6 +152,7 @@ class ProductType(Enum):
             ProductType.LANTERN,
             ProductType.MEETINGS,
             ProductType.MILESTONES,
+            ProductType.PAROLE_BOARD,
             ProductType.PATHWAYS,
             ProductType.PUBLIC_PATHWAYS,
             ProductType.PSI_CASE_INSIGHTS,
@@ -225,6 +227,10 @@ class ProductType(Enum):
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/workflows/client|/workflows/residents')"
         elif self == ProductType.MILESTONES:
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/workflows/milestones')"
+        elif self == ProductType.PAROLE_BOARD:
+            path_filter = (
+                f"REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/')"
+            )
         elif self == ProductType.PATHWAYS:
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/system')"
         elif self == ProductType.PUBLIC_PATHWAYS:
@@ -319,6 +325,8 @@ class ProductType(Enum):
         product is ungated for all states."""
         if self == ProductType.MILESTONES:
             return [StateCode.US_CA]
+        if self == ProductType.PAROLE_BOARD:
+            return [StateCode.US_CO, StateCode.US_ID]
         return None
 
     @property
@@ -344,6 +352,8 @@ class ProductType(Enum):
             return ["meetings_supervision", "meetings_facilities"]
         if self == ProductType.MILESTONES:
             return ["workflows", "workflows_supervision"]
+        if self == ProductType.PAROLE_BOARD:
+            return ["parole"]
         if self == ProductType.PATHWAYS:
             return [
                 "system_liberty_to_prison",
@@ -458,6 +468,8 @@ class ProductType(Enum):
                 RosterPredefinedRoles.SUPERVISION_LEADERSHIP.value.lower(),
                 RosterPredefinedRoles.SUPERVISION_REGIONAL_LEADERSHIP.value.lower(),
             ]
+        if self == ProductType.PAROLE_BOARD:
+            return [RosterPredefinedRoles.PAROLE_BOARD_STAFF.value.lower()]
         return []
 
     @property
@@ -549,8 +561,9 @@ class ProductType(Enum):
             supported_states_str = ", ".join(
                 [f"'{state.value}'" for state in self.supported_states]
             )
+            # Auth0 logs store state codes in lowercase, e.g. us_co.
             conditions.append(
-                f"{table_prefix_str}state_code IN ({supported_states_str})"
+                f"UPPER({table_prefix_str}state_code) IN ({supported_states_str})"
             )
 
         # Append conditions for product roster routes and feature variants

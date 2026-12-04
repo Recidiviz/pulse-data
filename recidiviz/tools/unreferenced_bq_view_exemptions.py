@@ -332,6 +332,10 @@ PERMANENT_UNREFERENCED_ADDRESSES_TO_KEEP: dict[BigQueryAddress, str] = {
         "Union view for milestones segment events. Kept for potential future use. "
         "(Mayuka Sarukkai, 2025-12-29)"
     ),
+    BigQueryAddress.from_str("segment_events.all_parole_board_segment_events"): (
+        "Union view for parole board segment events. Kept for potential future use. "
+        "(Kevin Ruffin, 2026-11-18)"
+    ),
     BigQueryAddress.from_str("segment_events.all_pathways_segment_events"): (
         "Union view for pathways segment events. Kept for potential future use. "
         "(Mayuka Sarukkai, 2025-01-06)"
