@@ -1,0 +1,408 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in
+# `view_custody_classification_assessments` to the corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  formType: STRING
+  formSex: STRING
+  formId: STRING
+  inmateNumber: STRING
+  testDate: DATE
+  reasonForClassificationCode: STRING
+  violentScore: STRING
+  seriousScore: STRING
+  nonseriousScore: STRING
+  scoreRisk: STRING
+  scoreCustody: STRING
+  dcsScoreVersion: STRING
+  factoredCustodyLevelCode: STRING
+  finalCustodyCode: STRING
+  protectiveCustodyCode: STRING
+  newMaxCriteria: STRING
+  dispositionCompleted: STRING
+  approvalLevel: STRING
+  approvedCustodyCode: STRING
+  overrideCustodyCode: STRING
+  approvalDate: DATE
+  q1: STRING
+  q2a: STRING
+  q2b: STRING
+  q2c: STRING
+  q3: STRING
+  q4: STRING
+  q5: STRING
+  q6: STRING
+  q7: STRING
+  q8: STRING
+  q9: STRING
+  q10: STRING
+  q11: STRING
+  q12: STRING
+  q13: STRING
+  q14: STRING
+  q15: STRING
+  q16a: STRING
+  q16b: STRING
+  q16c: STRING
+  q16d: STRING
+  q17a: STRING
+  q17b: STRING
+  q17c: STRING
+  q17d: STRING
+  q18: STRING
+  q19: STRING
+  q20: STRING
+  q21: STRING
+  q2: STRING
+  q3a: STRING
+  q3b: STRING
+  q3c: STRING
+  q16: STRING
+  q17: STRING
+  q18a: STRING
+  q18b: STRING
+  q18c: STRING
+  q18d: STRING
+  q19a: STRING
+  q19b: STRING
+  q19c: STRING
+  q22: STRING
+  q23: STRING
+  q24: STRING
+  q1a: STRING
+  q1b: STRING
+  q1c: STRING
+  q2d: STRING
+  q23a: STRING
+  q23b: STRING
+  q23c: STRING
+  q23d: STRING
+  q23e: STRING
+  q24a: STRING
+  q24b: STRING
+  q24c: STRING
+  q24d: STRING
+  q24e: STRING
+  q24f: STRING
+  q24g: STRING
+  q25: STRING
+  q26: STRING
+  q27: STRING
+  q28: STRING
+  q21a: STRING
+  q21b: STRING
+  q21c: STRING
+  q21d: STRING
+  q22a: STRING
+  q22b: STRING
+  q22c: STRING
+  q22d: STRING
+  q26a: STRING
+  q26b: STRING
+  q26c: STRING
+  q26d: STRING
+  q26e: STRING
+  q26f: STRING
+  q26g: STRING
+  q27a: STRING
+  q27b: STRING
+  q29a: STRING
+  q29b: STRING
+  q29c: STRING
+  q29d: STRING
+  q29e: STRING
+  q29f: STRING
+  q30a: STRING
+  q30b: STRING
+  q30c: STRING
+  q30d: STRING
+  q30e: STRING
+  q30f: STRING
+  q30g: STRING
+  q30h: STRING
+  q30i: STRING
+  q31a: STRING
+  q31b: STRING
+  q31c: STRING
+  q31d: STRING
+  q31e: STRING
+  q31f: STRING
+  q31g: STRING
+  q31h: STRING
+  q31i: STRING
+  q31j: STRING
+  q31k: STRING
+  q31l: STRING
+  q32a: STRING
+  q32b: STRING
+  q32c: STRING
+  q32d: STRING
+  q32e: STRING
+  q32f: STRING
+  q32g: STRING
+  q32h: STRING
+  q32i: STRING
+  q33a: STRING
+  q33b: STRING
+  q33c: STRING
+  q34a: STRING
+  q34b: STRING
+  q34c: STRING
+  q29Max1Aa: STRING
+  q29Max1Ab: STRING
+  q29Max1Ac: STRING
+  q29Max1Ad: STRING
+  q29Max1Ae: STRING
+  q29Max1Af: STRING
+  q29Max1Ba: STRING
+  q29Max1Bb: STRING
+  q29Max1Bc: STRING
+  q29Max1Bd: STRING
+  q29Max1Be: STRING
+  q29Max1Bf: STRING
+  q29Max1Bg: STRING
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: inmateNumber
+          id_type: $literal("US_NE_ID_NBR")
+    assessments:
+      - StateAssessment:
+          external_id:
+            $concat:
+              $values:
+                - formType
+                - formSex
+                - formId
+          assessment_class: $literal_enum(StateAssessmentClass.RISK)
+          assessment_type: $literal_enum(StateAssessmentType.NE_CUSTODY_CLASS)
+          assessment_subtype:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $values:
+                    - formType
+                    - reasonForClassificationCode
+                  $include_nulls: False
+              $mappings:
+                StateAssessmentSubtype.INITIAL:
+                  - "INITIAL"
+                  - "INITIAL-Scheduled"
+                  - "INITIAL-Significant Event"
+                StateAssessmentSubtype.REASSESSMENT:
+                  - "RECLASSIFICATION"
+                  - "RECLASSIFICATION-Scheduled"
+                  - "RECLASSIFICATION-Significant Event"
+          assessment_date: testDate
+          # assessment_score stays empty: the Institutional Risk Assessment produces
+          # three scores (violentScore, seriousScore, nonseriousScore) and no total.
+          # All three are in assessment_metadata.
+          # NE's minimum levels (3A, 3B) map to LOW and its community levels (4A, 4B)
+          # to MINIMUM, because StateAssessmentLevel ranks MINIMUM below LOW.
+          assessment_level:
+            $enum_mapping:
+              $raw_text: factoredCustodyLevelCode
+              $mappings:
+                StateAssessmentLevel.MAXIMUM:
+                  - "1A" # Maximum 1A
+                  - "1B" # Maximum 1B
+                  - "1X" # Maximum
+                StateAssessmentLevel.MEDIUM:
+                  - "2X" # Medium
+                StateAssessmentLevel.LOW:
+                  - "3A" # Minimum A
+                  - "3B" # Minimum B
+                StateAssessmentLevel.MINIMUM:
+                  - "4A" # Community A
+                  - "4B" # Community B
+          # The level the final approver set, when it differs from the factored level.
+          # The level mapping must match assessment_level above.
+          assessment_override_level:
+            $enum_mapping:
+              $raw_text: overrideCustodyCode
+              $mappings:
+                StateAssessmentLevel.MAXIMUM:
+                  - "1A" # Maximum 1A
+                  - "1B" # Maximum 1B
+                  - "1X" # Maximum
+                StateAssessmentLevel.MEDIUM:
+                  - "2X" # Medium
+                StateAssessmentLevel.LOW:
+                  - "3A" # Minimum A
+                  - "3B" # Minimum B
+                StateAssessmentLevel.MINIMUM:
+                  - "4A" # Community A
+                  - "4B" # Community B
+          # approvalLevel and approvalDate are set only on forms whose final approver
+          # has decided them. NE records no denials: an approver who disagrees sets a
+          # different custody level instead.
+          assessment_decision:
+            $conditional:
+              - $if:
+                  $not_null: approvalDate
+                $then:
+                  $enum_mapping:
+                    $raw_text: approvalLevel
+                    $mappings:
+                      StateAssessmentDecision.APPROVED:
+                        - "ICC" # Institutional Classification Committee
+                        - "W" # Warden
+                        - "DD" # Assistant deputy director-classification
+          assessment_decision_date: approvalDate
+          assessment_metadata:
+            $normalized_values_json_dict:
+              formType: formType
+              formSex: formSex
+              reasonForClassificationCode: reasonForClassificationCode
+              violentScore: violentScore
+              seriousScore: seriousScore
+              nonseriousScore: nonseriousScore
+              scoreRisk: scoreRisk
+              scoreCustody: scoreCustody
+              dcsScoreVersion: dcsScoreVersion
+              factoredCustodyLevelCode: factoredCustodyLevelCode
+              finalCustodyCode: finalCustodyCode
+              protectiveCustodyCode: protectiveCustodyCode
+              newMaxCriteria: newMaxCriteria
+              dispositionCompleted: dispositionCompleted
+              approvalLevel: approvalLevel
+              approvedCustodyCode: approvedCustodyCode
+              q1: q1
+              q2a: q2a
+              q2b: q2b
+              q2c: q2c
+              q3: q3
+              q4: q4
+              q5: q5
+              q6: q6
+              q7: q7
+              q8: q8
+              q9: q9
+              q10: q10
+              q11: q11
+              q12: q12
+              q13: q13
+              q14: q14
+              q15: q15
+              q16a: q16a
+              q16b: q16b
+              q16c: q16c
+              q16d: q16d
+              q17a: q17a
+              q17b: q17b
+              q17c: q17c
+              q17d: q17d
+              q18: q18
+              q19: q19
+              q20: q20
+              q21: q21
+              q2: q2
+              q3a: q3a
+              q3b: q3b
+              q3c: q3c
+              q16: q16
+              q17: q17
+              q18a: q18a
+              q18b: q18b
+              q18c: q18c
+              q18d: q18d
+              q19a: q19a
+              q19b: q19b
+              q19c: q19c
+              q22: q22
+              q23: q23
+              q24: q24
+              q1a: q1a
+              q1b: q1b
+              q1c: q1c
+              q2d: q2d
+              q23a: q23a
+              q23b: q23b
+              q23c: q23c
+              q23d: q23d
+              q23e: q23e
+              q24a: q24a
+              q24b: q24b
+              q24c: q24c
+              q24d: q24d
+              q24e: q24e
+              q24f: q24f
+              q24g: q24g
+              q25: q25
+              q26: q26
+              q27: q27
+              q28: q28
+              q21a: q21a
+              q21b: q21b
+              q21c: q21c
+              q21d: q21d
+              q22a: q22a
+              q22b: q22b
+              q22c: q22c
+              q22d: q22d
+              q26a: q26a
+              q26b: q26b
+              q26c: q26c
+              q26d: q26d
+              q26e: q26e
+              q26f: q26f
+              q26g: q26g
+              q27a: q27a
+              q27b: q27b
+              q29a: q29a
+              q29b: q29b
+              q29c: q29c
+              q29d: q29d
+              q29e: q29e
+              q29f: q29f
+              q30a: q30a
+              q30b: q30b
+              q30c: q30c
+              q30d: q30d
+              q30e: q30e
+              q30f: q30f
+              q30g: q30g
+              q30h: q30h
+              q30i: q30i
+              q31a: q31a
+              q31b: q31b
+              q31c: q31c
+              q31d: q31d
+              q31e: q31e
+              q31f: q31f
+              q31g: q31g
+              q31h: q31h
+              q31i: q31i
+              q31j: q31j
+              q31k: q31k
+              q31l: q31l
+              q32a: q32a
+              q32b: q32b
+              q32c: q32c
+              q32d: q32d
+              q32e: q32e
+              q32f: q32f
+              q32g: q32g
+              q32h: q32h
+              q32i: q32i
+              q33a: q33a
+              q33b: q33b
+              q33c: q33c
+              q34a: q34a
+              q34b: q34b
+              q34c: q34c
+              q29Max1Aa: q29Max1Aa
+              q29Max1Ab: q29Max1Ab
+              q29Max1Ac: q29Max1Ac
+              q29Max1Ad: q29Max1Ad
+              q29Max1Ae: q29Max1Ae
+              q29Max1Af: q29Max1Af
+              q29Max1Ba: q29Max1Ba
+              q29Max1Bb: q29Max1Bb
+              q29Max1Bc: q29Max1Bc
+              q29Max1Bd: q29Max1Bd
+              q29Max1Be: q29Max1Be
+              q29Max1Bf: q29Max1Bf
+              q29Max1Bg: q29Max1Bg

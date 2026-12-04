@@ -1649,6 +1649,7 @@ EXPECTED_DATAFLOW_OUTPUT_TABLES = [
     "us_ne_ingest_view_results.ORAS_assessments",
     "us_ne_ingest_view_results.ORAS_prerelease_assessments",
     "us_ne_ingest_view_results.address_periods",
+    "us_ne_ingest_view_results.custody_classification_assessments",
     "us_ne_ingest_view_results.employment_periods",
     "us_ne_ingest_view_results.facility_clinical_program_assignments",
     "us_ne_ingest_view_results.facility_nonclinical_program_assignments",
