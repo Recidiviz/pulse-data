@@ -234,11 +234,25 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--rule)
             <td>None.</td>
           </tr>
           <tr>
-            <td>Outcomes (dismissed / not guilty)</td>
-            <td><code>non_dismissed_incarceration_incidents</code> filter</td>
-            <td>Outcome types are sanctions only (privilege loss, good time loss, …); no dismissal type</td>
-            <td><span class="pill verify-p">Verify</span></td>
-            <td>Check whether AZ records not-guilty or dismissed findings; if so, map them so they don't count as violence.</td>
+            <td>Finding (found guilty)</td>
+            <td><code>non_dismissed_incarceration_incidents</code> filter, so every metric's incidents</td>
+            <td class="num">79,514 of 211,357 since Nov 2023 not found guilty, all kept by the filter</td>
+            <td><span class="pill needed-p">Needed</span></td>
+            <td>The finding is in <code>incident_metadata.decision</code>, and 109,924 incidents have no outcome row. Map <code>decision</code> into an outcome on every incident: NOT GUILTY to NOT_GUILTY, DISMISS and ENTERED IN ERROR to DISMISSED, REFER TO DHO and REMAND FOR RE-HEARING to PENDING; AZ decides INFORMAL RESOLUTION (AZ-702).</td>
+          </tr>
+          <tr>
+            <td>Offense code</td>
+            <td>Misconduct categorization notebook</td>
+            <td class="num">210,863 of 211,357 in <code>incident_metadata.rule_violation_code</code>; 74 codes</td>
+            <td><span class="pill verify-p">Later</span></td>
+            <td>None; already ingested.</td>
+          </tr>
+          <tr>
+            <td><code>incident_severity_raw_text</code></td>
+            <td>Misconduct categorization notebook (status quo categories and names)</td>
+            <td class="num">210,863 of 211,357 set</td>
+            <td><span class="pill verify-p">Later</span></td>
+            <td>None.</td>
           </tr>
           <tr class="group"><td colspan="5">Other entities</td></tr>
           <tr>
@@ -311,5 +325,5 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--rule)
     </div>
   </section>
 
-  <footer>Source: <code>recidiviz-staging.us_az_normalized_state</code> and <code>sessions</code>, queried 2026-11-03. Requirements follow <code>approved_assessment_events</code>, <code>classification_score_violence_by_assessment</code>, and the violence model views in #110752 and #110836.</footer>
+  <footer>Source: <code>recidiviz-staging.us_az_normalized_state</code> and <code>sessions</code>, queried 2026-11-03; the finding, offense code and <code>incident_severity_raw_text</code> rows queried 2026-11-24. Requirements follow <code>approved_assessment_events</code>, <code>classification_score_violence_by_assessment</code>, and the violence model views in #110752 and #110836.</footer>
 </main>

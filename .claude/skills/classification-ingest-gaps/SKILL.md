@@ -55,8 +55,8 @@ Use these pills and only these:
 | Pill | Use when |
 |---|---|
 | Blocker | The field is empty or wrong and every downstream metric that needs it shows nothing for the state. Today: `assessment_decision` not APPROVED, `is_violent` never set. |
-| Needed | Empty, but only some metrics need it, or the value is already in `assessment_metadata` and only needs mapping (override level, subtype). |
-| Verify | Populated, but something looks off: out-of-range dates, no dismissal outcomes, scales that disagree. |
+| Needed | Empty, but only some metrics need it, or the value is already in `assessment_metadata` or `incident_metadata` and only needs mapping (override level, subtype, the incident finding). |
+| Verify | Populated, but something looks off: out-of-range dates, scales that disagree. |
 | Later | Not used by any current metric. |
 | Ready | Populated well enough for every metric that reads it. |
 
@@ -66,6 +66,30 @@ change the state doesn't need and renumber, and update the "Metric by metric" ta
 "blocked by" column to match. If nothing is blocked, say so in the first section's
 heading, e.g. "Nothing blocks [State]; two fields need checking", and keep the
 blocker cards only for Needed or Verify items.
+
+Three incident rows need more than a population count:
+
+- **Finding (found guilty).** Every metric reads incidents through
+  `sessions.non_dismissed_incarceration_incidents`, which drops only incidents whose
+  typed outcomes are all DISMISSED or NOT_GUILTY. Having dismissal outcomes doesn't
+  mean the filter works: incidents with no outcome row stay in. Use the outcome
+  coverage query and, if `incident_metadata` has a finding key, the finding query.
+  Mark the row **Needed** when non-guilty findings are still in the view, and give the
+  mapping from each finding value to an outcome type in the Action cell (AZ:
+  `decision`, with 38% of incidents not found guilty). Mark it **Verify** when the
+  state has no finding key and most incidents have no outcome row, since nothing
+  then shows whether a finding is recorded. Mark it **Ready** when the state's ingest
+  view already keeps only guilty findings (MI) or the finding query shows no
+  non-guilty values in the view.
+- **Offense code** and **`incident_severity_raw_text`.** No current metric reads
+  them, but the misconduct categorization notebook needs both, so list them with the
+  **Later** pill and their coverage. Name the metadata key the code is in. If no code
+  key exists, the Action is to ingest one, so the notebook doesn't recover codes by
+  matching names.
+- **Records that aren't incidents.** If the external id prefix query shows a prefix
+  whose rows have no date (MI's `RESTRICTION-*`), add a bullet under "Things to know
+  before mapping" with the count and what the records are, and don't count them in
+  any other row's numbers.
 
 ## Step 5: Write the violence definition section
 

@@ -74,6 +74,87 @@ WHERE incident_date BETWEEN DATE_SUB("{TODAY}", INTERVAL 3 YEAR) AND "{TODAY}"
 GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 10
 ```
 
+Records that aren't incidents. Some states load other records into the incident
+table (MI loads restrictions as `RESTRICTION-*` incidents with no date, metadata or
+severity). A prefix whose rows have no date is one of these:
+
+```sql
+SELECT
+  IFNULL(REGEXP_EXTRACT(external_id, r"^([A-Za-z_]+)[-_]"), "(no prefix)") AS external_id_prefix,
+  COUNT(*) AS incidents,
+  COUNTIF(incident_date IS NULL) AS no_date,
+  COUNTIF(incident_metadata IS NULL) AS no_metadata,
+  COUNTIF(incident_severity_raw_text IS NULL) AS no_severity_raw_text
+FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident`
+GROUP BY 1 ORDER BY 2 DESC LIMIT 10
+```
+
+Incident metadata keys. Look for a finding (a key like `decision`, `disposition`,
+`finding` or `verdict`) and an offense code (a key like `rule_violation_code` or
+`OFFENSE_CODE_LIST`):
+
+```sql
+SELECT key, COUNT(*) AS incidents
+FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident`,
+UNNEST(REGEXP_EXTRACT_ALL(incident_metadata, r"\"([A-Z_a-z0-9]+)\":")) AS key
+WHERE incident_date BETWEEN DATE_SUB("{TODAY}", INTERVAL 3 YEAR) AND "{TODAY}"
+GROUP BY 1 ORDER BY 2 DESC
+```
+
+Whether the outcomes record the finding. `non_dismissed_incarceration_incidents`
+drops only incidents whose typed outcomes are all DISMISSED or NOT_GUILTY, so an
+incident with no outcome row, or only INTERNAL_UNKNOWN outcomes, stays in:
+
+```sql
+WITH outcomes AS (
+  SELECT incarceration_incident_id,
+    LOGICAL_AND(IFNULL(outcome_type, "INTERNAL_UNKNOWN") = "INTERNAL_UNKNOWN") AS only_unknown
+  FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident_outcome`
+  GROUP BY 1
+)
+SELECT
+  CASE
+    WHEN o.incarceration_incident_id IS NULL THEN "no outcome row"
+    WHEN o.only_unknown THEN "only INTERNAL_UNKNOWN"
+    ELSE "typed outcome"
+  END AS outcome_coverage,
+  COUNT(*) AS incidents,
+  COUNTIF(v.incarceration_incident_id IS NOT NULL) AS in_non_dismissed_view
+FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident` i
+LEFT JOIN outcomes o USING (incarceration_incident_id)
+LEFT JOIN `recidiviz-staging.sessions.non_dismissed_incarceration_incidents_materialized` v
+  ON v.state_code = "{STATE}" AND v.incarceration_incident_id = i.incarceration_incident_id
+WHERE i.incident_date BETWEEN DATE_SUB("{TODAY}", INTERVAL 3 YEAR) AND "{TODAY}"
+GROUP BY 1 ORDER BY 2 DESC
+```
+
+If a finding key exists, count its values against the view (replace
+`<FINDING_KEY>`). Any value other than a guilty finding with incidents still in
+the view means the outcomes don't carry the finding:
+
+```sql
+SELECT
+  JSON_VALUE(i.incident_metadata, "$.<FINDING_KEY>") AS finding,
+  COUNT(*) AS incidents,
+  COUNTIF(v.incarceration_incident_id IS NOT NULL) AS in_non_dismissed_view
+FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident` i
+LEFT JOIN `recidiviz-staging.sessions.non_dismissed_incarceration_incidents_materialized` v
+  ON v.state_code = "{STATE}" AND v.incarceration_incident_id = i.incarceration_incident_id
+WHERE i.incident_date BETWEEN DATE_SUB("{TODAY}", INTERVAL 3 YEAR) AND "{TODAY}"
+GROUP BY 1 ORDER BY 2 DESC
+```
+
+If an offense code key exists, count how often it is populated (replace
+`<CODE_KEY>`):
+
+```sql
+SELECT COUNT(*) AS incidents,
+  COUNTIF(IFNULL(JSON_VALUE(incident_metadata, "$.<CODE_KEY>"), "") != "") AS with_code,
+  COUNT(DISTINCT JSON_VALUE(incident_metadata, "$.<CODE_KEY>")) AS distinct_codes
+FROM `recidiviz-staging.{state}_normalized_state.state_incarceration_incident`
+WHERE incident_date BETWEEN DATE_SUB("{TODAY}", INTERVAL 3 YEAR) AND "{TODAY}"
+```
+
 ## 4. Violence definition inputs
 
 The most common incident types in the most severe class:
