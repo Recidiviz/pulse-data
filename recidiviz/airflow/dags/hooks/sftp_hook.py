@@ -35,7 +35,7 @@ HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 # Projects where SFTP connections only offer the classical algorithms in the NSA's
 # CNSA 1.0 suite, which the NSA's December 2026 advisory names as the interim choice
 # for servers that have no post-quantum key exchange.
-CNSA_1_0_PROJECTS = {GCP_PROJECT_STAGING}
+CNSA_1_0_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 
 # CNSA 1.0 allows ECDH on P-384 and Diffie-Hellman with a modulus of at least 3072
 # bits; group 16 is 4096 bits.

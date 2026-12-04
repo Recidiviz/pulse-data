@@ -558,7 +558,22 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         self.assertIn("hmac-sha2-256", transport.preferred_macs)
         self.assertIn("hmac-sha1", transport.preferred_macs)
 
-    def test_get_conn_offers_default_algorithms_in_production(self) -> None:
+    def test_get_conn_offers_only_cnsa_1_0_algorithms_in_production(self) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_PRODUCTION
+
+        transport = self._connect_with_real_transport(
+            transport_kwargs=_TRANSPORT_KWARGS
+        )
+
+        self.assertEqual(
+            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
+            transport.preferred_kex,
+        )
+        self.assertEqual(
+            ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
+        )
+
+    def test_get_conn_offers_default_algorithms_in_other_projects(self) -> None:
         transport = self._connect_with_real_transport(
             transport_kwargs=_TRANSPORT_KWARGS
         )
