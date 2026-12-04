@@ -21,6 +21,7 @@ import unittest
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
+    DisciplineRecords,
     SentenceCalculationInput,
     SentenceStatus,
     SentenceType,
@@ -36,6 +37,8 @@ from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
     UsNvSentenceInputRow,
 )
+
+_AS_OF_DATE = datetime.date(2026, 11, 30)
 
 
 class UsNvResidentInputsTest(unittest.TestCase):
@@ -126,9 +129,11 @@ class UsNvResidentInputsTest(unittest.TestCase):
                 ],
                 law_regime_id="SB_413",
                 person=NevadaPerson(),
+                as_of_date=_AS_OF_DATE,
+                discipline_records=DisciplineRecords(earning_stops=[], forfeitures=[]),
                 earned_credit_history=None,
             ),
-            resident.build_calculation_input(),
+            resident.build_calculation_input(as_of_date=_AS_OF_DATE),
         )
 
     def test_aggregate_replaces_the_sentences_inside_it(self) -> None:
@@ -256,9 +261,11 @@ class UsNvResidentInputsTest(unittest.TestCase):
                 ],
                 law_regime_id="SB_413",
                 person=NevadaPerson(),
+                as_of_date=_AS_OF_DATE,
+                discipline_records=DisciplineRecords(earning_stops=[], forfeitures=[]),
                 earned_credit_history=None,
             ),
-            resident.build_calculation_input(),
+            resident.build_calculation_input(as_of_date=_AS_OF_DATE),
         )
 
     def test_sentence_with_two_parents_raises(self) -> None:
@@ -335,7 +342,7 @@ class UsNvResidentInputsTest(unittest.TestCase):
             r"^Sentence \[33\] is consecutive to more than one sentence "
             r"\(\[31\], \[32\]\), but the calculator takes one parent\.$",
         ):
-            resident.build_calculation_input()
+            resident.build_calculation_input(as_of_date=_AS_OF_DATE)
 
     def test_sentence_without_sentence_type_raises(self) -> None:
         resident = UsNvResidentInputs(
@@ -373,7 +380,7 @@ class UsNvResidentInputsTest(unittest.TestCase):
             r"^Sentence \[41\] has no sentence type, so its dates can't be "
             r"calculated\.$",
         ):
-            resident.build_calculation_input()
+            resident.build_calculation_input(as_of_date=_AS_OF_DATE)
 
     def test_every_sentence_status_gets_a_calculator_status(self) -> None:
         expected_calculator_statuses = {
@@ -432,6 +439,8 @@ class UsNvResidentInputsTest(unittest.TestCase):
 
             self.assertEqual(
                 expected_calculator_status,
-                resident.build_calculation_input().sentences[0].status,
+                resident.build_calculation_input(as_of_date=_AS_OF_DATE)
+                .sentences[0]
+                .status,
                 status,
             )

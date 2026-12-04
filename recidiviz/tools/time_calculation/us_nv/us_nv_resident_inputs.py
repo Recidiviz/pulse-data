@@ -24,6 +24,7 @@ from recidiviz.common import attr_validators
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
+    DisciplineRecords,
     Sentence,
     SentenceCalculationInput,
     SentenceStatus,
@@ -177,9 +178,11 @@ class UsNvResidentInputs:
         inside an aggregate, since NDOC serves an aggregate as one sentence."""
         return [r for r in self.sentence_rows if r.aggregate_sentence_id is None]
 
-    def build_calculation_input(self) -> SentenceCalculationInput:
+    def build_calculation_input(
+        self, *, as_of_date: datetime.date
+    ) -> SentenceCalculationInput:
         """Returns the SB 413 calculator input for the resident's calculated
-        sentence rows.
+        sentence rows, calculated as of as_of_date, the date of the sentence data.
 
         A sentence consecutive to a sentence inside an aggregate is made
         consecutive to the aggregate instead, since the calculator never sees
@@ -206,6 +209,10 @@ class UsNvResidentInputs:
             ],
             law_regime_id=US_NV_LAW_REGIME_ID,
             person=NevadaPerson(),
+            as_of_date=as_of_date,
+            # Nevada's sanctions and forfeitures aren't read yet, like its earned
+            # credits.
+            discipline_records=DisciplineRecords(earning_stops=[], forfeitures=[]),
             earned_credit_history=None,
         )
 
