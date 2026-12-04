@@ -40,6 +40,9 @@ from recidiviz.calculator.query.state.views.tasks.tasks_schemas import (
 from recidiviz.calculator.query.state.views.workflows.firestore.opportunity_record_query_fragments import (
     current_employment_case_notes,
 )
+from recidiviz.common.constants.state.state_employment_period import (
+    StateEmploymentPeriodEmploymentStatus,
+)
 from recidiviz.common.constants.state.state_supervision_period import (
     StateSupervisionLevel,
 )
@@ -961,15 +964,39 @@ def _us_tx_initcap_keeping_acronyms_sql(column: str) -> str:
     return expression
 
 
+def _us_tx_employment_note_body_sql() -> str:
+    """Returns a SQL expression over state_employment_period columns giving the body
+    of a US_TX employment case note. Jobs read "Employed", a period with no usable
+    employer name reads "Employer not listed", and every other employment_status
+    shows in sentence case with spaces for underscores, so UNABLE_TO_WORK becomes
+    "Unable to work".
+    """
+    internal_unknown = StateEmploymentPeriodEmploymentStatus.INTERNAL_UNKNOWN.value
+    # Jobs don't show the work schedule because ingest derives full- or part-time
+    # from TPINCOME hours, which TX hasn't confirmed are weekly (OBT-52807).
+    return f"""CASE
+    WHEN employer_name IS NOT NULL THEN "Employed"
+    WHEN employment_status = "{internal_unknown}" THEN "Employer not listed"
+    ELSE CONCAT(
+        UPPER(SUBSTR(employment_status, 1, 1)),
+        LOWER(REPLACE(SUBSTR(employment_status, 2), "_", " "))
+    )
+END"""
+
+
 def us_tx_current_employment_case_notes(*, fallback_population_cte: str) -> str:
     """Returns a SQL fragment selecting current employment periods as case notes.
 
-    Produces one row per employment period open today, plus a "No records found"
-    fallback row for every person in fallback_population_cte with no open
-    employment period. For example (columns abridged):
+    Produces one row per employment period open today whose status isn't
+    Terminated, plus a "No records found" fallback row for every person in
+    fallback_population_cte with no such period. Jobs show the employer as the
+    title. Other periods have no title, so the frontend shows only the body. For
+    example (columns abridged):
 
         person_id,criteria,note_title,note_body
-        123,Current Employment,Lone Star Welding LLC,Active
+        123,Current Employment,Lone Star Welding LLC,Employed
+        234,Current Employment,,Unemployed
+        345,Current Employment,,Alternate income source
         456,Current Employment,No records found,If this is inconsistent with OIMS...
 
     Args:
@@ -983,8 +1010,13 @@ def us_tx_current_employment_case_notes(*, fallback_population_cte: str) -> str:
     current_employment_query = current_employment_case_notes(
         state_code=StateCode.US_TX,
         criteria=criteria,
-        note_title_expression=f'IFNULL({_us_tx_initcap_keeping_acronyms_sql("employer_name")}, "Unknown Employer")',
-        note_body_expression='IFNULL(INITCAP(employment_status_raw_text), "Unknown")',
+        note_title_expression=_us_tx_initcap_keeping_acronyms_sql("employer_name"),
+        note_body_expression=_us_tx_employment_note_body_sql(),
+        # A Terminated status means the period ended, even when its end date is
+        # missing because ingest dropped a mistyped year (such as 4202) or is still in
+        # the future. TPINCOME raw text is only an income type ID, so it never starts
+        # with TERMINATED.
+        additional_where_clause='AND NOT STARTS_WITH(employment_status_raw_text, "TERMINATED")',
     )
     current_employment_subquery = f"""(
 {fix_indent(current_employment_query, indent_level=8)}
