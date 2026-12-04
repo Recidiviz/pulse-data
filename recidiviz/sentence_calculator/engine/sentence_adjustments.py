@@ -323,7 +323,7 @@ def calculate_sentence_adjustment(
         applied_credits = None
         recorded_min_credits = None
         recorded_max_credits = None
-        # TODO(OBT-57268): Apply the regime's earning delay when every credit is
+        # TODO(OBT-58462): Apply the regime's earning delay when every credit is
         # projected from the start. Today a delay reaches only the ledger.
         if regime.earning_stops is not None and (
             last_synced_date > start_date.value
