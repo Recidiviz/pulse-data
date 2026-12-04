@@ -1171,3 +1171,195 @@ def us_tx_recent_drug_screen_case_notes(*, fallback_population_cte: str) -> str:
         USING(person_id)
     WHERE has_screens.person_id IS NULL
     """
+
+
+# VLTN_CURR_HIST_FLG STATUS values (violation_metadata.ViolationStatus) for a violation
+# record TDCJ has closed. Every other status is an open violation.
+US_TX_CLOSED_VIOLATION_STATUSES = [
+    "INACTIVE VIOLATION",
+    "INACTIVE SHELL VIOLATION",
+    "LEGACY HISTORY VIOLATION",
+]
+
+_US_TX_OPEN_VIOLATIONS_CRITERIA = "Open Violations"
+_US_TX_RECENT_CLOSED_VIOLATIONS_CRITERIA = "Most Recent Closed Violations"
+# After-hours EM alerts can add dozens of closed violations a year for one client.
+_US_TX_RECENT_CLOSED_VIOLATIONS_CASE_NOTES_COUNT = 5
+
+
+def us_tx_violation_case_notes(*, fallback_population_cte: str) -> str:
+    """Returns a SQL fragment selecting violations from each client's current release
+    onto supervision as case notes, sourced from normalized_state.
+
+    Produces one row per open violation, under "Open Violations", and one row for each
+    of the client's latest _US_TX_RECENT_CLOSED_VIOLATIONS_CASE_NOTES_COUNT closed
+    violations dated in the past 12 months, under "Most Recent Closed Violations". Each
+    section also gets a "No records found" fallback row for every
+    person in fallback_population_cte with no violation in it. The current release is
+    the TDCJ release of the client's open supervision period, so violations from
+    earlier terms are left out, as they are in OIMS. For example:
+
+        person_id,criteria,note_title,note_body,event_date
+        123,Open Violations,Violation (VR 00000001),Offense against state laws | Recommendation: Continue Supervision - Pending Indictment/Complaint,2026-09-02
+        123,Most Recent Closed Violations,Violation (VR 00000002),Special condition | Recommendation: Interventions,2026-08-19
+        123,Most Recent Closed Violations,After-hours violation (VR 00000003),Reside in an approved place | Decision: Issue Warrant,2026-10-14
+        456,Open Violations,No records found,If this is inconsistent with OIMS...
+
+    Args:
+        fallback_population_cte: Name of a CTE that covers the clients surfaced
+            for an opportunity. Only people in this population with no violation in
+            a section get that section's "No records found" fallback row. Should be
+            the same CTE name passed as filtered_tes_cte to
+            array_agg_case_notes_by_person_id for this view.
+    """
+    closed_statuses_str = list_to_query_string(
+        US_TX_CLOSED_VIOLATION_STATUSES, quoted=True
+    )
+    violation_notes_query = f"""
+WITH current_releases AS (
+    -- TX supervision period external IDs are "<release ID>-<sequence number>",
+    -- where the release ID is TDCJ's record for one release onto supervision.
+    SELECT
+        person_id,
+        SPLIT(external_id, '-')[OFFSET(0)] AS release_id,
+    FROM `{{project_id}}.normalized_state.state_supervision_period`
+    WHERE state_code = "US_TX"
+        AND termination_date IS NULL
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY person_id ORDER BY start_date DESC, external_id DESC
+    ) = 1
+),
+-- Violations dated within a supervision period of the client's current release.
+current_release_violations AS (
+    SELECT DISTINCT
+        violations.person_id,
+        violations.supervision_violation_id,
+        violations.external_id,
+        violations.violation_date,
+        JSON_VALUE(violations.violation_metadata, '$.ViolationTypeDescription') AS violation_type_description,
+        JSON_VALUE(violations.violation_metadata, '$.ViolationStatus') IN ({closed_statuses_str}) AS is_closed,
+    FROM `{{project_id}}.normalized_state.state_supervision_violation` violations
+    INNER JOIN `{{project_id}}.normalized_state.state_supervision_period` periods
+        ON periods.person_id = violations.person_id
+        AND violations.violation_date >= periods.start_date
+        AND violations.violation_date < {nonnull_end_date_clause("periods.termination_date")}
+    INNER JOIN current_releases
+        ON current_releases.person_id = periods.person_id
+        AND current_releases.release_id = SPLIT(periods.external_id, '-')[OFFSET(0)]
+    WHERE violations.state_code = "US_TX"
+),
+violation_conditions AS (
+    SELECT
+        supervision_violation_id,
+        STRING_AGG(DISTINCT condition_text, "; " ORDER BY condition_text) AS conditions,
+    FROM (
+        SELECT
+            supervision_violation_id,
+            -- Special conditions (OIMS rule 8) arrive as short codes such as S, T, X or
+            -- O.22, while standard parole rules arrive as full sentences.
+            IF(
+                STRPOS(violation_type_raw_text, ' ') > 0,
+                CONCAT(UPPER(SUBSTR(violation_type_raw_text, 1, 1)), LOWER(SUBSTR(violation_type_raw_text, 2))),
+                "Special condition"
+            ) AS condition_text,
+        FROM `{{project_id}}.normalized_state.state_supervision_violation_type_entry`
+        WHERE state_code = "US_TX"
+    )
+    GROUP BY supervision_violation_id
+),
+-- The most recent officer recommendation or warrant decision on each violation. The
+-- decision raw text is "<VIOLATION_DECISION>|<VIOLATION_RESULT>", and OIMS shows
+-- VIOLATION_DECISION as the Recommendation on a regular violation and as the Decision
+-- on an after-hours violation or emergency warrant.
+latest_violation_decisions AS (
+    SELECT
+        responses.supervision_violation_id,
+        SPLIT(decisions.decision_raw_text, '|')[OFFSET(0)] AS violation_decision,
+    FROM `{{project_id}}.normalized_state.state_supervision_violation_response` responses
+    INNER JOIN `{{project_id}}.normalized_state.state_supervision_violation_response_decision_entry` decisions
+        USING (supervision_violation_response_id)
+    WHERE responses.state_code = "US_TX"
+        AND SPLIT(decisions.decision_raw_text, '|')[OFFSET(0)] != ''
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY responses.supervision_violation_id
+        ORDER BY responses.response_date DESC, responses.external_id DESC
+    ) = 1
+)
+SELECT
+    violations.person_id,
+    IF(
+        violations.is_closed,
+        "{_US_TX_RECENT_CLOSED_VIOLATIONS_CRITERIA}",
+        "{_US_TX_OPEN_VIOLATIONS_CRITERIA}"
+    ) AS criteria,
+    CONCAT(
+        CASE violations.violation_type_description
+            WHEN "VIOLATION" THEN "Violation"
+            WHEN "AFTER HOUR VIOLATION" THEN "After-hours violation"
+            WHEN "EMERGENCY WARRANT" THEN "Emergency warrant"
+            ELSE INITCAP(violations.violation_type_description)
+        END,
+        " (VR ", violations.external_id, ")"
+    ) AS note_title,
+    -- ARRAY_TO_STRING leaves out NULL parts.
+    ARRAY_TO_STRING([
+        violation_conditions.conditions,
+        CONCAT(
+            IF(violations.violation_type_description = "VIOLATION", "Recommendation: ", "Decision: "),
+            -- OIMS shows UNKNOWN VIOLATION RECOMMENDATION as this text, which raw
+            -- data never contains.
+            IF(
+                latest_violation_decisions.violation_decision = "UNKNOWN VIOLATION RECOMMENDATION",
+                "Continue Supervision - Pending Indictment/Complaint",
+                INITCAP(latest_violation_decisions.violation_decision)
+            )
+        )
+    ], " | ") AS note_body,
+    violations.violation_date AS event_date,
+FROM current_release_violations violations
+LEFT JOIN violation_conditions
+    USING (supervision_violation_id)
+LEFT JOIN latest_violation_decisions
+    USING (supervision_violation_id)
+WHERE NOT violations.is_closed
+    OR violations.violation_date >= DATE_SUB(CURRENT_DATE('US/Eastern'), INTERVAL 12 MONTH)
+QUALIFY NOT violations.is_closed
+    OR ROW_NUMBER() OVER (
+        PARTITION BY violations.person_id, violations.is_closed
+        ORDER BY violations.violation_date DESC, violations.external_id DESC
+    ) <= {_US_TX_RECENT_CLOSED_VIOLATIONS_CASE_NOTES_COUNT}
+"""
+    violation_notes_subquery = f"""(
+{fix_indent(violation_notes_query, indent_level=8)}
+    )"""
+
+    fallback_selects = [
+        f"""{_us_tx_no_records_fallback_select(
+        criteria=criteria,
+        fallback_population_cte=fallback_population_cte,
+    )}
+    LEFT JOIN (
+        SELECT DISTINCT person_id
+        FROM {violation_notes_subquery}
+        WHERE criteria = "{criteria}"
+    ) has_violations
+        USING(person_id)
+    WHERE has_violations.person_id IS NULL"""
+        for criteria in [
+            _US_TX_OPEN_VIOLATIONS_CRITERIA,
+            _US_TX_RECENT_CLOSED_VIOLATIONS_CRITERIA,
+        ]
+    ]
+
+    return f"""
+    SELECT person_id, criteria, note_title, note_body, event_date
+    FROM {violation_notes_subquery}
+
+    UNION ALL
+
+    {fallback_selects[0]}
+
+    UNION ALL
+
+    {fallback_selects[1]}
+    """
