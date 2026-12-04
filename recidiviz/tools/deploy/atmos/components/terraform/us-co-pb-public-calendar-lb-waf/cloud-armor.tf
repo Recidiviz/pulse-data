@@ -146,6 +146,24 @@ resource "google_compute_security_policy" "us-co-pb-public-calendar-waf-policy" 
   }
 
   # ----------------------------------------------
+  # Read-only methods
+  # ----------------------------------------------
+  # Firebase Hosting's CDN clears a cached object for any client that sends
+  # PURGE or FASTLYPURGE, with no credential. The site is static, so this
+  # denies every method it doesn't serve. Cloud Armor's deny() has no 405, so
+  # this returns 403.
+  rule {
+    action      = "deny(403)"
+    priority    = "999"
+    description = "Allow only GET, HEAD and OPTIONS (blocks unauthenticated cache purge)"
+    match {
+      expr {
+        expression = "request.method != \"GET\" && request.method != \"HEAD\" && request.method != \"OPTIONS\""
+      }
+    }
+  }
+
+  # ----------------------------------------------
   # OWASP Top 10 Rules
   # ----------------------------------------------
   dynamic "rule" {
