@@ -160,8 +160,6 @@ locals {
     "dashboard-cdn"       = { host = "dashboard-cdn.recidiviz.org", path = "/", status = 200 }
     "housing"             = { host = "housing.recidiviz.org", path = "/", status = 200 }
     "housing-admin"       = { host = "housing-admin.recidiviz.org", path = "/", status = 302 }
-    "planner"             = { host = "plan.recidiviz.org", path = "/", status = 307 }
-    "planner-api"         = { host = "api.plan.recidiviz.org", path = "/health", status = 200 }
     "public-pathways"     = { host = "pathways.recidiviz.org", path = "/", status = 200 }
     "us-co-pb-calendar"   = { host = "us-co-pb-public-calendar.recidiviz.org", path = "/", status = 200 }
     "pathways-app"        = { host = "pathways-app.recidiviz.org", path = "/health", status = 200 }
