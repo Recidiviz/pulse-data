@@ -427,7 +427,8 @@ class SentenceCalculationResult:
     input: SentenceCalculationInput = attr.ib(
         validator=attr.validators.instance_of(SentenceCalculationInput)
     )
-    """The input the result was calculated from."""
+    """The input the result was calculated from, including any vacated sentences
+    the calculator left out."""
 
     most_severe_no_end_date_sentence_type: SentenceType | None = attr.ib(
         validator=attr.validators.optional(attr.validators.in_(SentenceType))

@@ -21,6 +21,7 @@ sentences under a law regime.
 from collections.abc import Sequence
 from datetime import date, timedelta
 
+import attr
 from dateutil.relativedelta import relativedelta
 
 from recidiviz.sentence_calculator.engine.date_formulas import (
@@ -36,6 +37,7 @@ from recidiviz.sentence_calculator.models.inputs import (
     Sentence,
     SentenceCalculationInput,
     SentenceType,
+    Term,
 )
 from recidiviz.sentence_calculator.models.outputs import (
     SentenceCalculationResult,
@@ -63,15 +65,19 @@ def calculate_sentences(
             regime_name=calculation_input.law_regime_id,
         )
     )
-    engine.check_sentence_fields(calculation_input.sentences)
+    sentences = _sentences_to_calculate(
+        sentences=calculation_input.sentences,
+        last_synced_date=calculation_input.last_synced_date,
+    )
+    engine.check_sentence_fields(sentences)
     _check_person_class(calculation_input)
     engine.check_person_fields(calculation_input.person)
     earned_credit_history = calculation_input.earned_credit_history
     graph = SentenceGraph(
-        calculation_input.sentences, last_synced_date=calculation_input.last_synced_date
+        sentences, last_synced_date=calculation_input.last_synced_date
     )
     most_severe_no_end_date_sentence_type = _most_severe_no_end_date_sentence_type(
-        calculation_input.sentences
+        sentences
     )
     longest_path = graph.longest_path(
         engine=engine,
@@ -82,7 +88,7 @@ def calculate_sentences(
     projected_dates = (
         _calculate_projected_dates(
             engine=engine,
-            sentences=calculation_input.sentences,
+            sentences=sentences,
             person=calculation_input.person,
             longest_path=longest_path,
         )
@@ -105,6 +111,52 @@ def calculate_sentences(
             )
         ),
     )
+
+
+def _sentences_to_calculate(
+    *, sentences: Sequence[Sentence], last_synced_date: date
+) -> list[Sentence]:
+    """Returns every sentence except the vacated ones, which the calculator leaves
+    out. A sentence consecutive to a vacated sentence becomes a root sentence, so
+    it starts on its own start date, and its own jail credit is dropped. Raises a
+    ValueError when such a sentence has no start date on or before
+    last_synced_date."""
+    vacated_sentence_ids = {
+        sentence.sentence_id for sentence in sentences if sentence.is_vacated
+    }
+    sentences_to_calculate = []
+    for sentence in sentences:
+        if sentence.is_vacated:
+            continue
+        if sentence.parent_sentence_id in vacated_sentence_ids:
+            # A start date after last_synced_date is the state's projection, which
+            # assumes the vacated sentence ran.
+            # TODO(NV-169): Once the state says when such a sentence starts,
+            # consider starting it on the vacated sentence's actual end date
+            # instead of raising.
+            if sentence.start_date is None or sentence.start_date > last_synced_date:
+                raise ValueError(
+                    f"Sentence [{sentence.sentence_id}] is consecutive to sentence "
+                    f"[{sentence.parent_sentence_id}], which was vacated, and has no "
+                    f"start date of its own on or before last_synced_date "
+                    f"[{last_synced_date}], so it can't be calculated. A later start "
+                    f"date is a projection that assumes the vacated sentence ran. Add "
+                    f"the day the person started serving the sentence."
+                )
+            # TODO(NV-81): Warn on this sentence: "This sentence was listed as
+            # consecutive to overturned sentence #N, that consecutive link was
+            # ignored and this was treated as a root sentence."
+            # The calculator ignores a consecutive sentence's own jail credit,
+            # since the state posts it as an earned credit instead (CS_JC in
+            # Nevada). Dropping it here keeps it from counting twice once the
+            # sentence is a root.
+            # TODO(NV-73): Keep the sentence's own jail credit, with a warning,
+            # when the earned credit history has no CS_JC credit for it.
+            sentence = attr.evolve(
+                sentence, parent_sentence_id=None, initial_time_served=Term()
+            )
+        sentences_to_calculate.append(sentence)
+    return sentences_to_calculate
 
 
 def _check_person_class(calculation_input: SentenceCalculationInput) -> None:

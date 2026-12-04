@@ -664,6 +664,315 @@ class TestCalculateSentences(unittest.TestCase):
             )
 
 
+class TestCalculateVacatedSentences(unittest.TestCase):
+    """Tests for calculate_sentences with vacated sentences."""
+
+    def test_vacated_sentence_is_left_out(self) -> None:
+        """S2 would set both dates if it weren't vacated."""
+        calculation_input = SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            sentences=[
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S1",
+                    offense_id=9999,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=400),
+                    max_term=Term(days=1000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                    is_vacated=False,
+                    status=SentenceStatus.ACTIVE,
+                ),
+                NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                    sentence_id="S2",
+                    offense_id=9999,
+                    start_date=date(2025, 1, 1),
+                    min_term=Term(days=1000),
+                    max_term=Term(days=2000),
+                    offense_category=NevadaOffenseCategory.CATEGORY_C,
+                    offense_group=NevadaOffenseGroup.OTHER,
+                    sentence_type=SentenceType.OTHER,
+                    is_vacated=True,
+                    status=SentenceStatus.DISCHARGED,
+                ),
+            ],
+        )
+
+        result = calculate_sentences(calculation_input)
+
+        assert result.longest_path is not None
+        self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
+        self.assertEqual(["S1"], list(result.longest_path.sentence_terms))
+        assert result.projected_dates is not None
+        self.assertEqual(
+            {
+                # 2025-01-01 + S1's adjusted 260 day min term - 1
+                "parole_eligibility_date": date(2025, 9, 17),
+                # 2025-01-01 + S1's adjusted 650 day max term - 1
+                "projected_expiration_date": date(2026, 10, 12),
+                "base_parole_eligibility_date": date(2026, 2, 4),
+            },
+            {
+                name: tracked.value
+                for name, tracked in result.projected_dates.dates.items()
+            },
+        )
+        self.assertEqual(calculation_input, result.input)
+
+    def test_vacated_sentence_with_an_empty_max_term_is_left_out(self) -> None:
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        min_term=Term(),
+                        max_term=Term(),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                        is_vacated=True,
+                        status=SentenceStatus.DISCHARGED,
+                    ),
+                ],
+            )
+        )
+
+        self.assertIsNone(result.longest_path)
+        self.assertIsNone(result.projected_dates)
+
+    def test_sentence_consecutive_to_vacated_sentence_starts_on_its_own(
+        self,
+    ) -> None:
+        """S2 is consecutive to S1, which was vacated, so S2 is calculated as a root
+        sentence from its own start date."""
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                last_synced_date=_LAST_SYNCED_DATE,
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2020, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                        is_vacated=True,
+                        status=SentenceStatus.DISCHARGED,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2023, 1, 1),
+                        parent_sentence_id="S1",
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                        is_vacated=False,
+                        status=SentenceStatus.ACTIVE,
+                    ),
+                ],
+            )
+        )
+
+        assert result.longest_path is not None
+        self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
+        self.assertEqual(
+            date(2023, 1, 1),
+            result.longest_path.sentence_terms["S2"].start_date.value,
+        )
+
+    def test_sentence_consecutive_to_vacated_sentence_without_start_date_raises(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S2\] is consecutive to sentence \[S1\], which was vacated, "
+            r"and has no start date of its own on or before last_synced_date "
+            r"\[2024-01-01\], so it can't be calculated\. A later start date is a "
+            r"projection that assumes the vacated sentence ran\. Add the day the person "
+            r"started serving the sentence\.$",
+        ):
+            calculate_sentences(
+                SentenceCalculationInput(
+                    state_code=StateCode.US_NV,
+                    law_regime_id=_SB_413,
+                    person=NevadaPerson(),
+                    last_synced_date=_LAST_SYNCED_DATE,
+                    discipline_records=_NO_DISCIPLINE,
+                    sentences=[
+                        NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                            sentence_id="S1",
+                            offense_id=9999,
+                            start_date=date(2020, 1, 1),
+                            min_term=Term(days=400),
+                            max_term=Term(days=1000),
+                            offense_category=NevadaOffenseCategory.CATEGORY_C,
+                            offense_group=NevadaOffenseGroup.OTHER,
+                            sentence_type=SentenceType.OTHER,
+                            is_vacated=True,
+                            status=SentenceStatus.DISCHARGED,
+                        ),
+                        NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                            sentence_id="S2",
+                            offense_id=9999,
+                            parent_sentence_id="S1",
+                            min_term=Term(days=400),
+                            max_term=Term(days=1000),
+                            offense_category=NevadaOffenseCategory.CATEGORY_C,
+                            offense_group=NevadaOffenseGroup.OTHER,
+                            sentence_type=SentenceType.OTHER,
+                            is_vacated=False,
+                            status=SentenceStatus.ACTIVE,
+                        ),
+                    ],
+                )
+            )
+
+    def test_sentence_consecutive_to_vacated_sentence_with_projected_start_raises(
+        self,
+    ) -> None:
+        """S2's start date is after last_synced_date, so it's a projection that
+        assumes vacated S1 ran."""
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[S2\] is consecutive to sentence \[S1\], which was vacated, "
+            r"and has no start date of its own on or before last_synced_date "
+            r"\[2024-01-01\]",
+        ):
+            calculate_sentences(
+                SentenceCalculationInput(
+                    state_code=StateCode.US_NV,
+                    law_regime_id=_SB_413,
+                    person=NevadaPerson(),
+                    last_synced_date=_LAST_SYNCED_DATE,
+                    discipline_records=_NO_DISCIPLINE,
+                    sentences=[
+                        NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                            sentence_id="S1",
+                            offense_id=9999,
+                            start_date=date(2020, 1, 1),
+                            min_term=Term(days=400),
+                            max_term=Term(days=1000),
+                            offense_category=NevadaOffenseCategory.CATEGORY_C,
+                            offense_group=NevadaOffenseGroup.OTHER,
+                            sentence_type=SentenceType.OTHER,
+                            is_vacated=True,
+                            status=SentenceStatus.DISCHARGED,
+                        ),
+                        NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                            sentence_id="S2",
+                            offense_id=9999,
+                            start_date=_LAST_SYNCED_DATE + timedelta(days=1),
+                            parent_sentence_id="S1",
+                            min_term=Term(days=400),
+                            max_term=Term(days=1000),
+                            offense_category=NevadaOffenseCategory.CATEGORY_C,
+                            offense_group=NevadaOffenseGroup.OTHER,
+                            sentence_type=SentenceType.OTHER,
+                            is_vacated=False,
+                            status=SentenceStatus.PENDING,
+                        ),
+                    ],
+                )
+            )
+
+    def test_sentence_consecutive_to_vacated_sentence_drops_its_jail_credit(
+        self,
+    ) -> None:
+        """S2's 100 days of jail credit are also posted as a CS_JC credit, so they
+        come off its terms once, not twice, after S2 becomes a root sentence."""
+        last_synced_date = date(2026, 1, 1)
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_NV,
+                law_regime_id=_SB_413,
+                person=NevadaPerson(),
+                last_synced_date=last_synced_date,
+                discipline_records=_NO_DISCIPLINE,
+                earned_credit_history=EarnedCreditHistory(
+                    current_date=last_synced_date,
+                    credits=[
+                        EarnedCredit(
+                            credit_id="C1",
+                            credit_type=NevadaCreditType.CS_JC,
+                            days=100,
+                            granted_date=date(2025, 1, 1),
+                            credit_type_description="Test credit",
+                            note="",
+                            posted_by="test_user_1",
+                            date_range_start_date=None,
+                            date_range_end_date=None,
+                            specified_terms=frozenset(
+                                {
+                                    CreditTarget(
+                                        sentence_id="S2", term=TermType.MIN_TERM
+                                    ),
+                                    CreditTarget(
+                                        sentence_id="S2", term=TermType.MAX_TERM
+                                    ),
+                                }
+                            ),
+                        )
+                    ],
+                ),
+                sentences=[
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S1",
+                        offense_id=9999,
+                        start_date=date(2020, 1, 1),
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                        is_vacated=True,
+                        status=SentenceStatus.DISCHARGED,
+                    ),
+                    NevadaSentence(  # pylint: disable=abstract-class-instantiated
+                        sentence_id="S2",
+                        offense_id=9999,
+                        start_date=date(2025, 1, 1),
+                        parent_sentence_id="S1",
+                        min_term=Term(days=400),
+                        max_term=Term(days=1000),
+                        initial_time_served=Term(days=100),
+                        offense_category=NevadaOffenseCategory.CATEGORY_C,
+                        offense_group=NevadaOffenseGroup.OTHER,
+                        sentence_type=SentenceType.OTHER,
+                        is_vacated=False,
+                        status=SentenceStatus.ACTIVE,
+                    ),
+                ],
+            )
+        )
+
+        [adjustment] = result.sentence_adjustments
+        # The 35% multiplier leaves 260 and 650 days, and the CS_JC credit's 100
+        # days come off each.
+        self.assertEqual(160, adjustment.adjusted_min_days.value)
+        self.assertEqual(550, adjustment.adjusted_max_days.value)
+
+
 class TestCalculateNoEndDateSentences(unittest.TestCase):
     """Tests for calculate_sentences with DEATH, LWO, and LIFE sentences."""
 

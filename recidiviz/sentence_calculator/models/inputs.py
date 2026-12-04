@@ -255,6 +255,12 @@ class Sentence(abc.ABC):
     Converted to days using the regime's conversion settings (fixed or
     calendar-based). (The factory ensures this instance isn't reused.)"""
 
+    is_vacated: bool = attr.ib(default=False, validator=attr_validators.is_bool)
+    """Whether a court vacated the sentence, for example by overturning it. The
+    calculator leaves a vacated sentence out, and a sentence consecutive to it
+    becomes a root sentence. A sentence calculated at sentencing is never
+    vacated."""
+
     @property
     def has_end_date(self) -> bool:
         """Whether the sentence ends on a date the calculator can project. A LIFE,
