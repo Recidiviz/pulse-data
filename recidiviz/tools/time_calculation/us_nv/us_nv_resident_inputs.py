@@ -144,6 +144,13 @@ class UsNvSentenceInputRow:
     NDOC records none. An aggregate has the groups NDOC records on the aggregate
     itself."""
 
+    offense_description: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """NDOC's uppercase description of the offense, such as POSSESSION OF
+    CONTROLLED SUBSTANCE, from the description of the sentence's own charge. Null
+    when the sentence has no charge with the sentence's external ID. An
+    aggregate's is NDOC's placeholder AGGREGATE, as is that of a sentence NDOC
+    gives the aggregate offense code but no list of sentences it combines."""
+
     is_aggregate: bool = attr.ib(validator=attr_validators.is_bool)
     """Whether the row is an aggregate that combines other sentences rather than
     one sentence."""

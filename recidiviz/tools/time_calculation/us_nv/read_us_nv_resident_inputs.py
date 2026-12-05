@@ -64,6 +64,7 @@ _IS_AGGREGATE_COLUMN = "is_aggregate"
 _AGGREGATE_SENTENCE_ID_COLUMN = "aggregate_sentence_id"
 _OFFENSE_CATEGORY_COLUMN = "offense_category"
 _OFFENSE_GROUPS_COLUMN = "offense_groups"
+_OFFENSE_DESCRIPTION_COLUMN = "offense_description"
 _OSM_RETRO_DATE_COLUMN = "osm_retro_date"
 _OSM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_parole_eligibility_date"
 _OSM_PROJECTED_EXPIRATION_DATE_COLUMN = "osm_projected_expiration_date"
@@ -89,8 +90,8 @@ def us_nv_resident_inputs_query(
     view, alongside its resident's identifying fields.
 
     Only the sentence inputs view is read from the sandbox, since a sandbox
-    usually holds just the views being changed. The person tables are read
-    from project_id itself.
+    usually holds just the views being changed. The person, sentence length,
+    and charge tables are read from project_id itself.
 
     The pseudonymized ID is built the way workflows_views.resident_record
     builds it, from the NDOC offender ID, Nevada's only person ID type.
@@ -99,6 +100,10 @@ def us_nv_resident_inputs_query(
     normalized_state.state_sentence_length, which holds the dates NDOC's
     system calculated most recently. Its RETRO date comes from the sentence
     inputs view's state_specific_inputs.
+
+    A sentence's offense description is the description of its own charge in
+    sentence_sessions.sentences_and_charges_materialized, which ingest takes
+    from NDOC's offenses.LONGDESCRIPTION.
     """
     inputs_address = sentence_inputs_address(
         sandbox_dataset_prefix=sandbox_dataset_prefix
@@ -143,6 +148,7 @@ SELECT
     JSON_VALUE_ARRAY(
         inputs.state_specific_inputs, '$.offense_groups'
     ) AS {_OFFENSE_GROUPS_COLUMN},
+    own_charge.{_OFFENSE_DESCRIPTION_COLUMN},
     CAST(
         JSON_VALUE(inputs.state_specific_inputs, '$.retro_date') AS DATE
     ) AS {_OSM_RETRO_DATE_COLUMN},
@@ -178,6 +184,19 @@ LEFT JOIN (
         PARTITION BY sentence_id ORDER BY length_update_datetime DESC
     ) = 1
 ) osm_dates
+USING (sentence_id)
+LEFT JOIN (
+    SELECT
+        sentence_id,
+        description AS {_OFFENSE_DESCRIPTION_COLUMN},
+    FROM `{project_id}.sentence_sessions.sentences_and_charges_materialized`
+    -- The view has a row per sentence and charge. NDOC exports one charge with
+    -- each sentence, under the sentence's external ID, and normalization also
+    -- links an aggregate to the charges of the sentences it combines. This keeps
+    -- the one row for the sentence's own charge.
+    WHERE state_code = 'US_NV'
+        AND charge_external_id = sentence_external_id
+) own_charge
 USING (sentence_id)
 WHERE inputs.state_code = 'US_NV'
 """
@@ -419,6 +438,7 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
         offense_date=row["offense_date"],
         offense_category=_offense_category(row[_OFFENSE_CATEGORY_COLUMN]),
         offense_groups=list(row[_OFFENSE_GROUPS_COLUMN]),
+        offense_description=row[_OFFENSE_DESCRIPTION_COLUMN],
         is_aggregate=row[_IS_AGGREGATE_COLUMN],
         aggregate_sentence_id=row[_AGGREGATE_SENTENCE_ID_COLUMN],
         osm_retro_date=row[_OSM_RETRO_DATE_COLUMN],

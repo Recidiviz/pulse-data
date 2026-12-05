@@ -313,10 +313,12 @@ def _build_document(
         sentences.append(
             {
                 "sequenceNumber": sequence_numbers[row.sentence_id],
-                # TODO(OBT-58275): Fill in the offense description, statute, and
-                # case number once the sentence inputs view has them.
-                "offenseDescription": None,
+                # Kept in NDOC's uppercase, so the page decides how to format it.
+                "offenseDescription": row.offense_description,
                 "offenseCode": row.offense_code,
+                # TODO(OBT-58275): Fill in the statute and case number once we get
+                # them. NDOC's export has neither: no NV raw table has a sentence's
+                # NRS statute or court case number.
                 "statute": None,
                 "caseNumber": None,
                 "minTerm": _term_dict(row.min_term),
