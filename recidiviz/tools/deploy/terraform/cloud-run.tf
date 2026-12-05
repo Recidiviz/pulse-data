@@ -546,7 +546,7 @@ module "public_pathways_load_balancer" {
 
   ssl                             = true
   ssl_policy                      = google_compute_ssl_policy.restricted-ssl-policy.name
-  managed_ssl_certificate_domains = local.is_production ? ["pathways-app.recidiviz.org"] : ["pathways-app-staging.recidiviz.org"]
+  managed_ssl_certificate_domains = local.waf_load_balancer_domains.public_pathways
   https_redirect                  = true
 
   backends = {
@@ -611,12 +611,10 @@ module "unified-product-load-balancer" {
   name    = "unified-product-lb"
   project = var.project_id
 
-  ssl        = true
-  ssl_policy = google_compute_ssl_policy.restricted-ssl-policy.name
-  managed_ssl_certificate_domains = local.is_production ? ["app-prod.recidiviz.org", "app.recidiviz.org"] : [
-    "app-staging.recidiviz.org"
-  ]
-  https_redirect = true
+  ssl                             = true
+  ssl_policy                      = google_compute_ssl_policy.restricted-ssl-policy.name
+  managed_ssl_certificate_domains = local.waf_load_balancer_domains.unified_product
+  https_redirect                  = true
 
   backends = {
     default = {
