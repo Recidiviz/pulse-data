@@ -88,7 +88,7 @@ def build_us_nv_residents_file(
 ) -> dict[str, Any]:
     """Returns the residents file's contents: last_synced_date, the day the
     sentence data was last synced, and each resident's page document,
-    calculated under SB 413 on calculated_date."""
+    calculated under SB 413 on calculated_date as of last_synced_date."""
     return {
         "lastSyncedDate": last_synced_date.isoformat(),
         "residents": [

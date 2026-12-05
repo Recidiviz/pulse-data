@@ -115,6 +115,7 @@ SELECT
     inputs.sentence_type,
     inputs.imposed_date,
     inputs.start_date_before_jail_credit,
+    inputs.serving_end_date_exclusive,
     inputs.parent_sentence_ids,
     inputs.initial_time_served_days,
     inputs.min_term_years,
@@ -375,6 +376,7 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
         ),
         imposed_date=row["imposed_date"],
         start_date_before_jail_credit=row["start_date_before_jail_credit"],
+        actual_end_date_exclusive=row["serving_end_date_exclusive"],
         parent_sentence_ids=list(row["parent_sentence_ids"]),
         jail_credit_days=row["initial_time_served_days"] or 0,
         # The view leaves a term's parts null when NDOC has no term, which the

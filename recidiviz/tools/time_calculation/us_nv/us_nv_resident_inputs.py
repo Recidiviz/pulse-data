@@ -91,7 +91,15 @@ class UsNvSentenceInputRow:
     start_date_before_jail_credit: datetime.date | None = attr.ib(
         validator=attr_validators.is_opt_date
     )
-    """NDOC's service begin date. Null for most sentences not yet being served."""
+    """NDOC's service begin date. Null until the person starts serving the
+    sentence. NDOC records a projected date for some consecutive sentences, which
+    can be after the day the sentence data was last synced."""
+
+    actual_end_date_exclusive: datetime.date | None = attr.ib(
+        validator=attr_validators.is_opt_date
+    )
+    """The day after the person stopped serving the sentence, by parole or
+    expiration. Null while it's still being served or if it never was."""
 
     parent_sentence_ids: list[int] = attr.ib(validator=attr_validators.is_list_of(int))
     """The sentences this one is consecutive to."""
@@ -182,8 +190,13 @@ class UsNvResidentInputs:
         self, *, last_synced_date: datetime.date
     ) -> SentenceCalculationInput:
         """Returns the SB 413 calculator input for the resident's calculated
-        sentence rows, calculated as of last_synced_date, the day the sentence
-        data was last synced.
+        sentence rows, as of last_synced_date, the day the sentence data was last
+        synced.
+
+        Every sentence gets its own start date and actual end date. The
+        calculator starts a consecutive sentence on its own start date only if
+        that's on or before last_synced_date, and otherwise the day after its
+        parent ends.
 
         A sentence consecutive to a sentence inside an aggregate is made
         consecutive to the aggregate instead, since the calculator never sees
@@ -247,14 +260,13 @@ class UsNvResidentInputs:
             min_term=row.min_term,
             max_term=row.max_term,
             sentence_type=row.sentence_type,
-            # The calculator works out a consecutive sentence's start from its
-            # parent's end, and raises if one is given a start date.
-            start_date=(
-                None if parent_sentence_id else row.start_date_before_jail_credit
-            ),
+            start_date=row.start_date_before_jail_credit,
+            actual_end_date_exclusive=row.actual_end_date_exclusive,
             parent_sentence_id=parent_sentence_id,
             initial_time_served=Term(years=0, months=0, days=row.jail_credit_days),
             status=_calculator_sentence_status(row.status),
+            is_vacated=row.status is StateSentenceStatus.VACATED,
+            is_aggregate=row.is_aggregate,
             raw_offense_category=_UNKNOWN_OFFENSE_CATEGORY.value,
             raw_offense_group=_UNKNOWN_OFFENSE_GROUP.value,
             offense_id=_UNKNOWN_OFFENSE_ID,
