@@ -19,8 +19,6 @@ input_columns:
   CaseYear: STRING
   CaseNumber: STRING
   CountNumber: STRING
-  # TODO(TN-1956): remove once MiCase fixes CASE_NUMBER truncation; see
-  # view_isc_sentence_v2.py for why this is needed as a disambiguator.
   SENTENCE_ID: STRING
 
   # StateSentence information

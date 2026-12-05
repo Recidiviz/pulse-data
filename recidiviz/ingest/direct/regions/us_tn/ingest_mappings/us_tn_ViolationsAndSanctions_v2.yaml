@@ -18,7 +18,7 @@
 # (or "new in MiCase" if it has no 1.0 analog), to keep the TOMIS 1.0 file usable as
 # a cross-reference.
 #
-# TODO(TN-1948): the response_type $conditional below preserves the TOMIS 1.0
+# TODO(TN-3739): the response_type $conditional below preserves the TOMIS 1.0
 # zero-tolerance special case structurally, but it still cannot fire: SanctionStatus is
 # now decoded through LOOKUPS (see view_ViolationsAndSanctions_v2.py), but it decodes to
 # one of CS_SANCTION_STATUS's own values (IMPOSED, DENIED, PROP, WAIT_PPM, ADMIN_REV,

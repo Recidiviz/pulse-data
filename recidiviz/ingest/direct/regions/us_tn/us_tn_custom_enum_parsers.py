@@ -125,9 +125,6 @@ def staff_role_type_from_job_classification(
 def staff_role_subtype_from_job_classification(
     raw_text: str,
 ) -> StateStaffRoleSubtype:
-    # TODO(TN-1961): PROBATION MANAGER and PAROLE OFFICER SUPERVISOR are inferred
-    # analogs of the TOMIS 1.0 PRBM/PAOS supervisor codes by title text alone, not a
-    # confirmed crosswalk; confirm with TN.
     if raw_text in ("PROBATION MANAGER", "PAROLE OFFICER SUPERVISOR"):
         return StateStaffRoleSubtype.SUPERVISION_OFFICER_SUPERVISOR
 

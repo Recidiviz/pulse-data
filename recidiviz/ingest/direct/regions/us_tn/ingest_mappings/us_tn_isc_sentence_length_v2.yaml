@@ -14,13 +14,11 @@ input_columns:
   CaseYear: STRING
   CaseNumber: STRING
   CountNumber: STRING
-  # TODO(TN-1956): remove once MiCase fixes CASE_NUMBER truncation; see
-  # view_isc_sentence_v2.py for why this is needed as a disambiguator.
   SENTENCE_ID: STRING
 
   LastUpdateDate: DATE
   ExpirationDate: DATE
-  # TODO(TN-1957): always NULL today; see view_isc_sentence_length_v2.py.
+
   ReleaseEligibilityDate: DATE
 
 unused_columns: []

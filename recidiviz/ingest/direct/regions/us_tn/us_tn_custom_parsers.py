@@ -119,22 +119,13 @@ def parse_custodial_authority(raw_text: str) -> StateCustodialAuthority:
 
 
 def parse_custodial_authority_micase(raw_text: str) -> StateCustodialAuthority:
-    """
-    MiCase (TOMIS 2.0) counterpart to parse_custodial_authority, using
+    """MiCase (TOMIS 2.0) counterpart to parse_custodial_authority, using
     view_incarceration_periods.py's admission_movement_code,
     admission_movement_reason, site_type, and site columns in place
     of legacy's StartMovementType, StartMovementReason, SiteType, and Site.
     Separated by '|' rather than '-': several real movement_reason values
     (e.g. "ADMIN-DEC", "TO-CTP") contain a literal hyphen, which would break
     a '-'.split() the way legacy's own reason vocabulary never does.
-
-    TODO(TN-1950): best-guess mapping, not yet empirically validated against
-    real data the way parse_custodial_authority's site_type/site branches
-    were. site_type here uses MiCase's own coarser PRISON_TYPE_ID vocabulary
-    (DOC/CJAIL/JDOC/CO/MOCK, plus the synthetic 'HOSPITAL'/'OFFICE' values
-    view_incarceration_periods.py adds) rather than legacy's 14-value
-    SiteType, so there's no PA/PR/PX-equivalent to check directly -- the
-    synthetic 'OFFICE' value is this view's own analog instead.
     """
     movement_code, movement_reason, site_type, site = raw_text.split("|")
 
@@ -212,7 +203,6 @@ def end_date_for_tomis_2_0_status(end_date: str, tomis_2_0_enabled: bool) -> str
     """
     if not tomis_2_0_enabled:
         return end_date
-    # TODO(TN-1961): swap this to be TOMIS_2_0_GO_LIVE_DATE before go-live date
     if not end_date or datetime.date.fromisoformat(
         end_date[:10]
     ) > datetime.date.fromisoformat(TOMIS_2_0_GO_LIVE_DATE):
