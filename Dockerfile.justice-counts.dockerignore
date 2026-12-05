@@ -56,8 +56,8 @@ docs/**
 # Exclude research directory (which has analytical and ad hoc work)
 recidiviz/research/**
 # TODO(CO-662): delete this block when the copy.bara.sky one goes -- these
-# lists are kept in sync. See mirror/copy.bara.sky for why the eOMIS writeback
-# is not published.
+# lists are kept in sync. See mirror/copy.bara.sky for whether the eOMIS
+# writeback can be published.
 recidiviz/eomis/**
 recidiviz/tools/eomis/**
 recidiviz/tests/eomis/**
