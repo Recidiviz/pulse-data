@@ -41,6 +41,9 @@ from recidiviz.calculator.query.state.views.sentence_calculator_inputs.sentence_
 )
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaOffenseCategory,
+)
 from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
     UsNvSentenceInputRow,
@@ -59,6 +62,8 @@ _SENTENCE_ID_COLUMN = "sentence_id"
 _STATUS_COLUMN = "status"
 _IS_AGGREGATE_COLUMN = "is_aggregate"
 _AGGREGATE_SENTENCE_ID_COLUMN = "aggregate_sentence_id"
+_OFFENSE_CATEGORY_COLUMN = "offense_category"
+_OFFENSE_GROUPS_COLUMN = "offense_groups"
 _OSM_RETRO_DATE_COLUMN = "osm_retro_date"
 _OSM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_parole_eligibility_date"
 _OSM_PROJECTED_EXPIRATION_DATE_COLUMN = "osm_projected_expiration_date"
@@ -132,6 +137,12 @@ SELECT
     CAST(
         JSON_VALUE(inputs.state_specific_inputs, '$.aggregate_sentence_id') AS INT64
     ) AS {_AGGREGATE_SENTENCE_ID_COLUMN},
+    JSON_VALUE(
+        inputs.state_specific_inputs, '$.offense_category'
+    ) AS {_OFFENSE_CATEGORY_COLUMN},
+    JSON_VALUE_ARRAY(
+        inputs.state_specific_inputs, '$.offense_groups'
+    ) AS {_OFFENSE_GROUPS_COLUMN},
     CAST(
         JSON_VALUE(inputs.state_specific_inputs, '$.retro_date') AS DATE
     ) AS {_OSM_RETRO_DATE_COLUMN},
@@ -364,6 +375,19 @@ def _raise_if_aggregates_unreadable(
             )
 
 
+def _offense_category(value: str) -> NevadaOffenseCategory:
+    """Returns the offense category for the view's offense_category value, or
+    UNKNOWN for a value NevadaOffenseCategory has no member for, so the resident
+    stays in the file."""
+    try:
+        return NevadaOffenseCategory(value)
+    except ValueError:
+        # A category NevadaOffenseCategory has no member for, such as NDOC's
+        # category F.
+        # TODO(NV-136): Read category F as what NDOC says it means.
+        return NevadaOffenseCategory.UNKNOWN
+
+
 def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
     """Returns the sentence input row for one row of the query. Raises a
     ValueError or TypeError for a value the row can't hold."""
@@ -393,6 +417,8 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
         ),
         offense_code=row["statute"],
         offense_date=row["offense_date"],
+        offense_category=_offense_category(row[_OFFENSE_CATEGORY_COLUMN]),
+        offense_groups=list(row[_OFFENSE_GROUPS_COLUMN]),
         is_aggregate=row[_IS_AGGREGATE_COLUMN],
         aggregate_sentence_id=row[_AGGREGATE_SENTENCE_ID_COLUMN],
         osm_retro_date=row[_OSM_RETRO_DATE_COLUMN],

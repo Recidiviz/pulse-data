@@ -62,6 +62,9 @@ from recidiviz.sentence_calculator.models.outputs import (
     SentenceTermCalculation,
     TermMultiplier,
 )
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaOffenseCategory,
+)
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
@@ -342,10 +345,14 @@ def _build_document(
                         "isControllingPexd": False,
                     }
                 ),
-                # TODO(OBT-58169): Fill in the felony category and offense group
-                # once the sentence inputs view has them.
-                "felonyCategory": None,
-                "offenseGroup": None,
+                "felonyCategory": (
+                    None
+                    if row.offense_category is NevadaOffenseCategory.UNKNOWN
+                    else row.offense_category.value
+                ),
+                # The page shows one offense group, so a sentence in more than one
+                # lists them all, as in "SEX, VIOLENCE".
+                "offenseGroup": ", ".join(row.offense_groups) or None,
                 "offenseDate": (
                     row.offense_date.isoformat() if row.offense_date else None
                 ),

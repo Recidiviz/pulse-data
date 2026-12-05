@@ -24,6 +24,9 @@ from unittest.mock import patch
 
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaOffenseCategory,
+)
 from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
     UsNvSentenceInputRow,
@@ -62,6 +65,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     max_term=Term(years=2, months=0, days=0),
                     offense_code="50402",
                     offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
                     is_aggregate=False,
                     aggregate_sentence_id=None,
                     osm_retro_date=None,
@@ -82,6 +87,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     max_term=Term(years=2, months=0, days=0),
                     offense_code="50403",
                     offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
                     is_aggregate=False,
                     aggregate_sentence_id=None,
                     osm_retro_date=None,
@@ -102,6 +109,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     max_term=Term(years=2, months=0, days=0),
                     offense_code="50404",
                     offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
                     is_aggregate=False,
                     aggregate_sentence_id=None,
                     osm_retro_date=None,
@@ -231,6 +240,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     max_term=Term(years=2, months=0, days=0),
                     offense_code="50402",
                     offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
                     is_aggregate=False,
                     aggregate_sentence_id=None,
                     osm_retro_date=None,

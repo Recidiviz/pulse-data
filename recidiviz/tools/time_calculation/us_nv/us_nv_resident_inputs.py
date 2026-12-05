@@ -40,13 +40,23 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 
 US_NV_LAW_REGIME_ID = "SB_413"
 
-# TODO(OBT-58169): Read each sentence's offense category, group, and ID once the
-# sentence inputs view has them. Until then SB 413's reduction comes off every
-# sentence's min term, which makes parole eligibility dates too early for
-# category A and B, violent, sex, and felony DUI offenses.
-_UNKNOWN_OFFENSE_CATEGORY = NevadaOffenseCategory.UNKNOWN
-_UNKNOWN_OFFENSE_GROUP = NevadaOffenseGroup.UNKNOWN
+# TODO(OBT-58169): Read each sentence's offense ID, NDOC's offenses.OFFENSESID, once
+# ingest and the sentence inputs view carry it. Until then the calculator can't
+# tell a felony DUI by its offense ID, though every felony DUI is category A or B,
+# which the category already rules out of SB 413's min term reduction.
 _UNKNOWN_OFFENSE_ID = 0
+
+# The groups the calculator gets for a sentence in more than one, most severe
+# first. SB 413's rules only ask whether a sentence is in VIOLENCE or SEX, so a
+# sentence in either gets that group, which gives the rules the same answer as all
+# its groups would.
+_CALCULATOR_OFFENSE_GROUPS_IN_ORDER = [
+    NevadaOffenseGroup.SEX,
+    NevadaOffenseGroup.VIOLENCE,
+    NevadaOffenseGroup.DRUG,
+    NevadaOffenseGroup.PROPERTY,
+    NevadaOffenseGroup.OTHER,
+]
 
 
 # Statuses that don't say whether a sentence is pending, being served, paroled, or
@@ -115,11 +125,24 @@ class UsNvSentenceInputRow:
     """All zeros when the view has no max term."""
 
     offense_code: str | None = attr.ib(validator=attr_validators.is_opt_str)
-    """The view's statute column, which mostly holds the Nevada Offense Code. Null
-    for an aggregate, which has one offense per sentence it combines."""
+    """The view's statute column, NDOC's offense code in its SMART NOC format, such
+    as D01216A00NV. Null for an aggregate, which has one offense per sentence it
+    combines."""
 
     offense_date: datetime.date | None = attr.ib(validator=attr_validators.is_opt_date)
     """The date of the sentence's offense. Null when the view has none."""
+
+    offense_category: NevadaOffenseCategory = attr.ib(
+        validator=attr.validators.in_(NevadaOffenseCategory)
+    )
+    """NDOC's felony category, A to E, where A is the most severe. UNKNOWN when NDOC
+    records none. An aggregate has the category NDOC records on the aggregate
+    itself."""
+
+    offense_groups: list[str] = attr.ib(validator=attr_validators.is_list_of(str))
+    """NDOC's offense groups, such as VIOLENCE or DUI, each listed once. Empty when
+    NDOC records none. An aggregate has the groups NDOC records on the aggregate
+    itself."""
 
     is_aggregate: bool = attr.ib(validator=attr_validators.is_bool)
     """Whether the row is an aggregate that combines other sentences rather than
@@ -267,8 +290,13 @@ class UsNvResidentInputs:
             status=_calculator_sentence_status(row.status),
             is_vacated=row.status is StateSentenceStatus.VACATED,
             is_aggregate=row.is_aggregate,
-            raw_offense_category=_UNKNOWN_OFFENSE_CATEGORY.value,
-            raw_offense_group=_UNKNOWN_OFFENSE_GROUP.value,
+            # TODO(NV-170): SB 413's rules give an UNKNOWN category or group the min
+            # term reduction, so a sentence that is really category A or B, or
+            # violent or sexual, gets a PED that's too early. Count the residents
+            # this affects once ingest has fresh categories and groups, and decide
+            # how to handle them.
+            raw_offense_category=row.offense_category.value,
+            raw_offense_group=_calculator_offense_group(row.offense_groups).value,
             offense_id=_UNKNOWN_OFFENSE_ID,
         )
 
@@ -285,3 +313,15 @@ def _calculator_sentence_status(status: StateSentenceStatus) -> SentenceStatus:
     if status in _UNKNOWN_CALCULATOR_STATUSES:
         return SentenceStatus.UNKNOWN
     raise ValueError(f"Unexpected sentence status [{status}]")
+
+
+def _calculator_offense_group(offense_groups: list[str]) -> NevadaOffenseGroup:
+    """Returns the most severe offense group attached to the sentence. UNKNOWN when
+    offense_groups has none of _CALCULATOR_OFFENSE_GROUPS_IN_ORDER, as for a
+    sentence with no group or only DUI, which the calculator has no group for."""
+    # TODO(OBT-58169): Pass every group once the calculator takes a list of them
+    # (#113674).
+    for offense_group in _CALCULATOR_OFFENSE_GROUPS_IN_ORDER:
+        if offense_group.value in offense_groups:
+            return offense_group
+    return NevadaOffenseGroup.UNKNOWN
