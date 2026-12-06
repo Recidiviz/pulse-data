@@ -12,6 +12,14 @@ spec:
         - "**/README.md"
       targets:
         - components/terraform/vendor/{{.Component}}
+    - component: "gke-private-cluster"
+      source: "github.com/terraform-google-modules/terraform-google-kubernetes-engine.git//modules/beta-private-cluster/?ref={{.Version}}"
+      version: "v47.0.0"
+      included_paths:
+        - "**/*.tf"
+        - "**/README.md"
+      targets:
+        - components/terraform/vendor/{{.Component}}
     - component: "core-project-factory"
       source: "github.com/terraform-google-modules/terraform-google-project-factory.git?ref={{.Version}}"
       version: "v18.0.0"
