@@ -71,14 +71,6 @@ variable "narrow_dataflow_roles" {
   default = false
 }
 
-# Whether the state's own upload job signs in as the Dataflow service account, so
-# that account needs write access to the state's ingest bucket. Only read when
-# narrow_dataflow_roles is true; the project-wide roles cover it otherwise.
-variable "state_uploads_as_dataflow_account" {
-  type    = bool
-  default = false
-}
-
 locals {
   lower_state_code            = replace(lower(var.state_code), "_", "-")
   direct_ingest_formatted_str = "direct-ingest-state-${local.lower_state_code}"

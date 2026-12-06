@@ -175,17 +175,6 @@ resource "google_bigquery_dataset_iam_member" "dataflow_write_datasets" {
   member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
-# A state whose upload job signs in as the Dataflow service account loses its
-# uploads when the project-wide Storage role goes, unless the account can still
-# write to that state's ingest bucket. Remove once the state's job uses the
-# service-account resource above.
-resource "google_storage_bucket_iam_member" "dataflow_account_ingest_bucket_uploads" {
-  count  = var.narrow_dataflow_roles && var.state_uploads_as_dataflow_account ? 1 : 0
-  bucket = module.direct-ingest-bucket.name
-  role   = "roles/storage.objectUser"
-  member = "serviceAccount:${google_service_account.dataflow_service_account.email}"
-}
-
 # Automatically add the Dataflow service account to the state's data access
 # group so it has the correct BigQuery row-level access permissions.
 # See https://github.com/Recidiviz/pulse-data/issues/67067
