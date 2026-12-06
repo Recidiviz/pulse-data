@@ -25,6 +25,11 @@ from kubernetes import client
 from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     COMPOSER_USER_WORKLOADS,
 )
+from recidiviz.airflow.dags.utils.airflow_workloads_cluster import (
+    AIRFLOW_WORKLOADS_NAMESPACE,
+    airflow_workloads_entrypoint_class_names,
+    get_airflow_workloads_kubernetes_hook,
+)
 
 POD_HISTORY_TTL = timedelta(hours=36)
 
@@ -35,12 +40,11 @@ def get_client() -> client.CoreV1Api:
     return hook.core_v1_client
 
 
-def cleanup_exited_pods() -> None:
-    """Deletes pods that have not been active in the last POD_HISTORY_TTL"""
-    k8s_client = get_client()
-
+def _delete_expired_pods(*, k8s_client: client.CoreV1Api, namespace: str) -> None:
+    """Deletes pods in the namespace that are not running and started more than
+    POD_HISTORY_TTL ago."""
     pod_list = k8s_client.list_namespaced_pod(
-        namespace=COMPOSER_USER_WORKLOADS,
+        namespace=namespace,
         field_selector="status.phase!=Running",
     )
 
@@ -53,8 +57,22 @@ def cleanup_exited_pods() -> None:
             continue
 
         if now - pod.status.start_time > POD_HISTORY_TTL:
-            logging.info("deleting %s", pod_name)
+            logging.info("deleting %s from namespace %s", pod_name, namespace)
             k8s_client.delete_namespaced_pod(
-                namespace=COMPOSER_USER_WORKLOADS,
+                namespace=namespace,
                 name=pod_name,
             )
+
+
+def cleanup_exited_pods() -> None:
+    """Deletes pods that have not been active in the last POD_HISTORY_TTL, in
+    every cluster this environment runs entrypoint pods on."""
+    _delete_expired_pods(k8s_client=get_client(), namespace=COMPOSER_USER_WORKLOADS)
+
+    # The airflow-workloads cluster may not exist in a project until its first
+    # entrypoint is moved there.
+    if airflow_workloads_entrypoint_class_names():
+        _delete_expired_pods(
+            k8s_client=get_airflow_workloads_kubernetes_hook().core_v1_client,
+            namespace=AIRFLOW_WORKLOADS_NAMESPACE,
+        )

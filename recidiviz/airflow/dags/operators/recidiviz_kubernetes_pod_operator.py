@@ -21,11 +21,13 @@ A factory function for building KubernetesPodOperators that run our appengine im
 # pylint: disable=W0104 pointless-statement
 import datetime
 import os
+from functools import cached_property
 from typing import Any, Dict, List, Optional, TypedDict
 
 import jinja2
 import yaml
 from airflow.models import Connection, MappedOperator
+from airflow.providers.cncf.kubernetes.hooks.kubernetes import PodOperatorHookProtocol
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 from airflow.providers.cncf.kubernetes.pod_generator import make_safe_label_value
 from airflow.utils.context import Context
@@ -35,6 +37,14 @@ from more_itertools import one
 
 from recidiviz.airflow.dags.operators.cloud_sql_proxy_sidecar import (
     configure_cloud_sql_proxy_for_pod,
+)
+from recidiviz.airflow.dags.utils.airflow_workloads_cluster import (
+    AIRFLOW_WORKLOADS_NAMESPACE,
+    AIRFLOW_WORKLOADS_NODE_SELECTOR,
+    AIRFLOW_WORKLOADS_SERVICE_ACCOUNT_NAME,
+    AIRFLOW_WORKLOADS_TOLERATIONS,
+    get_airflow_workloads_kubernetes_hook,
+    runs_on_airflow_workloads_cluster,
 )
 from recidiviz.airflow.dags.utils.cloud_sql import cloud_sql_conn_id_for_schema_type
 from recidiviz.airflow.dags.utils.dag_run_metadata import (
@@ -61,6 +71,8 @@ from recidiviz.utils.environment import (
 from recidiviz.utils.types import assert_type
 
 COMPOSER_USER_WORKLOADS = "composer-user-workloads"
+
+ENTRYPOINT_ARGUMENT_PREFIX = "--entrypoint="
 
 RESOURCES_YAML_PATH = os.path.join(
     os.path.dirname(__file__),
@@ -123,6 +135,20 @@ def labels_from_arguments(argv: List[str]) -> Dict[str, str]:
     return labels
 
 
+def entrypoint_class_name_from_arguments(argv: List[str]) -> str:
+    """Returns the entrypoint class name passed in argv as --entrypoint=<name>."""
+    entrypoint_class_name = one(
+        arg[len(ENTRYPOINT_ARGUMENT_PREFIX) :]
+        for arg in argv
+        if arg.startswith(ENTRYPOINT_ARGUMENT_PREFIX)
+    )
+    if not entrypoint_class_name:
+        raise ValueError(
+            f"Found an empty {ENTRYPOINT_ARGUMENT_PREFIX} argument in [{argv}]"
+        )
+    return entrypoint_class_name
+
+
 class WorkloadSeparationSpec(TypedDict):
     """V1PodSpec fields that pin a pod to the recidiviz-only node pool."""
 
@@ -177,16 +203,7 @@ class KubernetesEntrypointResourceAllocator:
         Prioritization is based on list order; the last config is returned for args
         that match multiple overrides.
         """
-        entrypoint_class_name = one(
-            [
-                arg[len("--entrypoint=") :]
-                for arg in argv
-                if arg.startswith("--entrypoint=")
-            ]
-        )
-
-        if not entrypoint_class_name:
-            raise ValueError("Must specify an entrypoint arg to allocate resources")
+        entrypoint_class_name = entrypoint_class_name_from_arguments(argv)
 
         resources = self.get_resources(entrypoint_class_name)
         config = self.resources_config[entrypoint_class_name]
@@ -198,7 +215,12 @@ class KubernetesEntrypointResourceAllocator:
 
 
 class RecidivizKubernetesPodOperator(KubernetesPodOperator):
-    """KubernetesPodOperator with some defaults"""
+    """KubernetesPodOperator that runs a Recidiviz entrypoint.
+
+    The pod runs in the Composer environment's own cluster unless
+    runs_on_airflow_workloads_cluster() lists its entrypoint, in which case it
+    runs on the airflow-workloads cluster.
+    """
 
     def __init__(
         self, cloud_sql_connections: Optional[List[SchemaType]] = None, **kwargs: Any
@@ -227,7 +249,6 @@ class RecidivizKubernetesPodOperator(KubernetesPodOperator):
             # fully starts. Anecdotally this happens in about 10 minutes.
             startup_timeout_seconds=12 * 60,
             env_vars=[
-                k8s.V1EnvVar(name="NAMESPACE", value="composer-user-workloads"),
                 # The entrypoint pins its project id to this; on Composer 3 the
                 # pod's metadata server names Google's tenant project instead.
                 k8s.V1EnvVar(name=GCP_PROJECT, value=project_id),
@@ -258,6 +279,17 @@ class RecidivizKubernetesPodOperator(KubernetesPodOperator):
         self.arguments: List[str] = [
             argument for argument in self.arguments if argument
         ]
+
+    def _runs_on_airflow_workloads_cluster(self) -> bool:
+        return runs_on_airflow_workloads_cluster(
+            entrypoint_class_name_from_arguments(self.arguments)
+        )
+
+    @cached_property
+    def hook(self) -> PodOperatorHookProtocol:
+        if self._runs_on_airflow_workloads_cluster():
+            return get_airflow_workloads_kubernetes_hook()
+        return super().hook
 
     def _get_ti_metadata(self, context: Context) -> List[k8s.V1EnvVar]:
         ti = context["ti"]
@@ -296,6 +328,13 @@ class RecidivizKubernetesPodOperator(KubernetesPodOperator):
         env_vars.append(
             k8s.V1EnvVar(name=DATA_PLATFORM_VERSION, value=platform_version)
         )
+
+        if self._runs_on_airflow_workloads_cluster():
+            self.namespace = AIRFLOW_WORKLOADS_NAMESPACE
+            self.service_account_name = AIRFLOW_WORKLOADS_SERVICE_ACCOUNT_NAME
+            self.tolerations = AIRFLOW_WORKLOADS_TOLERATIONS
+            self.node_selector = AIRFLOW_WORKLOADS_NODE_SELECTOR
+        env_vars.append(k8s.V1EnvVar(name="NAMESPACE", value=self.namespace))
 
         # Assign resources based on the entrypoint that we are running
         self.container_resources = (

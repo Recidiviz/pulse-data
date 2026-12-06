@@ -100,3 +100,11 @@ components:
     # TODO(#112660): Move these uptime checks back into recidiviz/tools/deploy/terraform
     # once the Uptime API accepts requests for Assured Workloads projects again.
     temporary-uptime-checks: {}
+
+    # Provision the cluster and its in-cluster resources separately so that the
+    # cluster can be recreated without the Kubernetes resources blocking it.
+    airflow-workloads-kubernetes-cluster: {}
+
+    airflow-workloads-kubernetes-resources:
+      vars:
+        kubernetes_dns_endpoint: !terraform.state airflow-workloads-kubernetes-cluster {{.stack}} kubernetes_dns_endpoint

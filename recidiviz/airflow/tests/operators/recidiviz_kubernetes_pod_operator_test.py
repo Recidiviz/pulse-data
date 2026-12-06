@@ -20,13 +20,15 @@ import datetime
 import os
 import unittest
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from airflow.models.dag import DAG
 from airflow.models.mappedoperator import MappedOperator
+from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 from airflow.serialization.serialized_objects import SerializedDAG
 from kubernetes.client import models as k8s
 
+from recidiviz.airflow.dags.operators import recidiviz_kubernetes_pod_operator
 from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     RECIDIVIZ_LABEL_PREFIX,
     RecidivizKubernetesPodOperator,
@@ -303,3 +305,100 @@ class TestPodProjectIdVariable(unittest.TestCase):
             if isinstance(var, k8s.V1EnvVar)
         }
         self.assertEqual("recidiviz-testing", env[GCP_PROJECT])
+
+
+@patch.object(recidiviz_kubernetes_pod_operator, "resolve_metadata_task_id")
+@patch.object(KubernetesPodOperator, "execute")
+@patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-testing"})
+class TestPodCluster(unittest.TestCase):
+    """Tests which cluster, namespace, and identity a pod is launched with."""
+
+    def _execute(self) -> RecidivizKubernetesPodOperator:
+        operator = RecidivizKubernetesPodOperator(
+            task_id="raw_data_chunk_normalization",
+            arguments=["run", "--entrypoint=RawDataChunkNormalizationEntrypoint"],
+        )
+        task_instance = MagicMock()
+        task_instance.xcom_pull.return_value = "v1.2.3"
+        task_instance.map_index = -1
+        operator.execute(
+            {  # type: ignore[arg-type]
+                "ti": task_instance,
+                "dag": MagicMock(),
+                "run_id": "manual__2026-01-01",
+            }
+        )
+        return operator
+
+    def test_entrypoint_on_composer_cluster(self, _: Any, __: Any) -> None:
+        with patch.object(
+            recidiviz_kubernetes_pod_operator,
+            "runs_on_airflow_workloads_cluster",
+            return_value=False,
+        ), patch.object(
+            KubernetesPodOperator, "hook", new="composer-hook"
+        ), patch.object(
+            recidiviz_kubernetes_pod_operator,
+            "get_airflow_workloads_kubernetes_hook",
+        ) as mock_get_airflow_workloads_hook:
+            operator = self._execute()
+            hook = operator.hook
+
+        self.assertEqual("composer-hook", hook)
+        mock_get_airflow_workloads_hook.assert_not_called()
+        self.assertEqual("composer-user-workloads", operator.namespace)
+        self.assertIsNone(operator.service_account_name)
+        self.assertEqual({"recidiviz-pod-node": "true"}, operator.node_selector)
+        self.assertEqual(
+            [
+                k8s.V1Toleration(
+                    key="recidiviz-pod-node",
+                    operator="Equal",
+                    value="true",
+                    effect="NoSchedule",
+                )
+            ],
+            operator.tolerations,
+        )
+        self.assertIn(
+            k8s.V1EnvVar(name="NAMESPACE", value="composer-user-workloads"),
+            operator.env_vars,
+        )
+
+    def test_entrypoint_on_airflow_workloads_cluster(self, _: Any, __: Any) -> None:
+        with patch.object(
+            recidiviz_kubernetes_pod_operator,
+            "runs_on_airflow_workloads_cluster",
+            return_value=True,
+        ) as mock_runs_on_airflow_workloads_cluster, patch.object(
+            recidiviz_kubernetes_pod_operator,
+            "get_airflow_workloads_kubernetes_hook",
+            return_value="airflow-workloads-hook",
+        ):
+            operator = self._execute()
+            hook = operator.hook
+
+        mock_runs_on_airflow_workloads_cluster.assert_called_with(
+            "RawDataChunkNormalizationEntrypoint"
+        )
+        self.assertEqual("airflow-workloads-hook", hook)
+        self.assertEqual("airflow-workloads", operator.namespace)
+        self.assertEqual("airflow-workloads", operator.service_account_name)
+        self.assertEqual(
+            {"recidiviz.org/airflow-workloads": "true"}, operator.node_selector
+        )
+        self.assertEqual(
+            [
+                k8s.V1Toleration(
+                    key="recidiviz.org/airflow-workloads",
+                    operator="Equal",
+                    value="true",
+                    effect="NoSchedule",
+                )
+            ],
+            operator.tolerations,
+        )
+        self.assertIn(
+            k8s.V1EnvVar(name="NAMESPACE", value="airflow-workloads"),
+            operator.env_vars,
+        )

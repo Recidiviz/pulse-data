@@ -14,8 +14,10 @@ Provisions, per project:
     `recidiviz.org/state_code` pod label (by-state)
     (added in [OBT-35077](https://linear.app/recidiviz/issue/OBT-35077)), plus peak
     scorecards and pod concurrency.
-  - **Row 2 — Cluster capacity:** node count and allocatable-vs-requested CPU/memory
-    for the `recidiviz-pod-node` Autopilot NAP (`gk3-…-nap-…`) node pool.
+  - **Row 2 — Cluster capacity:** node count and allocatable-vs-requested CPU/memory,
+    split by cluster, for the nodes raw-data pods run on: the Composer cluster's
+    `recidiviz-pod-node` Autopilot NAP (`gk3-…-nap-…`) nodes and the `workloads`
+    node pool of the `airflow-workloads` cluster.
   - **Row 3 — Failures & preemptions:** the two logs-based metrics below.
 - **`google_logging_metric.raw_data_pod_preemptions`** — `Preempted` events for
   raw-data pods, the chunk-normalization flakiness signal.

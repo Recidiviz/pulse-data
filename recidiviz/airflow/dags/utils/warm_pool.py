@@ -64,6 +64,9 @@ from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
     USER_WORKLOAD_SEPARATION_SPEC,
     KubernetesEntrypointResourceAllocator,
 )
+from recidiviz.airflow.dags.utils.airflow_workloads_cluster import (
+    runs_on_airflow_workloads_cluster,
+)
 from recidiviz.airflow.dags.utils.environment import is_composer_3
 from recidiviz.airflow.dags.utils.kubernetes_pod_compute_resource_limits import (
     KubernetesPodComputeResourceLimits,
@@ -304,6 +307,22 @@ def _wait_until_warm(
         time.sleep(_READY_POLL_SECONDS)
 
 
+def _specs_with_pods_on_composer_cluster(
+    specs: list[WarmPoolSpec],
+) -> list[WarmPoolSpec]:
+    """Returns the specs that have an entrypoint whose pods run in the Composer
+    environment's own cluster. The airflow-workloads cluster keeps its own spare
+    node capacity, so entrypoints that run there need no placeholders."""
+    return [
+        spec
+        for spec in specs
+        if not all(
+            runs_on_airflow_workloads_cluster(entrypoint_class_name)
+            for entrypoint_class_name in spec.entrypoint_class_names
+        )
+    ]
+
+
 def build_warm_pool_setup_and_teardown(
     *,
     pool_name: str,
@@ -334,8 +353,12 @@ def build_warm_pool_setup_and_teardown(
         if is_composer_3():
             logging.info("Composer 3 scales pods on demand; skipping warm pool")
             return
+        composer_cluster_specs = _specs_with_pods_on_composer_cluster(specs)
+        if not composer_cluster_specs:
+            logging.info("No entrypoint pods to warm capacity for; skipping warm pool")
+            return
         _create_priority_class_if_not_exists()
-        for spec in specs:
+        for spec in composer_cluster_specs:
             _create_warm_pool_pods(
                 pool_name=pool_name,
                 spec=spec,
@@ -344,7 +367,7 @@ def build_warm_pool_setup_and_teardown(
         if ready_timeout_seconds > 0:
             _wait_until_warm(
                 pool_name=pool_name,
-                specs=specs,
+                specs=composer_cluster_specs,
                 timeout_seconds=ready_timeout_seconds,
             )
 
@@ -353,7 +376,7 @@ def build_warm_pool_setup_and_teardown(
         if is_composer_3():
             logging.info("Composer 3 scales pods on demand; no warm pool to release")
             return
-        for spec in specs:
+        for spec in _specs_with_pods_on_composer_cluster(specs):
             _delete_warm_pool_pods(pool_name=pool_name, spec=spec)
 
     scale_up = scale_up_warm_pool()

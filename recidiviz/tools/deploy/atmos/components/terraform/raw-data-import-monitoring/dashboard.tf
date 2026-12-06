@@ -16,7 +16,7 @@
 # =============================================================================
 
 # Cloud Monitoring dashboard showing raw-data import pod CPU/memory usage vs.
-# requests and the recidiviz-pod-node (Autopilot NAP) cluster capacity, so we
+# requests and the capacity of the nodes those pods run on, so we
 # can right-size pod resources (OBT-35078), watch the warm pool (OBT-35079), and
 # catch raw_data_chunk_normalization preemptions (OBT-2245) at a glance.
 #
@@ -29,6 +29,11 @@ resource "google_monitoring_dashboard" "raw_data_import" {
     "${path.module}/dashboard.json.tftpl",
     {
       project_id = var.project_id
+      # Nodes that raw-data pods can run on: the Composer cluster's
+      # recidiviz-pod-node Autopilot nodes, and the workloads node pool of the
+      # airflow-workloads cluster (airflow-workloads-kubernetes-cluster
+      # component).
+      capacity_node_name_regex = "gk3-.*-nap-.*|gke-airflow-workloads-workloads-.*"
       # Referencing the .name attributes (rather than hardcoding the strings)
       # makes the dashboard depend on the metrics, so they are created first.
       preemptions_metric_type       = "logging.googleapis.com/user/${google_logging_metric.raw_data_pod_preemptions.name}"

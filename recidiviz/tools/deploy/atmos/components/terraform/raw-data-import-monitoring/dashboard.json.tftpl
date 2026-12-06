@@ -199,7 +199,7 @@
         "yPos": 54, "width": 48, "height": 6,
         "widget": {
           "text": {
-            "content": "### Row 2 — Cluster capacity (`recidiviz-pod-node` / Autopilot NAP nodes)\nNode count and allocatable-vs-requested headroom for the `gk3-…-nap-…` node pool. The gap between allocatable and requested is the warm-pool headroom (OBT-35079).",
+            "content": "### Row 2 — Cluster capacity\nNode count and allocatable-vs-requested headroom for the nodes raw-data pods run on, split by cluster: the Composer cluster's `recidiviz-pod-node` Autopilot nodes (`gk3-…-nap-…`) and the `airflow-workloads` cluster's `workloads` node pool. On the Composer cluster the gap between allocatable and requested is the warm-pool headroom (OBT-35079).",
             "format": "MARKDOWN",
             "style": {}
           }
@@ -208,23 +208,24 @@
       {
         "yPos": 60, "width": 16, "height": 16,
         "widget": {
-          "title": "NAP node count",
+          "title": "Node count by cluster",
           "xyChart": {
             "chartOptions": { "mode": "COLOR" },
             "dataSets": [
               {
                 "timeSeriesQuery": {
                   "timeSeriesFilter": {
-                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"gk3-.*-nap-.*\")",
+                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
                     "aggregation": {
                       "alignmentPeriod": "60s",
                       "perSeriesAligner": "ALIGN_MEAN",
-                      "crossSeriesReducer": "REDUCE_COUNT"
+                      "crossSeriesReducer": "REDUCE_COUNT",
+                      "groupByFields": ["resource.label.\"cluster_name\""]
                     }
                   }
                 },
                 "plotType": "STACKED_BAR",
-                "legendTemplate": "nodes",
+                "legendTemplate": "$${resource.labels.cluster_name}",
                 "targetAxis": "Y1"
               }
             ],
@@ -242,16 +243,17 @@
               {
                 "timeSeriesQuery": {
                   "timeSeriesFilter": {
-                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"gk3-.*-nap-.*\")",
+                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
                     "aggregation": {
                       "alignmentPeriod": "60s",
                       "perSeriesAligner": "ALIGN_MEAN",
-                      "crossSeriesReducer": "REDUCE_SUM"
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": ["resource.label.\"cluster_name\""]
                     }
                   }
                 },
                 "plotType": "LINE",
-                "legendTemplate": "allocatable",
+                "legendTemplate": "allocatable ($${resource.labels.cluster_name})",
                 "targetAxis": "Y1"
               },
               {
@@ -261,12 +263,13 @@
                     "aggregation": {
                       "alignmentPeriod": "60s",
                       "perSeriesAligner": "ALIGN_MEAN",
-                      "crossSeriesReducer": "REDUCE_SUM"
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": ["resource.label.\"cluster_name\""]
                     }
                   }
                 },
                 "plotType": "LINE",
-                "legendTemplate": "requested (raw-data pods)",
+                "legendTemplate": "requested by raw-data pods ($${resource.labels.cluster_name})",
                 "targetAxis": "Y1"
               }
             ],
@@ -284,16 +287,17 @@
               {
                 "timeSeriesQuery": {
                   "timeSeriesFilter": {
-                    "filter": "metric.type=\"kubernetes.io/node/memory/allocatable_bytes\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"gk3-.*-nap-.*\")",
+                    "filter": "metric.type=\"kubernetes.io/node/memory/allocatable_bytes\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
                     "aggregation": {
                       "alignmentPeriod": "60s",
                       "perSeriesAligner": "ALIGN_MEAN",
-                      "crossSeriesReducer": "REDUCE_SUM"
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": ["resource.label.\"cluster_name\""]
                     }
                   }
                 },
                 "plotType": "LINE",
-                "legendTemplate": "allocatable",
+                "legendTemplate": "allocatable ($${resource.labels.cluster_name})",
                 "targetAxis": "Y1"
               },
               {
@@ -303,12 +307,13 @@
                     "aggregation": {
                       "alignmentPeriod": "60s",
                       "perSeriesAligner": "ALIGN_MEAN",
-                      "crossSeriesReducer": "REDUCE_SUM"
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": ["resource.label.\"cluster_name\""]
                     }
                   }
                 },
                 "plotType": "LINE",
-                "legendTemplate": "requested (raw-data pods)",
+                "legendTemplate": "requested by raw-data pods ($${resource.labels.cluster_name})",
                 "targetAxis": "Y1"
               }
             ],

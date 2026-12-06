@@ -310,3 +310,28 @@ class TestBuildWarmPoolTasks(unittest.TestCase):
         create_pods.assert_not_called()
         wait_until_warm.assert_not_called()
         delete_pods.assert_not_called()
+
+
+class TestSpecsWithPodsOnComposerCluster(unittest.TestCase):
+    """Tests for _specs_with_pods_on_composer_cluster."""
+
+    def test_spec_is_kept_while_any_entrypoint_runs_on_composer_cluster(self) -> None:
+        with patch.object(
+            warm_pool,
+            "runs_on_airflow_workloads_cluster",
+            side_effect=lambda entrypoint_class_name: entrypoint_class_name
+            == _CHUNKING,
+        ):
+            self.assertEqual(
+                [_SPEC], warm_pool._specs_with_pods_on_composer_cluster([_SPEC])
+            )
+
+    def test_spec_is_dropped_once_every_entrypoint_runs_on_airflow_workloads(
+        self,
+    ) -> None:
+        with patch.object(
+            warm_pool, "runs_on_airflow_workloads_cluster", return_value=True
+        ):
+            self.assertEqual(
+                [], warm_pool._specs_with_pods_on_composer_cluster([_SPEC])
+            )
