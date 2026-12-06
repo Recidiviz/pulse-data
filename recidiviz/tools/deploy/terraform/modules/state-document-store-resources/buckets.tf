@@ -23,10 +23,11 @@ locals {
 module "document-store-upload-results-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.lower_hyphened_state_code}-temp-document-store-output"
-  location    = var.region
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "${local.lower_hyphened_state_code}-temp-document-store-output"
+  location            = var.region
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [{
     action = {
@@ -42,10 +43,11 @@ module "document-store-upload-results-bucket" {
 module "document-blob-storage-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.lower_hyphened_state_code}-document-blob-storage"
-  location    = var.region
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "${local.lower_hyphened_state_code}-document-blob-storage"
+  location            = var.region
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 # storage for document blobs uploaded during sandbox extraction runs, kept
@@ -55,10 +57,11 @@ module "document-blob-storage-bucket" {
 module "sandbox-document-blob-storage-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.lower_hyphened_state_code}-sandbox-document-blob-storage"
-  location    = var.region
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "${local.lower_hyphened_state_code}-sandbox-document-blob-storage"
+  location            = var.region
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [{
     action = {

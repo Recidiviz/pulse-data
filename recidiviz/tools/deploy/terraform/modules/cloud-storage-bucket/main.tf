@@ -53,6 +53,18 @@ variable "labels" {
   }
 }
 
+# When set, adds a `data-classification` label with this value to the bucket.
+# Set "restricted" on every bucket that holds state data, CJI or PHI, per the
+# Data Classification Policy.
+variable "data_classification" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.data_classification == null ? true : contains(["restricted"], var.data_classification)
+    error_message = "data_classification must be null or \"restricted\"."
+  }
+}
+
 # See https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket#soft_delete_policy-1
 variable "soft_delete_policy" {
   type = object({
@@ -157,7 +169,10 @@ resource "google_storage_bucket" "bucket" {
 
   depends_on = [google_kms_crypto_key_iam_member.gcs_sa_cmek_user]
 
-  labels = var.labels
+  labels = merge(
+    var.labels,
+    var.data_classification == null ? {} : { "data-classification" = var.data_classification },
+  )
 
   logging {
     log_bucket = "${var.project_id}-gcs-object-logs"

@@ -18,10 +18,11 @@
 module "direct-ingest-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = local.direct_ingest_formatted_str
-  location    = var.region
-  use_cmek    = var.use_cmek
+  project_id          = var.project_id
+  name_suffix         = local.direct_ingest_formatted_str
+  location            = var.region
+  use_cmek            = var.use_cmek
+  data_classification = "restricted"
 }
 
 # Tells Terraform this bucket was previously a raw google_storage_bucket
@@ -48,10 +49,11 @@ module "prod-only-testing-direct-ingest-bucket" {
   count  = var.is_production ? 1 : 0
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.direct_ingest_formatted_str}-upload-testing"
-  location    = var.region
-  use_cmek    = var.use_cmek
+  project_id          = var.project_id
+  name_suffix         = "${local.direct_ingest_formatted_str}-upload-testing"
+  location            = var.region
+  use_cmek            = var.use_cmek
+  data_classification = "restricted"
 }
 
 moved {
@@ -62,10 +64,11 @@ moved {
 module "secondary-direct-ingest-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.direct_ingest_formatted_str}-secondary"
-  location    = var.region
-  use_cmek    = var.use_cmek
+  project_id          = var.project_id
+  name_suffix         = "${local.direct_ingest_formatted_str}-secondary"
+  location            = var.region
+  use_cmek            = var.use_cmek
+  data_classification = "restricted"
 }
 
 resource "google_storage_notification" "secondary-direct-ingest-bucket-notification" {
@@ -80,8 +83,9 @@ resource "google_storage_notification" "secondary-direct-ingest-bucket-notificat
 module "supplemental-data-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "${local.direct_ingest_formatted_str}-supplemental"
-  location    = var.region
-  use_cmek    = var.use_cmek
+  project_id          = var.project_id
+  name_suffix         = "${local.direct_ingest_formatted_str}-supplemental"
+  location            = var.region
+  use_cmek            = var.use_cmek
+  data_classification = "restricted"
 }

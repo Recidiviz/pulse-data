@@ -17,10 +17,11 @@
 module "sftp-storage-bucket" {
   source = "../cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = local.direct_ingest_sftp_str
-  location    = var.region
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = local.direct_ingest_sftp_str
+  location            = var.region
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {

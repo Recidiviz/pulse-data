@@ -48,6 +48,10 @@ module "gcs_bucket" {
   location   = var.region
   prefix     = var.project_id
   names      = ["raw-files"]
+  # Raw state data, so the bucket is restricted under the Data Classification Policy.
+  labels = {
+    "data-classification" = "restricted"
+  }
   logging = {
     log_bucket = "${var.project_id}-gcs-object-logs"
   }

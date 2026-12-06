@@ -82,10 +82,11 @@ resource "google_bigquery_dataset_iam_member" "identity_service_export_per_tenan
 # its files after a successful run; the lifecycle rule cleans up after failed
 # runs.
 module "identity_service_export_load_files" {
-  source      = "./modules/cloud-storage-bucket"
-  project_id  = var.project_id
-  name_suffix = "identity-service-export"
-  use_cmek    = true
+  source              = "./modules/cloud-storage-bucket"
+  project_id          = var.project_id
+  name_suffix         = "identity-service-export"
+  use_cmek            = true
+  data_classification = "restricted"
   lifecycle_rules = [
     # The staged files hold identity PII, so anything left behind by a failed
     # run is purged after a day: long enough to debug the failure, no longer.

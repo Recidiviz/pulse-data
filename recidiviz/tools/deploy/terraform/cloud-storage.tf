@@ -58,11 +58,12 @@ module "justice-counts-ingest" {
 module "direct-ingest-state-storage" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id    = var.project_id
-  location      = var.direct_ingest_region
-  storage_class = "NEARLINE"
-  name_suffix   = "direct-ingest-state-storage"
-  use_cmek      = true
+  project_id          = var.project_id
+  location            = var.direct_ingest_region
+  storage_class       = "NEARLINE"
+  name_suffix         = "direct-ingest-state-storage"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 # This "storage bucket" for raw data holds processed and deprecated
@@ -72,10 +73,11 @@ module "direct-ingest-state-storage" {
 module "direct-ingest-state-storage-secondary" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  location    = var.direct_ingest_region
-  name_suffix = var.direct_ingest_state_storage_secondary_bucket_name_suffix
-  use_cmek    = true
+  project_id          = var.project_id
+  location            = var.direct_ingest_region
+  name_suffix         = var.direct_ingest_state_storage_secondary_bucket_name_suffix
+  use_cmek            = true
+  data_classification = "restricted"
 
   # Setting lifecycle_rules replaces the module default, so the Delete rule is repeated.
   lifecycle_rules = [
@@ -102,17 +104,19 @@ module "direct-ingest-state-storage-secondary" {
 module "direct-ingest-cloud-sql-exports" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "cloud-sql-exports"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "cloud-sql-exports"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "direct-ingest-temporary-files" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "direct-ingest-temporary-files"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "direct-ingest-temporary-files"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -137,10 +141,11 @@ module "direct-ingest-temporary-files" {
 module "dashboard-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id    = var.project_id
-  name_suffix   = "dashboard-data"
-  storage_class = "MULTI_REGIONAL"
-  use_cmek      = true
+  project_id          = var.project_id
+  name_suffix         = "dashboard-data"
+  storage_class       = "MULTI_REGIONAL"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 # dashboard-demo.recidiviz.org reads its Lantern, Vitals, and some Pathways metric files from this bucket.
@@ -164,25 +169,28 @@ module "public-pathways-data" {
 module "dashboard-event-level-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "dashboard-event-level-data"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "dashboard-event-level-data"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "dashboard-user-restrictions-bucket" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "dashboard-user-restrictions"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "dashboard-user-restrictions"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "product-user-import-bucket" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "product-user-import"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "product-user-import"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 # TODO(#13703): Figure out what we want to do with this data and whether we still want
@@ -203,6 +211,7 @@ module "case-triage-data" {
   name_suffix                 = "case-triage-data"
   uniform_bucket_level_access = false
   use_cmek                    = true
+  data_classification         = "restricted"
 }
 
 module "covid-dashboard-data" {
@@ -240,6 +249,7 @@ module "dbexport" {
   storage_class               = "REGIONAL"
   uniform_bucket_level_access = false
   use_cmek                    = true
+  data_classification         = "restricted"
 
   lifecycle_rules = [
     {
@@ -317,6 +327,7 @@ module "ingest-metadata" {
   name_suffix                 = "ingest-metadata"
   uniform_bucket_level_access = false
   use_cmek                    = true
+  data_classification         = "restricted"
 }
 
 module "practices-etl-data" {
@@ -326,6 +337,7 @@ module "practices-etl-data" {
   name_suffix                 = "practices-etl-data"
   uniform_bucket_level_access = false
   use_cmek                    = true
+  data_classification         = "restricted"
 
   lifecycle_rules = [
     {
@@ -363,9 +375,10 @@ module "practices-etl-data-demo" {
 module "practices-etl-data-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "practices-etl-data-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "practices-etl-data-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -382,9 +395,10 @@ module "practices-etl-data-archive" {
 module "workflows-snooze-status-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "snooze-status-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "snooze-status-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -423,9 +437,10 @@ import {
 module "tasks-snooze-status-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "tasks-snooze-status-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "tasks-snooze-status-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -450,9 +465,10 @@ resource "google_storage_bucket_iam_member" "tasks-snooze-status-archive-dashboa
 module "dashboard-firestore-backups" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "dashboard-firestore-backups"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "dashboard-firestore-backups"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -508,9 +524,10 @@ module "public-dashboard-data" {
 module "report-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "report-data"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "report-data"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -527,9 +544,10 @@ module "report-data" {
 module "report-data-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "report-data-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "report-data-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -546,9 +564,10 @@ module "report-data-archive" {
 module "report-html" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "report-html"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "report-html"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -628,27 +647,30 @@ module "dataflow_templates_temporary" {
 module "direct-ingest-county-storage" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id    = var.project_id
-  location      = var.direct_ingest_region
-  storage_class = "REGIONAL"
-  name_suffix   = "direct-ingest-county-storage"
-  use_cmek      = true
+  project_id          = var.project_id
+  location            = var.direct_ingest_region
+  storage_class       = "REGIONAL"
+  name_suffix         = "direct-ingest-county-storage"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "outliers-etl-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "outliers-etl-data"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "outliers-etl-data"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "outliers-etl-data-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "outliers-etl-data-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "outliers-etl-data-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -665,9 +687,10 @@ module "outliers-etl-data-archive" {
 module "insights-etl-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "insights-etl-data"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "insights-etl-data"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 module "insights-etl-data-demo" {
@@ -682,9 +705,10 @@ module "insights-etl-data-demo" {
 module "insights-etl-data-archive" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "insights-etl-data-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "insights-etl-data-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -701,9 +725,10 @@ module "insights-etl-data-archive" {
 module "case-notes-vertex-search-data" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "case-notes-vertex-search-data"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "case-notes-vertex-search-data"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 resource "google_storage_bucket_object" "po_report_static_files" {
@@ -743,9 +768,10 @@ module "airflow-kubernetes-pod-operator-outputs" {
 module "user-data-downloads" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "user-data-downloads"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "user-data-downloads"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 resource "google_storage_bucket_iam_member" "user-data-downloads-dashboard-member" {
@@ -760,9 +786,10 @@ module "us-tn-persistence-redirect" {
 
   count = var.project_id == "recidiviz-staging" ? 1 : 0
 
-  project_id  = var.project_id
-  name_suffix = "us-tn-persistence-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "us-tn-persistence-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 }
 
 # Staging target for the dashboards' nightly US_MI Classification export, so
@@ -773,9 +800,10 @@ module "us-mi-classification-redirect" {
 
   count = var.project_id == "recidiviz-staging" ? 1 : 0
 
-  project_id  = var.project_id
-  name_suffix = "us-mi-classification-archive"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "us-mi-classification-archive"
+  use_cmek            = true
+  data_classification = "restricted"
 
   lifecycle_rules = [
     {
@@ -823,7 +851,8 @@ resource "google_storage_bucket_iam_member" "us-mi-classification-export-writer"
 module "intercom-export" {
   source = "./modules/cloud-storage-bucket"
 
-  project_id  = var.project_id
-  name_suffix = "intercom-export"
-  use_cmek    = true
+  project_id          = var.project_id
+  name_suffix         = "intercom-export"
+  use_cmek            = true
+  data_classification = "restricted"
 }
