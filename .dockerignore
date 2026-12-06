@@ -14,6 +14,11 @@ CIS-DI-0010
 # Ignoring because there is no actual security risk here and no need to change the user
 CIS-DI-0001
 
+# Cloud Build image builds download docker-credential-gcr into /workspace/gcloud
+# (the build context root) to authenticate docker push. It is only used on the
+# build host, so keep it out of images built with `COPY . ...`.
+/gcloud/
+
 ## -- Keep everything below in sync with .gcloudignore -- ##
 
 # git

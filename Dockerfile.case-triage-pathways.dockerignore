@@ -30,6 +30,11 @@ CIS-DI-0010
 # Ignoring because there is no actual security risk here and no need to change the user
 CIS-DI-0001
 
+# Cloud Build image builds download docker-credential-gcr into /workspace/gcloud
+# (the build context root) to authenticate docker push. Build-host only; keep it
+# out of the image. copy.bara.sky excludes gcloud/** to match.
+/gcloud/
+
 # This list should match the list from copy.bara.sky exactly
 **/*.ipynb
 mirror/**
