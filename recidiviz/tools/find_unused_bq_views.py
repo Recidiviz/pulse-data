@@ -157,15 +157,6 @@ from recidiviz.task_eligibility.criteria.general.supervision_not_past_full_term_
 from recidiviz.task_eligibility.criteria.general.supervision_past_full_term_completion_date_or_upcoming_120_days import (
     VIEW_BUILDER as SUPERVISION_PAST_FULL_TERM_COMPLETION_DATE_OR_UPCOMING_120_DAYS,
 )
-from recidiviz.task_eligibility.criteria.state_specific.us_az.not_serving_expanded_ineligible_offense_for_admin_supervision import (
-    VIEW_BUILDER as US_AZ_NOT_SERVING_EXPANDED_INELIGIBLE_OFFENSE_FOR_ADMIN_SUPERVISION,
-)
-from recidiviz.task_eligibility.criteria.state_specific.us_az.oras_risk_level_is_medium_or_lower import (
-    VIEW_BUILDER as US_AZ_ORAS_RISK_LEVEL_IS_MEDIUM_OR_LOWER,
-)
-from recidiviz.task_eligibility.criteria.state_specific.us_az.risk_release_assessment_level_is_minimum import (
-    VIEW_BUILDER as US_AZ_RISK_RELEASE_ASSESSMENT_LEVEL_IS_MINIMUM,
-)
 from recidiviz.task_eligibility.criteria.state_specific.us_tx.at_least_60_days_since_facility_or_temporary_housing_ended import (
     VIEW_BUILDER as US_TX_AT_LEAST_60_DAYS_SINCE_FACILITY_OR_TEMPORARY_HOUSING_ENDED,
 )
@@ -356,15 +347,6 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
     ),
     NON_TEMPORARY_CUSTODY_INCARCERATION_POPULATION_VIEW_BUILDER.address: (
         "Will be used for MO RH eligibility spans (see TODO(#31337)) (Daniel Allen 7/24/24)"
-    ),
-    US_AZ_NOT_SERVING_EXPANDED_INELIGIBLE_OFFENSE_FOR_ADMIN_SUPERVISION.address: (
-        "Temporarily unused until AZ administrative superivsion V1 is deprecated. TODO(AZ-392) (Elise Gonzalez 9/18/2026)"
-    ),
-    US_AZ_ORAS_RISK_LEVEL_IS_MEDIUM_OR_LOWER.address: (
-        "Temporarily unused until AZ administrative superivsion V1 is deprecated. TODO(AZ-392) (Elise Gonzalez 9/16/2026)"
-    ),
-    US_AZ_RISK_RELEASE_ASSESSMENT_LEVEL_IS_MINIMUM.address: (
-        "Temporarily unused until AZ administrative superivsion V1 is deprecated. TODO(AZ-392) (Elise Gonzalez 9/16/2026)"
     ),
     BigQueryAddress.from_str(
         "classification_score_components_us_ix.copp_class_a_dor"
