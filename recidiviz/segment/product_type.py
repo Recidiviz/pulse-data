@@ -41,6 +41,32 @@ PUBLIC_PATHWAYS_HOST_TO_STATE_CODE: dict[str, StateCode] = {
     "dashboards.doccs.ny.gov": StateCode.US_NY,
 }
 
+PAROLE_BOARD_PAGE_TYPE_DOCKET = "DOCKET"
+PAROLE_BOARD_PAGE_TYPE_CASE_PROFILE = "CASE_PROFILE"
+PAROLE_BOARD_PAGE_TYPE_RESIDENTS = "RESIDENTS"
+
+_PAROLE_BOARD_PAGE_TYPE_TO_PATH_REGEX: dict[str, str] = {
+    PAROLE_BOARD_PAGE_TYPE_DOCKET: r"^/parole/docket",
+    PAROLE_BOARD_PAGE_TYPE_CASE_PROFILE: r"^/parole/case/",
+    PAROLE_BOARD_PAGE_TYPE_RESIDENTS: r"^/parole/residents",
+}
+
+
+def parole_board_page_type_query_fragment(
+    context_page_path_col_name: str = "context_page_path",
+) -> str:
+    """Returns a SQL expression for which parole board page a path is on, such as
+    "CASE_PROFILE" for /parole/case/04cdMNNM0w1Duulm. Paths outside the parole board
+    produce NULL.
+    """
+    when_clauses = " ".join(
+        f"WHEN REGEXP_CONTAINS({context_page_path_col_name}, r'{path_regex}') "
+        f"THEN '{page_type}'"
+        for page_type, path_regex in _PAROLE_BOARD_PAGE_TYPE_TO_PATH_REGEX.items()
+    )
+    return f"CASE {when_clauses} END"
+
+
 PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN = String(
     name="anonymous_id",
     description="Segment's per-browser identifier for an unauthenticated visitor. Only "
@@ -333,6 +359,7 @@ class ProductType(Enum):
         if self == ProductType.MILESTONES:
             return [StateCode.US_CA]
         if self == ProductType.PAROLE_BOARD:
+            # The product roster stores Idaho as US_ID.
             return [StateCode.US_CO, StateCode.US_ID]
         return None
 

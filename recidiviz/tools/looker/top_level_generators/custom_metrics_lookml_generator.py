@@ -88,6 +88,11 @@ from recidiviz.tools.looker.aggregated_metrics.custom_metrics_lookml_utils impor
     build_custom_metrics_lookml_view,
     build_time_periods_lookml_view,
 )
+from recidiviz.tools.looker.aggregated_metrics.custom_parole_board_metrics_configurations import (
+    PAROLE_BOARD_ASSIGNMENT_NAMES_TO_TYPES,
+    PAROLE_BOARD_JSON_FIELD_FILTERS_WITH_SUGGESTIONS,
+    PAROLE_BOARD_USAGE_LOOKER_METRICS,
+)
 from recidiviz.tools.looker.aggregated_metrics.custom_sentencing_assessment_report_metrics_configurations import (
     SENTENCING_ASSESSMENT_REPORT_ASSIGNMENT_NAMES_TO_TYPES,
     SENTENCING_ASSESSMENT_REPORT_IMPACT_LOOKER_METRICS,
@@ -285,6 +290,15 @@ class CustomMetricsLookMLGenerator(LookMLGenerator):
             metrics=MEETINGS_IMPACT_LOOKER_METRICS,
             assignment_types_dict=MEETINGS_ASSIGNMENT_NAMES_TO_TYPES,
             json_field_filters_with_suggestions=MEETINGS_JSON_FIELD_FILTERS_WITH_SUGGESTIONS,
+        )
+
+        # Parole Board
+        collect_and_build_custom_metrics_views_for_package(
+            lookml_views_package_name="parole_board_usage_metrics",
+            output_directory=output_subdir,
+            metrics=PAROLE_BOARD_USAGE_LOOKER_METRICS,
+            assignment_types_dict=PAROLE_BOARD_ASSIGNMENT_NAMES_TO_TYPES,
+            json_field_filters_with_suggestions=PAROLE_BOARD_JSON_FIELD_FILTERS_WITH_SUGGESTIONS,
         )
 
         # JII Texts
