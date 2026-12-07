@@ -17,11 +17,15 @@ components:
     # Provisions the us-co-pb-public-calendar-prod
     vendor/core-project-factory:
       vars:
-        name: "{{ .settings.context.project_id }}"
+        # The display name the project was created with in the console. The project ID comes from
+        # project_id, so this only keeps Terraform from renaming the project.
+        name: "CO PB Public Calendar Prod"
         org_id: "{{ .settings.context.organization_id }}"
         folder_id: "{{ .settings.context.web_apps_cjis_folder_id }}"
         billing_account: "{{ .settings.context.billing_account }}"
-        default_service_account: deprivilege
+        # The default service accounts hold no roles in this project, and deprivileging them would
+        # rewrite the whole project IAM policy, which holds conditional bindings.
+        default_service_account: KEEP
         deletion_policy: PREVENT
         activate_apis:
           - compute.googleapis.com # GCE
