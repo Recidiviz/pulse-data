@@ -14,7 +14,9 @@ dependencies = [
     "us",
     # TODO(#60465): Un-pin when airflow environment is upgraded to a compatible version
     "dateparser==1.2.0",
-    "pandas",
+    # TODO(OBT-58252): Upgrade to pandas>=3 - requires checking our pandas usage against
+    # the 3.x breaking changes and a lifelines release that supports pandas 3.
+    "pandas<3",
     "more-itertools",
     "opentelemetry-api",
     "opentelemetry-sdk",
@@ -43,7 +45,10 @@ dependencies = [
     "Flask-Limiter",
     "Flask-WTF",
     "flask-smorest",
-    "pyyaml",
+    # PyYAML 6.0.4 resolves `<<` merge keys incorrectly when a merged mapping overrides
+    # a key it merged in (https://github.com/yaml/pyyaml/issues/1013). The exclusion can
+    # be dropped once we no longer resolve to 6.0.4.
+    "pyyaml!=6.0.4",
     "ruamel.yaml",
     "grpcio",
     "gunicorn",
@@ -85,7 +90,9 @@ dependencies = [
     "marshmallow",
     "pydantic",
     "cattrs",
-    "matplotlib",
+    # TODO(OBT-58228): Upgrade to matplotlib>=3.11 - requires fixing the mypy errors from
+    # its stricter type stubs (rcParams keys, linestyle, xlim/ylim arguments).
+    "matplotlib<3.11",
     "scipy",
     "seaborn",
     "statsmodels",
@@ -95,7 +102,9 @@ dependencies = [
     # TODO(#59007): Upgrade to auth0-python>=5 - requires fixing breaking API
     # changes (auth0.exceptions and auth0.rest module paths have changed).
     "auth0-python<5",
-    "sentry-sdk[flask]",
+    # TODO(OBT-58184): Upgrade to sentry-sdk>=3 - requires checking our sentry_sdk
+    # usage against the 3.x breaking changes.
+    "sentry-sdk[flask]<3",
     "beautifulsoup4",
     # TODO(#46131): Unpin when sshtunnel issue is resolved
     "paramiko==3.5.1",
