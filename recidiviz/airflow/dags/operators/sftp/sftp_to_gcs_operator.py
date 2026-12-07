@@ -33,6 +33,7 @@ from recidiviz.airflow.dags.sftp.metadata import (
 from recidiviz.airflow.dags.utils.gcsfs_utils import get_gcsfs_from_hook
 from recidiviz.cloud_storage.gcs_file_system import BYTES_CONTENT_TYPE
 from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
+from recidiviz.common.constants.states import StateCode
 from recidiviz.common.io.sftp_file_contents_handle import SftpFileContentsHandle
 from recidiviz.ingest.direct.gcs.directory_path_utils import (
     gcsfs_sftp_download_bucket_path_for_state,
@@ -93,6 +94,7 @@ class RecidivizSftpToGcsOperator(BaseOperator):
         """Downloads a file from SFTP to GCS and returns metadata about the download."""
         sftp_hook = RecidivizSFTPHook(
             ssh_conn_id=f"{self.region_code.lower()}_sftp_conn_id",
+            state_code=StateCode(self.region_code.upper()),
             transport_kwargs=self.delegate.get_transport_kwargs(),
         )
 

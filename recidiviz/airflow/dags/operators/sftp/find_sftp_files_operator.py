@@ -27,6 +27,7 @@ from recidiviz.airflow.dags.hooks.sftp_hook import RecidivizSFTPHook
 from recidiviz.airflow.dags.sftp.metadata import REMOTE_FILE_PATH, SFTP_TIMESTAMP
 from recidiviz.airflow.dags.utils.gcsfs_utils import read_yaml_config
 from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
+from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.sftp.sftp_download_delegate_factory import (
     SftpDownloadDelegateFactory,
 )
@@ -50,6 +51,7 @@ class FindSftpFilesOperator(BaseOperator):
     def execute(self, context: Context) -> List[Dict[str, Union[str, int]]]:
         sftp_hook = RecidivizSFTPHook(
             ssh_conn_id=f"{self.state_code.lower()}_sftp_conn_id",
+            state_code=StateCode(self.state_code.upper()),
             transport_kwargs=self.delegate.get_transport_kwargs(),
         )
         return self._get_paths_to_download_from_sftp(

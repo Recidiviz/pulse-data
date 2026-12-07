@@ -112,3 +112,29 @@ DAG files will automatically get uploaded as part of the Terraform deploy (see `
 The first entry is the innermost directory that doesn't have a wildcard. The second entry
 is the path that either is the file name or the wildcard pattern. See Testing for ways
 to then update the experiment bucket.
+
+## SFTP Connection Diagnostics
+
+Each connection `RecidivizSFTPHook` makes to a state's SFTP server logs one INFO line
+that starts with `SFTP connection diagnostics:` and is followed by a JSON object. It shows
+the server's banner, the key exchange, host key, cipher and MAC algorithms the server
+offers, its `server-sig-algs` list, what the connection negotiated, the signature
+algorithm used to log in, and the modulus size when group exchange is negotiated. It
+holds no credentials, usernames, keys or file names. The line is written after a failed
+connection too, so it shows how far the connection got.
+
+Composer sends task logs to Cloud Logging, so these lines can be found in the Logs
+Explorer. For staging:
+
+```
+logName="projects/recidiviz-staging/logs/airflow-worker"
+labels.workflow="recidiviz-staging_sftp_dag"
+textPayload:"SFTP connection diagnostics:"
+```
+
+For production, replace `recidiviz-staging` with `recidiviz-123` in both places. To see
+one state, add `labels."task-id"=~"^US_PA\."` with that state's code.
+
+Each state's key exchange settings live in `STATE_SFTP_SSH_PROFILES` in
+`dags/hooks/sftp_hook.py`. States without an entry use `DEFAULT_SFTP_SSH_PROFILE`, which
+offers `mlkem768x25519-sha256` first and falls back to P-384 or Diffie-Hellman group 16.

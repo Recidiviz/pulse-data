@@ -24,11 +24,7 @@ from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
 from recidiviz.ingest.direct.sftp.base_sftp_download_delegate import (
     BaseSftpDownloadDelegate,
 )
-from recidiviz.ingest.direct.sftp.metadata import (
-    DISABLED_ALGORITHMS_KWARG,
-    MAX_CONCURRENT_READ_THREADS,
-    SFTP_DISABLED_ALGORITHMS_PUB_KEYS,
-)
+from recidiviz.ingest.direct.sftp.metadata import MAX_CONCURRENT_READ_THREADS
 from recidiviz.utils.environment import DATA_PLATFORM_GCP_PROJECTS
 
 
@@ -67,7 +63,7 @@ class UsMoSftpDownloadDelegate(BaseSftpDownloadDelegate):
         return DATA_PLATFORM_GCP_PROJECTS
 
     def get_transport_kwargs(self) -> Dict[str, Any]:
-        return {DISABLED_ALGORITHMS_KWARG: SFTP_DISABLED_ALGORITHMS_PUB_KEYS}
+        return {}
 
     def get_read_kwargs(self) -> Dict[str, Any]:
         return {MAX_CONCURRENT_READ_THREADS: 1}

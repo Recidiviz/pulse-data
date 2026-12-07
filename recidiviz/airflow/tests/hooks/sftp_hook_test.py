@@ -30,11 +30,19 @@ import paramiko
 from airflow.models import Connection
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from paramiko.kex_gex import KexGexSHA256
 
 from recidiviz.airflow.dags.hooks.sftp_hook import (
+    DEFAULT_SFTP_SSH_PROFILE,
+    SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX,
     SFTP_SOCKET_PACKET_READ_TIMEOUT,
+    STATE_SFTP_SSH_PROFILES,
+    KexRecordingTransport,
     RecidivizSFTPHook,
+    SftpSshProfile,
+    get_sftp_ssh_profile,
 )
+from recidiviz.common.constants.states import StateCode
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 
 _HOOK_MODULE = "recidiviz.airflow.dags.hooks.sftp_hook"
@@ -44,6 +52,11 @@ _PORT = 2222
 _LOGIN = "test_user"
 _PASSWORD = "test_password"
 _TRANSPORT_KWARGS = {"disabled_algorithms": {"pubkeys": ["rsa-sha2-512"]}}
+# A profile for US_YY, the second test state, that turns off post-quantum key
+# exchange and offers only P-384.
+_US_YY_PROFILE = SftpSshProfile(
+    kex_algorithms=("ecdh-sha2-nistp384",), offers_post_quantum_kex=False
+)
 # A project outside HOST_KEY_ENFORCED_PROJECTS, where host key problems only warn.
 _UNENFORCED_PROJECT = "recidiviz-unit-test"
 
@@ -89,10 +102,31 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         cls.other_host_key = paramiko.RSAKey.generate(bits=2048)
 
     def setUp(self) -> None:
-        self.transport_patcher = patch(f"{_HOOK_MODULE}.Transport")
+        self.transport_patcher = patch(f"{_HOOK_MODULE}.KexRecordingTransport")
         self.mock_transport_cls = self.transport_patcher.start()
         self.mock_transport = self.mock_transport_cls.return_value
         self.mock_transport.auth_publickey.return_value = []
+        self.mock_transport.remote_version = "SSH-2.0-OpenSSH_9.6"
+        self.mock_transport.server_kex_algorithms = [
+            "mlkem768x25519-sha256",
+            "ecdh-sha2-nistp384",
+            "kex-strict-s-v00@openssh.com",
+        ]
+        self.mock_transport.server_host_key_algorithms = [
+            "rsa-sha2-512",
+            "ssh-ed25519",
+        ]
+        self.mock_transport.server_ciphers = ["aes256-ctr", "aes128-ctr"]
+        self.mock_transport.server_macs = ["hmac-sha2-512", "hmac-sha2-256"]
+        self.mock_transport.server_extensions = {
+            "server-sig-algs": b"ssh-ed25519,rsa-sha2-256,rsa-sha2-512"
+        }
+        self.mock_transport.negotiated_kex = "mlkem768x25519-sha256"
+        self.mock_transport.host_key_type = "rsa-sha2-512"
+        self.mock_transport.local_cipher = "aes256-ctr"
+        self.mock_transport.local_mac = "hmac-sha2-512"
+        self.mock_transport._agreed_pubkey_algorithm = "rsa-sha2-512"
+        self.mock_transport.gex_modulus_bits = None
 
         self.from_transport_patcher = patch.object(
             paramiko.SFTPClient, "from_transport"
@@ -141,7 +175,9 @@ class RecidivizSFTPHookTest(unittest.TestCase):
     @staticmethod
     def _build_hook() -> RecidivizSFTPHook:
         return RecidivizSFTPHook(
-            ssh_conn_id=_CONN_ID, transport_kwargs=_TRANSPORT_KWARGS
+            ssh_conn_id=_CONN_ID,
+            state_code=StateCode.US_XX,
+            transport_kwargs=_TRANSPORT_KWARGS,
         )
 
     def test_init(self) -> None:
@@ -149,6 +185,7 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.assertIsNone(hook.conn)
         self.assertEqual(_CONN_ID, hook.ssh_conn_id)
+        self.assertEqual(DEFAULT_SFTP_SSH_PROFILE, hook._ssh_profile)
         self.assertEqual(
             _TRANSPORT_KWARGS,
             hook._transport_kwargs,
@@ -339,7 +376,7 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
     def _set_up_real_transport(
         self, *, presented_host_key: paramiko.PKey
-    ) -> list[paramiko.Transport]:
+    ) -> list[KexRecordingTransport]:
         """Replaces the mocked Transport with a real paramiko Transport whose key
         exchange is stubbed to present |presented_host_key|. Returns the list that
         each Transport the hook builds is appended to.
@@ -347,12 +384,12 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         local_socket, remote_socket = socket.socketpair()
         self.addCleanup(local_socket.close)
         self.addCleanup(remote_socket.close)
-        transports: list[paramiko.Transport] = []
+        transports: list[KexRecordingTransport] = []
 
         def build_transport(
             _address: tuple[str, int], **kwargs: Any
-        ) -> paramiko.Transport:
-            transport = paramiko.Transport(local_socket, **kwargs)
+        ) -> KexRecordingTransport:
+            transport = KexRecordingTransport(local_socket, **kwargs)
             transports.append(transport)
             return transport
 
@@ -386,8 +423,8 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.assertIs(self.mock_client, client)
         self.assertEqual(
-            ("rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"),
-            transports[0].get_security_options().key_types[:3],
+            ("rsa-sha2-512", "rsa-sha2-256"),
+            transports[0].get_security_options().key_types[:2],
         )
 
     def test_get_conn_mismatched_host_key_warns_and_connects(self) -> None:
@@ -515,7 +552,10 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         self.mock_transport_cls.assert_not_called()
 
     def _connect_with_real_transport(
-        self, *, transport_kwargs: dict[str, Any]
+        self,
+        *,
+        transport_kwargs: dict[str, Any],
+        state_code: StateCode = StateCode.US_XX,
     ) -> paramiko.Transport:
         """Returns the real paramiko Transport that the hook built to connect to a
         server whose host key matches the configured one.
@@ -531,7 +571,9 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         )
 
         RecidivizSFTPHook(
-            ssh_conn_id=_CONN_ID, transport_kwargs=transport_kwargs
+            ssh_conn_id=_CONN_ID,
+            state_code=state_code,
+            transport_kwargs=transport_kwargs,
         ).get_conn()
 
         self.assertEqual(1, len(transports))
@@ -545,7 +587,11 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
+            (
+                "mlkem768x25519-sha256",
+                "ecdh-sha2-nistp384",
+                "diffie-hellman-group16-sha512",
+            ),
             transport.preferred_kex,
         )
         self.assertEqual(
@@ -566,7 +612,11 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
+            (
+                "mlkem768x25519-sha256",
+                "ecdh-sha2-nistp384",
+                "diffie-hellman-group16-sha512",
+            ),
             transport.preferred_kex,
         )
         self.assertEqual(
@@ -578,7 +628,7 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             transport_kwargs=_TRANSPORT_KWARGS
         )
 
-        self.assertEqual("curve25519-sha256@libssh.org", transport.preferred_kex[0])
+        self.assertEqual("mlkem768x25519-sha256", transport.preferred_kex[0])
         self.assertEqual("aes128-ctr", transport.preferred_ciphers[0])
         self.assertEqual("hmac-sha2-256", transport.preferred_macs[0])
 
@@ -603,7 +653,12 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             )
 
         self.assertEqual(
-            "diffie-hellman-group-exchange-sha256", transport.preferred_kex[0]
+            (
+                "mlkem768x25519-sha256",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group14-sha256",
+            ),
+            transport.preferred_kex,
         )
         self.assertEqual(
             ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
@@ -613,3 +668,282 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             f"Connection [{_CONN_ID}] disables its own key exchange algorithms",
             logs.output[0],
         )
+
+    def test_default_profile_offers_ml_kem_first(self) -> None:
+        self.assertEqual(
+            SftpSshProfile(
+                kex_algorithms=(
+                    "mlkem768x25519-sha256",
+                    "ecdh-sha2-nistp384",
+                    "diffie-hellman-group16-sha512",
+                ),
+                offers_post_quantum_kex=True,
+            ),
+            DEFAULT_SFTP_SSH_PROFILE,
+        )
+
+    def test_get_sftp_ssh_profile_without_override_returns_default(self) -> None:
+        self.assertEqual(
+            DEFAULT_SFTP_SSH_PROFILE, get_sftp_ssh_profile(StateCode.US_XX)
+        )
+
+    def test_get_sftp_ssh_profile_override_does_not_affect_other_states(
+        self,
+    ) -> None:
+        with patch.dict(STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}):
+            self.assertEqual(_US_YY_PROFILE, get_sftp_ssh_profile(StateCode.US_YY))
+            self.assertEqual(
+                DEFAULT_SFTP_SSH_PROFILE, get_sftp_ssh_profile(StateCode.US_XX)
+            )
+
+    def test_all_profiles_list_key_exchange_algorithms_paramiko_supports(
+        self,
+    ) -> None:
+        for state_code, profile in [
+            (None, DEFAULT_SFTP_SSH_PROFILE),
+            *STATE_SFTP_SSH_PROFILES.items(),
+        ]:
+            with self.subTest(state_code=state_code):
+                for kex in profile.kex_algorithms:
+                    self.assertIn(
+                        kex, paramiko.Transport._kex_info  # type: ignore[attr-defined]
+                    )
+
+    def test_get_conn_in_staging_offers_overridden_state_its_own_profile(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+
+        with patch.dict(STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}):
+            overridden_transport = self._connect_with_real_transport(
+                transport_kwargs=_TRANSPORT_KWARGS, state_code=StateCode.US_YY
+            )
+            default_transport = self._connect_with_real_transport(
+                transport_kwargs=_TRANSPORT_KWARGS, state_code=StateCode.US_XX
+            )
+
+        self.assertEqual(("ecdh-sha2-nistp384",), overridden_transport.preferred_kex)
+        self.assertEqual(
+            (
+                "mlkem768x25519-sha256",
+                "ecdh-sha2-nistp384",
+                "diffie-hellman-group16-sha512",
+            ),
+            default_transport.preferred_kex,
+        )
+
+    def test_get_conn_without_post_quantum_drops_ml_kem_in_other_projects(
+        self,
+    ) -> None:
+        with patch.dict(STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}):
+            transport = self._connect_with_real_transport(
+                transport_kwargs=_TRANSPORT_KWARGS, state_code=StateCode.US_YY
+            )
+
+        self.assertNotIn("mlkem768x25519-sha256", transport.preferred_kex)
+        self.assertEqual("curve25519-sha256@libssh.org", transport.preferred_kex[0])
+
+    def test_get_conn_without_post_quantum_drops_ml_kem_when_connection_limits_kex(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+
+        with patch.dict(
+            STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}
+        ), self.assertLogs(level=logging.WARNING):
+            transport = self._connect_with_real_transport(
+                transport_kwargs={
+                    "disabled_algorithms": {
+                        "kex": [
+                            "curve25519-sha256@libssh.org",
+                            "ecdh-sha2-nistp256",
+                            "ecdh-sha2-nistp384",
+                            "ecdh-sha2-nistp521",
+                            "diffie-hellman-group16-sha512",
+                        ]
+                    }
+                },
+                state_code=StateCode.US_YY,
+            )
+
+        self.assertEqual(
+            (
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group14-sha256",
+            ),
+            transport.preferred_kex,
+        )
+
+    def _diagnostics_from_logs(self, log_lines: list[str]) -> dict[str, Any]:
+        """Returns the parsed JSON object from the single diagnostics line in
+        |log_lines|.
+        """
+        diagnostics_lines = [
+            line for line in log_lines if SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX in line
+        ]
+        self.assertEqual(1, len(diagnostics_lines))
+        return json.loads(
+            diagnostics_lines[0].split(SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX, 1)[1]
+        )
+
+    def test_get_conn_logs_connection_diagnostics(self) -> None:
+        self.mock_transport.auth_publickey.return_value = ["password"]
+
+        with self.assertLogs(level=logging.INFO) as logs:
+            self._build_hook().get_conn()
+
+        self.assertEqual(
+            {
+                "connection_id": "us_xx_sftp_conn_id",
+                "state_code": "US_XX",
+                "server_banner": "SSH-2.0-OpenSSH_9.6",
+                "server_kex_algorithms": [
+                    "mlkem768x25519-sha256",
+                    "ecdh-sha2-nistp384",
+                    "kex-strict-s-v00@openssh.com",
+                ],
+                "server_host_key_algorithms": ["rsa-sha2-512", "ssh-ed25519"],
+                "server_ciphers": ["aes256-ctr", "aes128-ctr"],
+                "server_macs": ["hmac-sha2-512", "hmac-sha2-256"],
+                "server_sig_algs": ["ssh-ed25519", "rsa-sha2-256", "rsa-sha2-512"],
+                "negotiated_kex": "mlkem768x25519-sha256",
+                "negotiated_host_key_type": "rsa-sha2-512",
+                "negotiated_cipher": "aes256-ctr",
+                "negotiated_mac": "hmac-sha2-512",
+                "login_signature_algorithm": "rsa-sha2-512",
+                "gex_modulus_bits": None,
+            },
+            self._diagnostics_from_logs(logs.output),
+        )
+
+    def test_get_conn_connection_diagnostics_hold_no_credentials(self) -> None:
+        self.mock_transport.auth_publickey.return_value = ["password"]
+
+        with self.assertLogs(level=logging.INFO) as logs:
+            self._build_hook().get_conn()
+
+        diagnostics_line = next(
+            line
+            for line in logs.output
+            if SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX in line
+        )
+        for secret in [
+            _LOGIN,
+            _PASSWORD,
+            _HOST,
+            self.private_key.get_base64(),
+            _serialize_private_key(self.private_key),
+        ]:
+            self.assertNotIn(secret, diagnostics_line)
+
+    def test_get_conn_logs_connection_diagnostics_when_auth_fails(self) -> None:
+        self.mock_transport.auth_publickey.side_effect = (
+            paramiko.AuthenticationException("denied")
+        )
+
+        with self.assertLogs(level=logging.INFO) as logs, self.assertRaises(
+            ConnectionError
+        ):
+            self._build_hook().get_conn()
+
+        self.assertEqual(
+            "mlkem768x25519-sha256",
+            self._diagnostics_from_logs(logs.output)["negotiated_kex"],
+        )
+
+    def test_get_conn_connection_diagnostics_before_key_exchange_are_null(
+        self,
+    ) -> None:
+        self._set_up_real_transport(presented_host_key=self.server_host_key)
+        self.connection = self._build_connection(
+            extra={
+                "private_key": _serialize_private_key(self.private_key),
+                "host_key": _host_key_extra(self.server_host_key),
+            }
+        )
+
+        with self.assertLogs(level=logging.INFO) as logs:
+            self._build_hook().get_conn()
+
+        self.assertEqual(
+            {
+                "connection_id": "us_xx_sftp_conn_id",
+                "state_code": "US_XX",
+                "server_banner": "",
+                "server_kex_algorithms": None,
+                "server_host_key_algorithms": None,
+                "server_ciphers": None,
+                "server_macs": None,
+                "server_sig_algs": None,
+                "negotiated_kex": None,
+                "negotiated_host_key_type": None,
+                "negotiated_cipher": "",
+                "negotiated_mac": None,
+                "login_signature_algorithm": None,
+                "gex_modulus_bits": None,
+            },
+            self._diagnostics_from_logs(logs.output),
+        )
+
+
+class KexRecordingTransportTest(unittest.TestCase):
+    """Tests for KexRecordingTransport"""
+
+    @staticmethod
+    def _server_kex_init() -> bytes:
+        message = paramiko.Message()
+        message.add_byte(paramiko.common.cMSG_KEXINIT)
+        message.add_bytes(bytes(16))
+        message.add_list(
+            [
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group14-sha256",
+            ]
+        )
+        message.add_list(["rsa-sha2-256", "ssh-rsa"])
+        message.add_list(["aes256-ctr", "aes128-cbc"])
+        message.add_list(["aes256-ctr", "aes128-cbc"])
+        message.add_list(["hmac-sha2-256", "hmac-sha1"])
+        message.add_list(["hmac-sha2-256", "hmac-sha1"])
+        message.add_list(["none"])
+        message.add_list(["none"])
+        message.add_list([])
+        message.add_list([])
+        message.add_boolean(False)
+        message.add_int(0)
+        return message.asbytes()
+
+    def test_parse_newkeys_records_server_offer_and_group_exchange_modulus(
+        self,
+    ) -> None:
+        local_socket, remote_socket = socket.socketpair()
+        self.addCleanup(local_socket.close)
+        self.addCleanup(remote_socket.close)
+        transport = KexRecordingTransport(local_socket)
+        transport.remote_kex_init = (  # type: ignore[attr-defined]
+            self._server_kex_init()
+        )
+        kex_engine = KexGexSHA256(transport)
+        kex_engine.p = 2**2047 + 1
+        transport.kex_engine = kex_engine
+
+        with patch.object(paramiko.Transport, "_parse_newkeys") as mock_parse_newkeys:
+            transport._parse_newkeys(paramiko.Message())
+
+        mock_parse_newkeys.assert_called_once()
+        self.assertEqual(
+            [
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group14-sha256",
+            ],
+            transport.server_kex_algorithms,
+        )
+        self.assertEqual(
+            ["rsa-sha2-256", "ssh-rsa"], transport.server_host_key_algorithms
+        )
+        self.assertEqual(["aes256-ctr", "aes128-cbc"], transport.server_ciphers)
+        self.assertEqual(["hmac-sha2-256", "hmac-sha1"], transport.server_macs)
+        self.assertEqual(
+            "diffie-hellman-group-exchange-sha256", transport.negotiated_kex
+        )
+        self.assertEqual(2048, transport.gex_modulus_bits)

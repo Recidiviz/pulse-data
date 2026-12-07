@@ -31,10 +31,6 @@ from recidiviz.common.io.zip_file_contents_handle import ZipFileContentsHandle
 from recidiviz.ingest.direct.sftp.base_sftp_download_delegate import (
     BaseSftpDownloadDelegate,
 )
-from recidiviz.ingest.direct.sftp.metadata import (
-    DISABLED_ALGORITHMS_KWARG,
-    SFTP_DISABLED_ALGORITHMS_PUB_KEYS,
-)
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION
 
 
@@ -123,7 +119,7 @@ class UsMiSftpDownloadDelegate(BaseSftpDownloadDelegate):
         return [GCP_PROJECT_PRODUCTION]
 
     def get_transport_kwargs(self) -> Dict[str, Any]:
-        return {DISABLED_ALGORITHMS_KWARG: SFTP_DISABLED_ALGORITHMS_PUB_KEYS}
+        return {}
 
     def get_read_kwargs(self) -> Dict[str, Any]:
         return {}

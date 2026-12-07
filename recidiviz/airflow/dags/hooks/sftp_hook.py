@@ -16,15 +16,18 @@
 # =============================================================================
 """A custom SFTPHook that supports two-factor authenticated SFTP servers."""
 import io
+import json
 import logging
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
+import attr
 import paramiko
 from airflow.providers.sftp.hooks.sftp import SFTPHook
-from paramiko.transport import Transport
+from paramiko.kex_gex import KexGexSHA256
 
 from recidiviz.airflow.dags.utils.environment import get_project_id
+from recidiviz.common.constants.states import StateCode
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 from recidiviz.utils.types import assert_type
 
@@ -32,14 +35,23 @@ from recidiviz.utils.types import assert_type
 # of only logging a warning.
 HOST_KEY_ENFORCED_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 
-# Projects where SFTP connections only offer the classical algorithms in the NSA's
-# CNSA 1.0 suite, which the NSA's December 2026 advisory names as the interim choice
-# for servers that have no post-quantum key exchange.
+# Projects where SFTP connections only offer the CNSA 1.0 ciphers and the key
+# exchange algorithms in the state's SftpSshProfile.
 CNSA_1_0_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 
 # CNSA 1.0 allows ECDH on P-384 and Diffie-Hellman with a modulus of at least 3072
-# bits; group 16 is 4096 bits.
-CNSA_1_0_KEX_ALGORITHMS = {"ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"}
+# bits; group 16 is 4096 bits. The NSA's December 2026 advisory names these as the
+# interim choice for servers that have no post-quantum key exchange.
+CNSA_1_0_KEX_ALGORITHMS = ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512")
+
+# Hybrid post-quantum key exchange that pairs ML-KEM-768 with X25519. It is the only
+# post-quantum key exchange paramiko supports, and paramiko only offers it when the
+# installed cryptography package supports ML-KEM.
+ML_KEM_KEX_ALGORITHM = "mlkem768x25519-sha256"
+
+# Key exchange algorithms that an SftpSshProfile with offers_post_quantum_kex=False
+# removes from what the connection offers.
+POST_QUANTUM_KEX_ALGORITHMS = {ML_KEM_KEX_ALGORITHM}
 
 # CNSA 1.0 allows AES with 256-bit keys. The CBC modes are left out because SSH's
 # use of CBC has known plaintext-recovery weaknesses.
@@ -51,14 +63,96 @@ CNSA_1_0_CIPHERS = {"aes256-ctr", "aes256-gcm@openssh.com"}
 # flaky and/or silently dropped SFTP reads that can hang indefinitely.
 SFTP_SOCKET_PACKET_READ_TIMEOUT = 180.0  # 3 minutes, in seconds
 
+# Starts the one log line written for each SFTP connection. Cloud Logging queries
+# for connection diagnostics match on this text, so changing it breaks them.
+SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX = "SFTP connection diagnostics:"
+
+
+@attr.define(frozen=True, kw_only=True)
+class SftpSshProfile:
+    """SSH settings for one state's SFTP connection."""
+
+    # Key exchange algorithms offered in the projects listed in CNSA_1_0_PROJECTS,
+    # most preferred first. Algorithms the installed paramiko does not support are
+    # skipped.
+    kex_algorithms: tuple[str, ...]
+    # Whether the connection offers the algorithms in POST_QUANTUM_KEX_ALGORITHMS, in
+    # every project. When False they are removed even if kex_algorithms lists them.
+    offers_post_quantum_kex: bool
+
+
+# The profile for every state that has no entry in STATE_SFTP_SSH_PROFILES. A server
+# that supports ML-KEM negotiates it; any other falls back to P-384 or group 16.
+DEFAULT_SFTP_SSH_PROFILE = SftpSshProfile(
+    kex_algorithms=(ML_KEM_KEX_ALGORITHM, *CNSA_1_0_KEX_ALGORITHMS),
+    offers_post_quantum_kex=True,
+)
+
+# Profiles for states whose SFTP servers need settings other than
+# DEFAULT_SFTP_SSH_PROFILE. An entry here changes only that state's connections.
+STATE_SFTP_SSH_PROFILES: dict[StateCode, SftpSshProfile] = {}
+
+
+def get_sftp_ssh_profile(state_code: StateCode) -> SftpSshProfile:
+    """Returns the SSH profile for state_code's SFTP connection."""
+    if state_code in STATE_SFTP_SSH_PROFILES:
+        return STATE_SFTP_SSH_PROFILES[state_code]
+    return DEFAULT_SFTP_SSH_PROFILE
+
 
 def _host_key_algorithms(host_key: paramiko.PKey) -> list[str]:
     """Returns the host key algorithms that negotiate |host_key|'s type, matching
     the ones paramiko's Transport.connect(hostkey=...) would allow.
     """
     if isinstance(host_key, paramiko.RSAKey):
-        return ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"]
+        return ["rsa-sha2-512", "rsa-sha2-256"]
     return [host_key.get_name()]
+
+
+class KexRecordingTransport(paramiko.Transport):
+    """A paramiko Transport that keeps what the server offered in its KEXINIT and
+    which key exchange was negotiated. paramiko discards both once the new keys
+    take effect, before the connection is usable.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # The lists below come from the server's most recent KEXINIT. They stay None
+        # if the connection fails before key exchange completes.
+        self.server_kex_algorithms: list[str] | None = None
+        self.server_host_key_algorithms: list[str] | None = None
+        # Client-to-server lists. Servers offer the same lists in both directions in
+        # practice.
+        self.server_ciphers: list[str] | None = None
+        self.server_macs: list[str] | None = None
+        self.negotiated_kex: str | None = None
+        # Size of the prime the server chose, set only for group exchange key
+        # exchange, where the server picks the group.
+        self.gex_modulus_bits: int | None = None
+
+    def _parse_newkeys(self, m: paramiko.Message) -> None:
+        """Records the server's KEXINIT lists and the negotiated key exchange, then
+        hands off to paramiko, which discards both. The type: ignore comments cover
+        private paramiko members that its type stubs leave out.
+        """
+        server_kex_init = self._really_parse_kex_init(  # type: ignore[attr-defined]
+            paramiko.Message(self.remote_kex_init),  # type: ignore[attr-defined]
+            ignore_first_byte=True,
+        )
+        self.server_kex_algorithms = server_kex_init["kex_algo_list"]
+        self.server_host_key_algorithms = server_kex_init["server_key_algo_list"]
+        self.server_ciphers = server_kex_init["client_encrypt_algo_list"]
+        self.server_macs = server_kex_init["client_mac_algo_list"]
+        kex_engine = self.kex_engine
+        if kex_engine is None:
+            raise ValueError("Expected a key exchange engine when new keys arrive.")
+        self.negotiated_kex = kex_engine.name  # type: ignore[attr-defined]
+        self.gex_modulus_bits = (
+            assert_type(kex_engine.p, int).bit_length()
+            if isinstance(kex_engine, KexGexSHA256)
+            else None
+        )
+        super()._parse_newkeys(m)  # type: ignore[misc]
 
 
 class RecidivizSFTPHook(SFTPHook):
@@ -68,11 +162,14 @@ class RecidivizSFTPHook(SFTPHook):
         self,
         *,
         ssh_conn_id: str,
+        state_code: StateCode,
         transport_kwargs: Dict[str, Any],
         **kwargs: Any,
     ) -> None:
         super().__init__(ssh_conn_id=ssh_conn_id, **kwargs)
         self.conn: Optional[paramiko.SFTPClient] = None
+        self._state_code = state_code
+        self._ssh_profile = get_sftp_ssh_profile(state_code)
         self._transport_kwargs = transport_kwargs
 
         # Enable debug logging when creating SFTP connections
@@ -102,6 +199,8 @@ class RecidivizSFTPHook(SFTPHook):
         SSHHook parses into self.host_key. In the projects listed in
         HOST_KEY_ENFORCED_PROJECTS, a missing or mismatched key raises before any
         credentials are sent; elsewhere it is logged and the connection proceeds.
+        Each connection attempt that builds a transport logs one diagnostics line,
+        whether or not it succeeds.
         """
         if self.conn is None:
             host_key_enforced = get_project_id() in HOST_KEY_ENFORCED_PROJECTS
@@ -120,12 +219,19 @@ class RecidivizSFTPHook(SFTPHook):
                 else paramiko.RSAKey.from_private_key(io.StringIO(raw_private_key))
             )
 
-            transport = Transport(
+            transport = KexRecordingTransport(
                 (connection.host, connection.port or 22), **self._transport_kwargs
             )
 
             if get_project_id() in CNSA_1_0_PROJECTS:
                 self._apply_cnsa_1_0_profile(transport)
+            if not self._ssh_profile.offers_post_quantum_kex:
+                security_options = transport.get_security_options()
+                security_options.kex = [
+                    kex
+                    for kex in security_options.kex
+                    if kex not in POST_QUANTUM_KEX_ALGORITHMS
+                ]
 
             if self.host_key is None:
                 logging.warning(
@@ -173,11 +279,13 @@ class RecidivizSFTPHook(SFTPHook):
                     transport.auth_password(connection.login, connection.password)
                 client = paramiko.SFTPClient.from_transport(transport)
             except Exception as e:
+                self._log_connection_diagnostics(transport)
                 raise ConnectionError(
                     "Encountered an error while trying to establish an sftp connection. "
                     "If you are not sure the cause of this error, see go/sftp-debugging "
                     "for past errors and resolutions"
                 ) from e
+            self._log_connection_diagnostics(transport)
             if not client:
                 raise ValueError("Expected proper SFTP client to be created.")
             client.sock.settimeout(SFTP_SOCKET_PACKET_READ_TIMEOUT)
@@ -185,11 +293,12 @@ class RecidivizSFTPHook(SFTPHook):
         return self.conn
 
     def _apply_cnsa_1_0_profile(self, transport: paramiko.Transport) -> None:
-        """Limits what |transport| offers the server to the CNSA 1.0 ciphers and key
-        exchange algorithms, and moves the SHA-512 integrity checks to the front of
-        its list. If the server supports none of the remaining ciphers or key
-        exchange algorithms, the connection fails during negotiation, before any
-        credentials are sent.
+        """Limits what |transport| offers the server to the CNSA 1.0 ciphers and the
+        key exchange algorithms in this state's SftpSshProfile, in the profile's
+        order, and moves the SHA-512 integrity checks to the front of its list. If
+        the server supports none of the remaining ciphers or key exchange
+        algorithms, the connection fails during negotiation, before any credentials
+        are sent.
 
         The integrity checks are reordered rather than limited because some state
         servers only offer SHA-256 or SHA-1. The key exchange list is left alone
@@ -208,13 +317,58 @@ class RecidivizSFTPHook(SFTPHook):
         if "kex" in self._transport_kwargs.get("disabled_algorithms", {}):
             logging.warning(
                 "Connection [%s] disables its own key exchange algorithms, so its "
-                "key exchange is not limited to the CNSA 1.0 algorithms.",
+                "key exchange is not limited to its SSH profile's algorithms.",
                 self.ssh_conn_id,
             )
             return
+        supported_kex_algorithms = set(security_options.kex)
         security_options.kex = [
-            kex for kex in security_options.kex if kex in CNSA_1_0_KEX_ALGORITHMS
+            kex
+            for kex in self._ssh_profile.kex_algorithms
+            if kex in supported_kex_algorithms
         ]
+
+    def _log_connection_diagnostics(self, transport: KexRecordingTransport) -> None:
+        """Logs one INFO line, starting with SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX
+        and followed by a JSON object, that shows what |transport|'s server offered
+        and what the connection negotiated. Fields the connection never reached are
+        null or empty. The line holds algorithm names, the server's software banner
+        and the connection ID only; it must never carry credentials, usernames, keys
+        or file names.
+        """
+        server_sig_algs = transport.server_extensions.get(  # type: ignore[attr-defined]
+            "server-sig-algs"
+        )
+        diagnostics = {
+            "connection_id": self.ssh_conn_id,
+            "state_code": self._state_code.value,
+            "server_banner": transport.remote_version,
+            "server_kex_algorithms": transport.server_kex_algorithms,
+            "server_host_key_algorithms": transport.server_host_key_algorithms,
+            "server_ciphers": transport.server_ciphers,
+            "server_macs": transport.server_macs,
+            # A server that sends malformed bytes here must not fail the connection.
+            "server_sig_algs": (
+                server_sig_algs.decode(errors="replace").split(",")
+                if server_sig_algs
+                else None
+            ),
+            "negotiated_kex": transport.negotiated_kex,
+            "negotiated_host_key_type": transport.host_key_type,
+            "negotiated_cipher": transport.local_cipher,
+            "negotiated_mac": transport.local_mac,
+            # paramiko sets this only when it signs with an RSA key during public
+            # key auth, so password-only connections have no value.
+            "login_signature_algorithm": getattr(
+                transport, "_agreed_pubkey_algorithm", None
+            ),
+            "gex_modulus_bits": transport.gex_modulus_bits,
+        }
+        logging.info(
+            "%s %s",
+            SFTP_CONNECTION_DIAGNOSTICS_LOG_PREFIX,
+            json.dumps(diagnostics, sort_keys=True),
+        )
 
     def _check_host_key(
         self, transport: paramiko.Transport, *, host_key_enforced: bool

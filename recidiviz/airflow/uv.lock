@@ -683,19 +683,18 @@ wheels = [
 
 [[package]]
 name = "apache-airflow-providers-sftp"
-version = "5.8.1"
+version = "7.0.0"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 dependencies = [
-    { name = "aiofiles" },
     { name = "apache-airflow" },
     { name = "apache-airflow-providers-common-compat" },
     { name = "apache-airflow-providers-ssh" },
     { name = "asyncssh" },
     { name = "paramiko" },
 ]
-sdist = { url = "https://registry.stepsecurity.io/python/packages/fd/de/13768912df5467eed89670acfefc206a390500585f637ead5d8650dc1ab8/apache_airflow_providers_sftp-5.8.1.tar.gz", hash = "sha256:64df30a21d15029c416cd9e8394fe1cae509e959cad355e84e4dccbf4f321d29", upload-time = "2026-06-07T09:44:30.464Z" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/c4/ed/31bea346b0f70493f939218889745db77ffee1013f5aba0adf4050f6d07b/apache_airflow_providers_sftp-7.0.0.tar.gz", hash = "sha256:fca40f6462814c1bbd7baa07704dfa8215c76ffce20639b6eb561bd366b9387c", upload-time = "2026-10-13T11:04:06.788Z" }
 wheels = [
-    { url = "https://registry.stepsecurity.io/python/packages/23/a2/12a7bd5e2a5c0adf06c177a91c64f391d0e84ee33573649b35d6ede5aa13/apache_airflow_providers_sftp-5.8.1-py3-none-any.whl", hash = "sha256:3e9a93ef50310a120cacd502b50acfc8d714d0669d8cb1c6b41c09fe38cdd890", upload-time = "2026-06-07T09:43:21.191Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/3c/21/e58f989a65cf938b34a889e7f1336b641a1c0d79b6f4cd2861741b2aaa85/apache_airflow_providers_sftp-7.0.0-py3-none-any.whl", hash = "sha256:b2ee5da8b2f8343ccc4497bd8ce54ad18df278d9c81defc885880c7fd2c7b539", upload-time = "2026-10-13T11:02:30.83Z" },
 ]
 
 [[package]]
@@ -727,7 +726,7 @@ wheels = [
 
 [[package]]
 name = "apache-airflow-providers-ssh"
-version = "5.0.4"
+version = "7.0.0"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 dependencies = [
     { name = "apache-airflow" },
@@ -735,9 +734,9 @@ dependencies = [
     { name = "asyncssh" },
     { name = "paramiko" },
 ]
-sdist = { url = "https://registry.stepsecurity.io/python/packages/9b/3a/f412615c9378acbabc6844581d5b5b9e34260a5db0f18972af396176ca05/apache_airflow_providers_ssh-5.0.4.tar.gz", hash = "sha256:7cd256bbf0e3424646eddb3ebaa50f13a6ef01648e49643333acb9f330be92df", upload-time = "2026-07-10T16:28:50.308Z" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/7d/0c/a9a997c98fdf680a9799ac06492a2ac87c20e7b4b9a59e906d2f6f52be67/apache_airflow_providers_ssh-7.0.0.tar.gz", hash = "sha256:53b2f654ba507057031579a0789f449b76d955c444531fc19b27630a22b028df", upload-time = "2026-10-13T11:04:12.335Z" }
 wheels = [
-    { url = "https://registry.stepsecurity.io/python/packages/5d/47/82b2aeea0ff5c21413d5b96d6854fecb07f5318ec92931b62f408265108c/apache_airflow_providers_ssh-5.0.4-py3-none-any.whl", hash = "sha256:565c454dfc3e3d47becd2dec8edd6df614f2d399b0ba5dd084a2577b62fec2c5", upload-time = "2026-07-10T16:28:18.321Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/0c/2b/76ba4ca4e3473d4ea615e76f5555bf03ec5f399dd24fb777545b2e8b7af4/apache_airflow_providers_ssh-7.0.0-py3-none-any.whl", hash = "sha256:b5f676c71014663cde219a301bb6b5a1467eb370c2771794ea49f6b5eb36ac5d", upload-time = "2026-10-13T11:02:38.112Z" },
 ]
 
 [[package]]
@@ -3723,6 +3722,15 @@ wheels = [
 ]
 
 [[package]]
+name = "invoke"
+version = "3.0.3"
+source = { registry = "https://registry.stepsecurity.io/python/simple" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/33/f6/227c48c5fe47fa178ccf1fda8f047d16c97ba926567b661e9ce2045c600c/invoke-3.0.3.tar.gz", hash = "sha256:437b6a622223824380bfb4e64f612711a6b648c795f565efc8625af66fb57f0c", upload-time = "2026-04-07T15:17:48.307Z" }
+wheels = [
+    { url = "https://registry.stepsecurity.io/python/packages/5a/de/bbc12563bbf979618d17625a4e753ff7a078523e28d870d3626daa97261a/invoke-3.0.3-py3-none-any.whl", hash = "sha256:f11327165e5cbb89b2ad1d88d3292b5113332c43b8553b494da435d6ec6f5053", upload-time = "2026-04-07T15:17:46.875Z" },
+]
+
+[[package]]
 name = "isodate"
 version = "0.7.2"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
@@ -5114,16 +5122,17 @@ wheels = [
 
 [[package]]
 name = "paramiko"
-version = "3.5.1"
+version = "5.1.0"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 dependencies = [
     { name = "bcrypt" },
     { name = "cryptography" },
+    { name = "invoke" },
     { name = "pynacl" },
 ]
-sdist = { url = "https://registry.stepsecurity.io/python/packages/7d/15/ad6ce226e8138315f2451c2aeea985bf35ee910afb477bae7477dc3a8f3b/paramiko-3.5.1.tar.gz", hash = "sha256:b2c665bc45b2b215bd7d7f039901b14b067da00f3a11e6640995fd58f2664822", upload-time = "2025-02-04T02:37:59.783Z" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz", hash = "sha256:239b5f9b2a53006cd54f83cf8495ee742083708ead947882c8dd2786de79f39b", upload-time = "2026-10-18T02:38:51.931Z" }
 wheels = [
-    { url = "https://registry.stepsecurity.io/python/packages/15/f8/c7bd0ef12954a81a1d3cea60a13946bd9a49a0036a5927770c461eade7ae/paramiko-3.5.1-py3-none-any.whl", hash = "sha256:43b9a0501fc2b5e70680388d9346cf252cfb7d00b0667c39e80eb43a408b8f61", upload-time = "2025-02-04T02:37:57.672Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/13/45/fa0e8d70cb25d2dae06bc238e580a84834f6ca53a4e2408cccc19a78db7b/paramiko-5.1.0-py3-none-any.whl", hash = "sha256:d9fe6d67a9d0bbf3eb85b051d26ab850b678c02d060f32915b944e5ca6d0d9e1", upload-time = "2026-10-18T02:38:49.903Z" },
 ]
 
 [[package]]
@@ -6465,10 +6474,10 @@ requires-dist = [
     { name = "apache-airflow-providers-postgres", specifier = "==7.1.0" },
     { name = "apache-airflow-providers-redis", specifier = "==4.7.0" },
     { name = "apache-airflow-providers-sendgrid", specifier = "==4.2.4" },
-    { name = "apache-airflow-providers-sftp", specifier = "==5.8.1" },
+    { name = "apache-airflow-providers-sftp", specifier = "==7.0.0" },
     { name = "apache-airflow-providers-smtp", specifier = "==3.1.0" },
     { name = "apache-airflow-providers-sqlite", specifier = "==4.3.3" },
-    { name = "apache-airflow-providers-ssh", specifier = "==5.0.4" },
+    { name = "apache-airflow-providers-ssh", specifier = "==7.0.0" },
     { name = "apache-airflow-providers-standard", specifier = "==1.20.0" },
     { name = "apache-beam", specifier = "==2.77.0" },
     { name = "apispec", specifier = "==6.10.0" },
@@ -6745,7 +6754,7 @@ requires-dist = [
     { name = "packaging", specifier = "==26.3" },
     { name = "pandas", specifier = "==2.1.4" },
     { name = "pandas-gbq", specifier = "==0.35.2" },
-    { name = "paramiko", specifier = "==3.5.1" },
+    { name = "paramiko", specifier = "==5.1.0" },
     { name = "parsedatetime", specifier = "==2.6" },
     { name = "pathspec", specifier = "==1.0.4" },
     { name = "pem", specifier = "==23.1.0" },
