@@ -1,12 +1,17 @@
 terraform {
   required_providers {
     google = {
-      version = "~> 6.50.0"
+      version = "6.50.0"
+    }
+
+    google-beta = {
+      source  = "hashicorp/google-beta"
+      version = "6.50.0"
     }
 
     sops = {
       source = "carlpett/sops"
-      version = "~> 0.5"
+      version = "0.7.2"
     }
   }
 }

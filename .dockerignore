@@ -228,7 +228,6 @@ recidiviz/tools/deploy/terraform/.terraform
 # Terraform / Atmos created files
 .atmos
 .terraform
-.terraform.lock.hcl
 *.tf.json
 *.tfvars.json
 *.planfile
