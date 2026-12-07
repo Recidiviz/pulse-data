@@ -50,7 +50,10 @@ class WorkflowsClientETLDelegate(WorkflowsSingleFileETLDelegate):
         },
         "phone_number": "phone_number",
         "email_address": "email",
-        "metadata": {"birthdate": "date_of_birth"},
+        "metadata": {
+            "birthdate": "date_of_birth",
+            "supervision_contacts": [{"contact_note": "paragraph"}],
+        },
     }
     EXPECTED_FILENAME = "client_record.json"
     COLLECTION_NAME = "clients"

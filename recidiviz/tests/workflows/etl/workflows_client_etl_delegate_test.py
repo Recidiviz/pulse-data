@@ -270,7 +270,24 @@ class WorkflowsClientETLDelegateTest(IsolatedAsyncioTestCase):
             },
             "phone_number": "1234567890",
             "email_address": "jane.realperson@testdomain.com",
-            "metadata": json.dumps({"birthdate": "1990-01-01", "stg_id": "STG1"}),
+            "metadata": json.dumps(
+                {
+                    "birthdate": "1990-01-01",
+                    "stg_id": "STG1",
+                    "supervision_contacts": [
+                        {
+                            "contact_date": "2024-01-15",
+                            "contact_types": ["HOME"],
+                            "contact_note": "Met Jane at her home.",
+                        },
+                        {
+                            "contact_date": "2024-02-20",
+                            "contact_types": ["OFFICE"],
+                            "contact_note": "Jane reported to the office.",
+                        },
+                    ],
+                }
+            ),
         }
 
         self.assertEqual(
@@ -300,7 +317,26 @@ class WorkflowsClientETLDelegateTest(IsolatedAsyncioTestCase):
                 },
                 "phone_number": "882-642-1896x7391",
                 "email_address": "zclark@example.org",
-                "metadata": json.dumps({"birthdate": "1943-08-20", "stg_id": "STG1"}),
+                "metadata": json.dumps(
+                    {
+                        "birthdate": "1943-08-20",
+                        "stg_id": "STG1",
+                        "supervision_contacts": [
+                            {
+                                "contact_date": "2024-01-15",
+                                "contact_types": ["HOME"],
+                                "contact_note": "Include several one art inside run. "
+                                "People others low case.",
+                            },
+                            {
+                                "contact_date": "2024-02-20",
+                                "contact_types": ["OFFICE"],
+                                "contact_note": "Myself detail place family reach "
+                                "father. Agree ago yard research heart issue apply.",
+                            },
+                        ],
+                    }
+                ),
             },
             delegate.pseudonymize_record(record, seed="200"),
         )

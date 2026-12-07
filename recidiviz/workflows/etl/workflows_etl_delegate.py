@@ -71,6 +71,11 @@ class WorkflowsETLDelegate(abc.ABC):
     "first_name"). Omitted fields keep their real value even if they are nested under a
     field that has some PII (e.g. "name_suffix" stays the same). None means the delegate
     exports no pseudonymized copy.
+
+    A nested dict pseudonymizes fields of a nested object, and a list holding a dict
+    applies that dict to every element of a list field. For example, {"metadata": 
+    {"case_notes": [{"note_body": "paragraph"}]}} replaces note_body in each element of
+    metadata.case_notes.
     """
 
     collection_name: str = ""
@@ -191,6 +196,41 @@ class WorkflowsETLDelegate(abc.ABC):
                     return None
                 if is_nested_json_string:
                     record[field] = json.dumps(nested_record)
+            elif isinstance(value, list):
+                if len(value) != 1 or not isinstance(value[0], dict):
+                    logging.info(
+                        "Failed to create a pseudonymized record. Expected a "
+                        "single-dict list in pseudonymized field config for field "
+                        "[%s], found [%s]",
+                        field,
+                        value,
+                    )
+                    return None
+                if not isinstance(nested_record, list) or not all(
+                    isinstance(element, dict) for element in nested_record
+                ):
+                    logging.info(
+                        "Failed to create the pseudonymized record. Expected a list of "
+                        "dictionaries for field: %s.",
+                        field,
+                    )
+                    return None
+                for element in nested_record:
+                    if (
+                        self._pseudonymize_fields_on_record(
+                            record=element, pseudonymized_fields=value[0]
+                        )
+                        is None
+                    ):
+                        return None
+            else:
+                logging.info(
+                    "Failed to create a pseudonymized record. Unexpected pseudonymized "
+                    "field type [%s] for field [%s]",
+                    type(value),
+                    field,
+                )
+                return None
         return record
 
 

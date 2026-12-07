@@ -254,6 +254,133 @@ class TestPseudonymizeRecord(TestCase):
             logs.output[0],
         )
 
+    def test_replaces_fields_in_each_list_element(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {"metadata": {"case_notes": [{"note_body": "word"}]}}
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        record = {
+            "metadata": '{"case_notes": ['
+            '{"note_title": "Housing", "note_body": "Jane moved."}, '
+            '{"note_title": "Employment", "note_body": "Jane got a job."}]}'
+        }
+        self.assertEqual(
+            {
+                "metadata": '{"case_notes": ['
+                '{"note_title": "Housing", "note_body": "will"}, '
+                '{"note_title": "Employment", "note_body": "economy"}]}'
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_fields_in_each_list_multiple_element(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {
+                "metadata": {
+                    "case_notes": [{"note_body": "word", "note_title": "word"}]
+                }
+            }
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        record = {
+            "metadata": '{"case_notes": ['
+            '{"note_title": "Housing", "note_body": "Jane moved."}, '
+            '{"note_title": "Employment", "note_body": "Jane got a job."}]}'
+        }
+        self.assertEqual(
+            {
+                "metadata": '{"case_notes": ['
+                '{"note_title": "economy", "note_body": "will"}, '
+                '{"note_title": "agency", "note_body": "early"}]}'
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_returns_none_when_list_field_is_not_a_list_of_dicts(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {"case_notes": [{"note_body": "paragraph"}]}
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={"case_notes": ["Jane moved."]}, seed=SEED
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a list "
+                "of dictionaries for field: case_notes."
+            ],
+            logs.output,
+        )
+
+    def test_returns_none_when_list_config_element_is_not_a_dict(self) -> None:
+        class TestETLDelegateWithBadListPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {"case_notes": ["paragraph"]}
+
+        delegate = TestETLDelegateWithBadListPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={"case_notes": [{"note_body": "Jane moved."}]}, seed=SEED
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create a pseudonymized record. Expected a "
+                "single-dict list in pseudonymized field config for field "
+                "[case_notes], found [['paragraph']]"
+            ],
+            logs.output,
+        )
+
+    def test_returns_none_when_list_config_has_multiple_dicts(self) -> None:
+        class TestETLDelegateWithBadListPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {
+                "case_notes": [{"note_body": "paragraph"}, {"note_title": "word"}]
+            }
+
+        delegate = TestETLDelegateWithBadListPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={"case_notes": [{"note_body": "Jane moved."}]}, seed=SEED
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create a pseudonymized record. Expected a "
+                "single-dict list in pseudonymized field config for field "
+                "[case_notes], found [[{'note_body': 'paragraph'}, {'note_title': "
+                "'word'}]]"
+            ],
+            logs.output,
+        )
+
+    def test_returns_none_on_unexpected_config_type(self) -> None:
+        class TestETLDelegateWithBadPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {"phone_number": 123}
+
+        delegate = TestETLDelegateWithBadPseudonymizedField(StateCode.US_XX, FILENAME)
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={"phone_number": "1234567890"}, seed=SEED
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create a pseudonymized record. Unexpected "
+                "pseudonymized field type [<class 'int'>] for field [phone_number]"
+            ],
+            logs.output,
+        )
+
     def test_replaces_display_id_with_pseudo_id(self) -> None:
         delegate = TestETLDelegateWithDisplayIdPseudonymizedField(
             StateCode.US_XX, FILENAME
