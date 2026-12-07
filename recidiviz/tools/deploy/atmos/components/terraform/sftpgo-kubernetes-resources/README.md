@@ -626,7 +626,21 @@ gcloud logging read 'resource.type="k8s_container" AND resource.labels.container
 ```
 
 If a state's client can no longer connect, set `limit_sftp_algorithms: false` in that
-state's stack and apply again to return its server to SFTPGo's defaults.
+state's stack and apply again to return its server to SFTPGo's defaults. This does not
+restore the ECDSA and Ed25519 host keys; to offer them again, remove `host_keys` from
+`values.yaml`, which changes every state's server.
+
+The server offers only its RSA host key (`host_keys` in `values.yaml`, the `id_rsa` file in
+SFTPGo's config directory), which signs
+with `rsa-sha2-512` or `rsa-sha2-256`. A client that saved the server's ECDSA or
+Ed25519 key fails the host key check until it trusts the RSA key, so send the state its
+RSA fingerprint before you apply. Each startup logs it:
+
+```bash
+gcloud logging read 'resource.type="k8s_container" AND resource.labels.container_name="sftpgo" AND jsonPayload.message:"loaded, type"' \
+  --project=recidiviz-ingest-<state-code> --freshness=30d --limit=3 \
+  --format='value(timestamp,jsonPayload.message)'
+```
 
 ## Deployment
 

@@ -8,6 +8,15 @@ config:
     create_default_admin: True
   sftpd:
     max_auth_retries: 10
+    # Loads only the RSA host key, which is 3072 bits or larger on every server. The
+    # ECDSA key uses P-256 and the Ed25519 key is also a 256-bit curve, and the NSA's
+    # interim minimum is RSA-3072 or P-384. Their files stay on disk unused. Limiting
+    # host_key_algorithms to RSA in place of this stops the server at startup, because
+    # SFTPGo still loads those two keys and finds no allowed algorithm for them. The
+    # path is absolute because SFTPGo only creates a missing host key when the path is
+    # absolute, so a new or rebuilt server still gets an RSA key at startup.
+    host_keys:
+      - /var/lib/sftpgo/id_rsa
 
 services:
   sftp-public:
