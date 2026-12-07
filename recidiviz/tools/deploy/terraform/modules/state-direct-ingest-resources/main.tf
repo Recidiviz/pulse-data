@@ -135,6 +135,17 @@ resource "google_artifact_registry_repository_iam_member" "dataflow_worker_image
   member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
+# Sandbox pipelines run as the same account and pull their worker image from
+# dataflow-dev, which holds the images that sandbox runs build.
+resource "google_artifact_registry_repository_iam_member" "dataflow_sandbox_worker_image" {
+  count      = var.narrow_dataflow_roles ? 1 : 0
+  project    = var.project_id
+  location   = "us"
+  repository = "dataflow-dev"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+}
+
 resource "google_project_iam_member" "dataflow_metric_writer" {
   count   = var.narrow_dataflow_roles ? 1 : 0
   project = var.project_id
