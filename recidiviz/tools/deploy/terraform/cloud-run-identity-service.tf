@@ -179,7 +179,7 @@ module "identity_service_load_balancer" {
 
   ssl                             = true
   ssl_policy                      = google_compute_ssl_policy.restricted-ssl-policy.name
-  managed_ssl_certificate_domains = local.waf_load_balancer_domains.identity_service
+  managed_ssl_certificate_domains = [local.identity_service_domain]
   https_redirect                  = true
 
   # The module creates a replacement cert before destroying the cert it

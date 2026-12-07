@@ -7,38 +7,16 @@ locals {
   # Default WAF Rules
   # ------------------------------------------------
 
-  # There must always be a default rule (rule with priority 2147483647 and match "*")
-  # per Terraform documentation: https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/compute_security_policy
-  # It denies, so a request that no rule above allows is blocked (fail secure).
   default_rules = {
-    description    = "Default DENY rule: block requests that no rule above allows"
-    action         = "deny(403)"
+    # There must always be a default rule (rule with priority 2147483647 and match "*")
+    # per Terraform documentation: https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/compute_security_policy
+    description    = "Default ALLOW rules to allow HTTP traffic"
+    action         = "allow"
     priority       = "2147483647"
     versioned_expr = "SRC_IPS_V1"
     src_ip_ranges  = ["*"]
+    description    = "Default ALLOW rules to allow HTTP traffic"
   }
-
-  # ------------------------------------------------
-  # Hostnames served behind this policy
-  # ------------------------------------------------
-
-  # The hostnames each load balancer that uses this policy serves. The load
-  # balancers read their managed certificate domains from this map, so a
-  # hostname added to a load balancer is allowed through the policy too.
-  waf_load_balancer_domains = {
-    admin_panel      = local.is_production ? ["admin-panel-prod.recidiviz.org"] : ["admin-panel-staging.recidiviz.org"]
-    identity_service = [local.identity_service_domain]
-    public_pathways  = local.is_production ? ["pathways-app.recidiviz.org"] : ["pathways-app-staging.recidiviz.org"]
-    unified_product  = local.is_production ? ["app-prod.recidiviz.org", "app.recidiviz.org"] : ["app-staging.recidiviz.org"]
-  }
-
-  # Matches a Host header naming one of those hostnames, with an optional :443.
-  # Dots are written as [.] so the regex needs no escaping inside the rule
-  # expression's string literal.
-  waf_allowed_host_regex = format(
-    "^(%s)(:443)?$",
-    join("|", [for domain in flatten(values(local.waf_load_balancer_domains)) : replace(domain, ".", "[.]")])
-  )
 
   # ------------------------------------------------
   # OWASP Top 10 WAF Rules
@@ -136,7 +114,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
   name    = "${var.project_id}-waf"
 
   # ----------------------------------------------
-  # Default Deny Rule
+  # Default Allow Rule
   # ----------------------------------------------
   rule {
     action   = local.default_rules.action
@@ -244,22 +222,5 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
       }
     }
     description = "Deny access to specific IPs"
-  }
-
-  # ----------------------------------------------
-  # Allow our own hostnames
-  # ----------------------------------------------
-  # Runs after every deny rule above, so WAF and IP blocks still apply. Requests
-  # for any other Host (for example a load balancer's bare IP) fall through to
-  # the default deny rule.
-  rule {
-    description = "Allow requests for the hostnames our load balancers serve"
-    action      = "allow"
-    priority    = "2000"
-    match {
-      expr {
-        expression = "request.headers['host'].lower().matches('${local.waf_allowed_host_regex}')"
-      }
-    }
   }
 }

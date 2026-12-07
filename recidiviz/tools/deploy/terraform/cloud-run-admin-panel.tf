@@ -137,7 +137,7 @@ module "admin_panel_load_balancer" {
 
   ssl                             = true
   ssl_policy                      = google_compute_ssl_policy.restricted-ssl-policy.name
-  managed_ssl_certificate_domains = local.waf_load_balancer_domains.admin_panel
+  managed_ssl_certificate_domains = local.is_production ? ["admin-panel-prod.recidiviz.org"] : ["admin-panel-staging.recidiviz.org"]
   https_redirect                  = true
 
   backends = {
