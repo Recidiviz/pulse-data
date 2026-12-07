@@ -15,12 +15,27 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 
+# Every instance takes Memorystore maintenance in the hour that starts Sunday 09:00 UTC
+# (1 am Pacific standard time), not at a time Google picks. Maintenance restarts a
+# BASIC instance and empties its cache.
 resource "google_redis_instance" "case_triage_rate_limiter_cache" {
   name           = "rate-limit-cache"
   region         = var.us_east_region
   memory_size_gb = 1
   tier           = "BASIC"
   redis_version  = "REDIS_5_0"
+
+  maintenance_policy {
+    weekly_maintenance_window {
+      day = "SUNDAY"
+      start_time {
+        hours   = 9
+        minutes = 0
+        seconds = 0
+        nanos   = 0
+      }
+    }
+  }
 }
 
 resource "google_redis_instance" "case_triage_sessions_cache" {
@@ -29,6 +44,18 @@ resource "google_redis_instance" "case_triage_sessions_cache" {
   memory_size_gb = 1
   tier           = "BASIC"
   redis_version  = "REDIS_5_0"
+
+  maintenance_policy {
+    weekly_maintenance_window {
+      day = "SUNDAY"
+      start_time {
+        hours   = 9
+        minutes = 0
+        seconds = 0
+        nanos   = 0
+      }
+    }
+  }
 }
 
 resource "google_redis_instance" "pathways_metric_cache" {
@@ -37,6 +64,18 @@ resource "google_redis_instance" "pathways_metric_cache" {
   memory_size_gb = 1
   tier           = "BASIC"
   redis_version  = "REDIS_5_0"
+
+  maintenance_policy {
+    weekly_maintenance_window {
+      day = "SUNDAY"
+      start_time {
+        hours   = 9
+        minutes = 0
+        seconds = 0
+        nanos   = 0
+      }
+    }
+  }
 }
 
 resource "google_redis_instance" "admin_panel_cache" {
@@ -45,6 +84,18 @@ resource "google_redis_instance" "admin_panel_cache" {
   memory_size_gb = 1
   tier           = "BASIC"
   redis_version  = "REDIS_5_0"
+
+  maintenance_policy {
+    weekly_maintenance_window {
+      day = "SUNDAY"
+      start_time {
+        hours   = 9
+        minutes = 0
+        seconds = 0
+        nanos   = 0
+      }
+    }
+  }
 }
 
 resource "google_redis_instance" "public_pathways_metric_cache" {
@@ -53,6 +104,18 @@ resource "google_redis_instance" "public_pathways_metric_cache" {
   memory_size_gb = 1
   tier           = "BASIC"
   redis_version  = "REDIS_5_0"
+
+  maintenance_policy {
+    weekly_maintenance_window {
+      day = "SUNDAY"
+      start_time {
+        hours   = 9
+        minutes = 0
+        seconds = 0
+        nanos   = 0
+      }
+    }
+  }
 }
 
 
