@@ -423,8 +423,8 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.assertIs(self.mock_client, client)
         self.assertEqual(
-            ("rsa-sha2-512", "rsa-sha2-256"),
-            transports[0].get_security_options().key_types[:2],
+            ("rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"),
+            transports[0].get_security_options().key_types[:3],
         )
 
     def test_get_conn_mismatched_host_key_warns_and_connects(self) -> None:
@@ -551,6 +551,29 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.mock_transport_cls.assert_not_called()
 
+    def _make_paramiko_support_ml_kem(self) -> None:
+        """Makes every paramiko Transport built during the test list
+        mlkem768x25519-sha256 as a supported key exchange, first in its default
+        order. The installed paramiko 3.5.1 does not support ML-KEM, so without this
+        no test can see how the hook orders or removes it.
+        """
+        kex_info_patcher = patch.dict(
+            paramiko.Transport._kex_info,  # type: ignore[attr-defined]
+            {"mlkem768x25519-sha256": MagicMock()},
+        )
+        kex_info_patcher.start()
+        self.addCleanup(kex_info_patcher.stop)
+        preferred_kex_patcher = patch.object(
+            paramiko.Transport,
+            "_preferred_kex",
+            (
+                "mlkem768x25519-sha256",
+                *paramiko.Transport._preferred_kex,  # type: ignore[attr-defined]
+            ),
+        )
+        preferred_kex_patcher.start()
+        self.addCleanup(preferred_kex_patcher.stop)
+
     def _connect_with_real_transport(
         self,
         *,
@@ -586,12 +609,10 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             transport_kwargs=_TRANSPORT_KWARGS
         )
 
+        # The profile lists mlkem768x25519-sha256 first, but the installed paramiko
+        # does not support it.
         self.assertEqual(
-            (
-                "mlkem768x25519-sha256",
-                "ecdh-sha2-nistp384",
-                "diffie-hellman-group16-sha512",
-            ),
+            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
             transport.preferred_kex,
         )
         self.assertEqual(
@@ -612,6 +633,24 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         )
 
         self.assertEqual(
+            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
+            transport.preferred_kex,
+        )
+        self.assertEqual(
+            ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
+        )
+
+    def test_get_conn_in_staging_offers_ml_kem_first_when_paramiko_supports_it(
+        self,
+    ) -> None:
+        self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+        self._make_paramiko_support_ml_kem()
+
+        transport = self._connect_with_real_transport(
+            transport_kwargs=_TRANSPORT_KWARGS
+        )
+
+        self.assertEqual(
             (
                 "mlkem768x25519-sha256",
                 "ecdh-sha2-nistp384",
@@ -619,16 +658,13 @@ class RecidivizSFTPHookTest(unittest.TestCase):
             ),
             transport.preferred_kex,
         )
-        self.assertEqual(
-            ("aes256-ctr", "aes256-gcm@openssh.com"), transport.preferred_ciphers
-        )
 
     def test_get_conn_offers_default_algorithms_in_other_projects(self) -> None:
         transport = self._connect_with_real_transport(
             transport_kwargs=_TRANSPORT_KWARGS
         )
 
-        self.assertEqual("mlkem768x25519-sha256", transport.preferred_kex[0])
+        self.assertEqual("curve25519-sha256@libssh.org", transport.preferred_kex[0])
         self.assertEqual("aes128-ctr", transport.preferred_ciphers[0])
         self.assertEqual("hmac-sha2-256", transport.preferred_macs[0])
 
@@ -654,7 +690,6 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.assertEqual(
             (
-                "mlkem768x25519-sha256",
                 "diffie-hellman-group-exchange-sha256",
                 "diffie-hellman-group14-sha256",
             ),
@@ -696,18 +731,20 @@ class RecidivizSFTPHookTest(unittest.TestCase):
                 DEFAULT_SFTP_SSH_PROFILE, get_sftp_ssh_profile(StateCode.US_XX)
             )
 
-    def test_all_profiles_list_key_exchange_algorithms_paramiko_supports(
-        self,
-    ) -> None:
+    def test_all_profiles_list_known_key_exchange_algorithms(self) -> None:
+        # The installed paramiko does not support mlkem768x25519-sha256, so it is
+        # added to what paramiko knows.
+        known_kex_algorithms = {
+            "mlkem768x25519-sha256",
+            *paramiko.Transport._kex_info,  # type: ignore[attr-defined]
+        }
         for state_code, profile in [
             (None, DEFAULT_SFTP_SSH_PROFILE),
             *STATE_SFTP_SSH_PROFILES.items(),
         ]:
             with self.subTest(state_code=state_code):
                 for kex in profile.kex_algorithms:
-                    self.assertIn(
-                        kex, paramiko.Transport._kex_info  # type: ignore[attr-defined]
-                    )
+                    self.assertIn(kex, known_kex_algorithms)
 
     def test_get_conn_in_staging_offers_overridden_state_its_own_profile(
         self,
@@ -724,17 +761,15 @@ class RecidivizSFTPHookTest(unittest.TestCase):
 
         self.assertEqual(("ecdh-sha2-nistp384",), overridden_transport.preferred_kex)
         self.assertEqual(
-            (
-                "mlkem768x25519-sha256",
-                "ecdh-sha2-nistp384",
-                "diffie-hellman-group16-sha512",
-            ),
+            ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"),
             default_transport.preferred_kex,
         )
 
     def test_get_conn_without_post_quantum_drops_ml_kem_in_other_projects(
         self,
     ) -> None:
+        self._make_paramiko_support_ml_kem()
+
         with patch.dict(STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}):
             transport = self._connect_with_real_transport(
                 transport_kwargs=_TRANSPORT_KWARGS, state_code=StateCode.US_YY
@@ -747,6 +782,7 @@ class RecidivizSFTPHookTest(unittest.TestCase):
         self,
     ) -> None:
         self.mock_get_project_id.return_value = GCP_PROJECT_STAGING
+        self._make_paramiko_support_ml_kem()
 
         with patch.dict(
             STATE_SFTP_SSH_PROFILES, {StateCode.US_YY: _US_YY_PROFILE}

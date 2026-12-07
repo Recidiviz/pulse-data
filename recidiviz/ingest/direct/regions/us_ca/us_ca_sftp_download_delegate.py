@@ -26,6 +26,10 @@ from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
 from recidiviz.ingest.direct.sftp.base_sftp_download_delegate import (
     BaseSftpDownloadDelegate,
 )
+from recidiviz.ingest.direct.sftp.metadata import (
+    DISABLED_ALGORITHMS_KWARG,
+    SFTP_DISABLED_ALGORITHMS_PUB_KEYS,
+)
 from recidiviz.utils.environment import DATA_PLATFORM_GCP_PROJECTS
 
 
@@ -79,7 +83,7 @@ class UsCaSftpDownloadDelegate(BaseSftpDownloadDelegate):
         return DATA_PLATFORM_GCP_PROJECTS
 
     def get_transport_kwargs(self) -> Dict[str, Any]:
-        return {}
+        return {DISABLED_ALGORITHMS_KWARG: SFTP_DISABLED_ALGORITHMS_PUB_KEYS}
 
     def get_read_kwargs(self) -> Dict[str, Any]:
         return {}

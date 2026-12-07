@@ -7,9 +7,7 @@ requires-python = "==3.11.8"
 dependencies = [
     # Packages specified in cloud-composer.tf
     "us==3.1.1",
-    "apache-airflow-providers-sftp==7.0.0",
-    "apache-airflow-providers-ssh==7.0.0",
-    "paramiko==5.1.0",
+    "apache-airflow-providers-sftp==5.8.1",
     "apache-airflow-providers-github==2.6.2",
     "pygithub==2.5.0",
     "python-levenshtein==0.25.1",
@@ -58,6 +56,7 @@ dependencies = [
     "apache-airflow-providers-sendgrid==4.2.4",
     "apache-airflow-providers-smtp==3.1.0",
     "apache-airflow-providers-sqlite==4.3.3",
+    "apache-airflow-providers-ssh==5.0.4",
     "apache-airflow-providers-standard==1.20.0",
     "apache-beam==2.77.0",
     "apispec==6.10.0",
@@ -330,6 +329,7 @@ dependencies = [
     "packaging==26.3",
     "pandas==2.1.4",
     "pandas-gbq==0.35.2",
+    "paramiko==3.5.1",
     "parsedatetime==2.6",
     "pathspec==1.0.4",
     "pem==23.1.0",

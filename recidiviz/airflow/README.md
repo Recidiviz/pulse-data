@@ -137,4 +137,6 @@ one state, add `labels."task-id"=~"^US_PA\."` with that state's code.
 
 Each state's key exchange settings live in `STATE_SFTP_SSH_PROFILES` in
 `dags/hooks/sftp_hook.py`. States without an entry use `DEFAULT_SFTP_SSH_PROFILE`, which
-offers `mlkem768x25519-sha256` first and falls back to P-384 or Diffie-Hellman group 16.
+lists `mlkem768x25519-sha256` first and falls back to P-384 or Diffie-Hellman group 16.
+Composer's Airflow build caps paramiko at 3.5.1, which does not support ML-KEM, so
+connections offer only the fallbacks until that cap allows paramiko 5.

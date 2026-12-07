@@ -44,9 +44,10 @@ CNSA_1_0_PROJECTS = {GCP_PROJECT_STAGING, GCP_PROJECT_PRODUCTION}
 # interim choice for servers that have no post-quantum key exchange.
 CNSA_1_0_KEX_ALGORITHMS = ("ecdh-sha2-nistp384", "diffie-hellman-group16-sha512")
 
-# Hybrid post-quantum key exchange that pairs ML-KEM-768 with X25519. It is the only
-# post-quantum key exchange paramiko supports, and paramiko only offers it when the
-# installed cryptography package supports ML-KEM.
+# Hybrid post-quantum key exchange that pairs ML-KEM-768 with X25519. paramiko 5
+# supports it, offering it only when the installed cryptography package supports
+# ML-KEM. Composer's Airflow build caps paramiko at 3.5.1, which does not support it,
+# so connections do not offer it yet.
 ML_KEM_KEX_ALGORITHM = "mlkem768x25519-sha256"
 
 # Key exchange algorithms that an SftpSshProfile with offers_post_quantum_kex=False
@@ -81,8 +82,9 @@ class SftpSshProfile:
     offers_post_quantum_kex: bool
 
 
-# The profile for every state that has no entry in STATE_SFTP_SSH_PROFILES. A server
-# that supports ML-KEM negotiates it; any other falls back to P-384 or group 16.
+# The profile for every state that has no entry in STATE_SFTP_SSH_PROFILES. Once the
+# installed paramiko supports ML-KEM, a server that supports it negotiates it; any
+# other falls back to P-384 or group 16.
 DEFAULT_SFTP_SSH_PROFILE = SftpSshProfile(
     kex_algorithms=(ML_KEM_KEX_ALGORITHM, *CNSA_1_0_KEX_ALGORITHMS),
     offers_post_quantum_kex=True,
@@ -105,7 +107,7 @@ def _host_key_algorithms(host_key: paramiko.PKey) -> list[str]:
     the ones paramiko's Transport.connect(hostkey=...) would allow.
     """
     if isinstance(host_key, paramiko.RSAKey):
-        return ["rsa-sha2-512", "rsa-sha2-256"]
+        return ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"]
     return [host_key.get_name()]
 
 
@@ -301,9 +303,10 @@ class RecidivizSFTPHook(SFTPHook):
         are sent.
 
         The integrity checks are reordered rather than limited because some state
-        servers only offer SHA-256 or SHA-1. The key exchange list is left alone
-        for a connection whose transport kwargs already disable key exchange
-        algorithms, because the two lists together could leave nothing to offer.
+        servers only offer SHA-256 or SHA-1. For a connection whose transport kwargs
+        already disable key exchange algorithms, the key exchange list is not limited
+        to the profile, because the two lists together could leave nothing to offer;
+        only the SHA-1 key exchange algorithms are removed from it.
         """
         security_options = transport.get_security_options()
         security_options.ciphers = [
@@ -320,6 +323,9 @@ class RecidivizSFTPHook(SFTPHook):
                 "key exchange is not limited to its SSH profile's algorithms.",
                 self.ssh_conn_id,
             )
+            security_options.kex = [
+                kex for kex in security_options.kex if not kex.endswith("-sha1")
+            ]
             return
         supported_kex_algorithms = set(security_options.kex)
         security_options.kex = [
