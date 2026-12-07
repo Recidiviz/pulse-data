@@ -685,6 +685,13 @@ LLM_EXTRACTION_UPDATE_GROUPS = {
     SourceTableUpdateGroup.LLM_DOCUMENT_EXTRACTION,
 }
 
+# Document store metadata and contents collections, which the LLM document
+# extraction DAG writes and the calc DAG also reads.
+DOCUMENT_STORE_UPDATE_GROUPS = {
+    SourceTableUpdateGroup.CALC,
+    SourceTableUpdateGroup.LLM_DOCUMENT_EXTRACTION,
+}
+
 # Collections read/written by the identity ingest DAG.
 IDENTITY_INGEST_UPDATE_GROUPS = {
     SourceTableUpdateGroup.IDENTITY_INGEST,

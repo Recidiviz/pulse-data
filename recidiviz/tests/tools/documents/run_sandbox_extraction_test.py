@@ -31,6 +31,7 @@ from google.cloud.bigquery.enums import SqlTypeNames
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.common.constants.states import StateCode
+from recidiviz.documents import config as production_document_config
 from recidiviz.documents.extraction.document_extraction_processor import (
     ExtractionRunSummary,
 )
@@ -63,6 +64,12 @@ from recidiviz.documents.extraction.views.llm_extractor_entities_view_builder im
 from recidiviz.documents.extraction.views.llm_extractor_entity_mentions_view_builder import (
     LLMExtractorEntityMentionsViewBuilder,
 )
+from recidiviz.documents.store.document_collection_config import (
+    DocumentCollectionConfig,
+)
+from recidiviz.documents.store.document_collection_config_collectors import (
+    load_all_launched_document_collection_configs,
+)
 from recidiviz.documents.store.document_store_gcs_path_utils import (
     gcs_path_for_document,
 )
@@ -83,6 +90,7 @@ from recidiviz.persistence.entity.entities_module_context_factory import (
     entities_module_context_for_module,
 )
 from recidiviz.persistence.entity.serialization import serialize_entity_into_json
+from recidiviz.source_tables import collect_all_source_table_configs
 from recidiviz.source_tables.source_table_config import (
     SourceTableCollection,
     SourceTableCollectionUpdateConfig,
@@ -360,12 +368,41 @@ class RunSandboxExtractionTestBase(BigQueryEmulatorWithGCSTestCase):
         """
         for module_path in _CONFIG_MODULE_ATTRS_TO_PATCH:
             self.enterContext(mock.patch(module_path, fake_config))
+        self.enterContext(
+            mock.patch.object(
+                collect_all_source_table_configs,
+                "load_all_launched_document_collection_configs",
+                side_effect=self._launched_production_and_fake_document_collection_configs,
+            )
+        )
         load_first_order_llm_extractor_configs.cache_clear()
         build_source_table_repository_for_collected_schemata.cache_clear()
+        collect_all_source_table_configs.collect_source_table_collections_hydrated_outside_view_graphs.cache_clear()
         self.addCleanup(load_first_order_llm_extractor_configs.cache_clear)
         self.addCleanup(
             build_source_table_repository_for_collected_schemata.cache_clear
         )
+        self.addCleanup(
+            collect_all_source_table_configs.collect_source_table_collections_hydrated_outside_view_graphs.cache_clear
+        )
+
+    @staticmethod
+    def _launched_production_and_fake_document_collection_configs(
+        *, project_id: str
+    ) -> list[DocumentCollectionConfig]:
+        """Returns the launched document collections from both the production and
+        fake config modules. Deployed calculation views read production document
+        stores, so the full deployed view graph only resolves when those stores
+        are registered as source tables alongside the fake ones.
+        """
+        return [
+            *load_all_launched_document_collection_configs(
+                project_id=project_id, config_module=production_document_config
+            ),
+            *load_all_launched_document_collection_configs(
+                project_id=project_id, config_module=fake_config
+            ),
+        ]
 
     def _fake_sync_client(self, *, model_config: Any) -> FakeSyncLLMClient:
         return FakeSyncLLMClient(model_config=model_config, result_fn=self._result_fn)
