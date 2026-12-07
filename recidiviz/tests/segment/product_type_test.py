@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for product_type.py"""
+import re
 import unittest
 
 from recidiviz.segment.product_type import REENTRY_ASSESSMENT_PATH, ProductType
@@ -151,3 +152,64 @@ class ProductTypeTest(unittest.TestCase):
             f"NOT REGEXP_CONTAINS(context_page_url, r'{REENTRY_ASSESSMENT_PATH}')",
             jii_fragment,
         )
+
+    def test_parole_board_public_calendar_routes(self) -> None:
+        """The roster keeps the `parole_publicCalendar` route key as is, while auth0
+        snake-cases it into its column name."""
+        product_type = ProductType.PAROLE_BOARD_PUBLIC_CALENDAR
+        self.assertIn(
+            "'$.parole_publicCalendar'",
+            product_type.get_product_roster_filter_query_fragment(),
+        )
+        self.assertEqual(
+            "(routes_parole_public_calendar)",
+            product_type.get_auth_filter_query_fragment(),
+        )
+
+    def test_parole_board_urls_match_exactly_one_parole_product(self) -> None:
+        """Every /parole/ URL belongs to exactly one of PAROLE_BOARD and
+        PAROLE_BOARD_PUBLIC_CALENDAR, so attribution does not depend on enum order."""
+        calendar_urls = [
+            "https://dashboard.recidiviz.org/parole/public-calendar",
+            "https://dashboard.recidiviz.org/parole/public-calendar/2026-12",
+        ]
+        case_profile_urls = [
+            "https://dashboard.recidiviz.org/parole/",
+            "https://dashboard.recidiviz.org/parole/us_co/case/p0012345",
+        ]
+        for url in calendar_urls:
+            self.assertTrue(
+                _matches(ProductType.PAROLE_BOARD_PUBLIC_CALENDAR, url), url
+            )
+            self.assertFalse(_matches(ProductType.PAROLE_BOARD, url), url)
+        for url in case_profile_urls:
+            self.assertTrue(_matches(ProductType.PAROLE_BOARD, url), url)
+            self.assertFalse(
+                _matches(ProductType.PAROLE_BOARD_PUBLIC_CALENDAR, url), url
+            )
+        # The calendar path only counts directly under /parole/.
+        self.assertFalse(
+            _matches(
+                ProductType.PAROLE_BOARD_PUBLIC_CALENDAR,
+                "https://dashboard.recidiviz.org/workflows/parole/public-calendar",
+            )
+        )
+
+
+def _matches(product_type: ProductType, url: str) -> bool:
+    """Evaluates product_type's context page filter against url in Python. Handles
+    only fragments that AND together LIKE prefix checks and (NOT) REGEXP_CONTAINS
+    calls, which is the shape of the Parole Board filters."""
+    fragment = product_type.context_page_filter_query_fragment()
+    if " OR " in fragment:
+        raise ValueError(f"Fragment is not a conjunction: {fragment}")
+    like_prefixes = re.findall(r"context_page_url LIKE '([^']*)%'", fragment)
+    regex_terms = re.findall(
+        r"(NOT )?REGEXP_CONTAINS\(context_page_url, r'([^']*)'\)", fragment
+    )
+    if not like_prefixes or not regex_terms:
+        raise ValueError(f"Unexpected fragment shape: {fragment}")
+    return all(url.startswith(prefix) for prefix in like_prefixes) and all(
+        bool(re.search(pattern, url)) != bool(negated)
+        for negated, pattern in regex_terms
+    )

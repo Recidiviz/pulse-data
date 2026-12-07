@@ -87,6 +87,7 @@ class ProductType(Enum):
     LANTERN = "LANTERN"
     MILESTONES = "MILESTONES"
     PAROLE_BOARD = "PAROLE_BOARD"
+    PAROLE_BOARD_PUBLIC_CALENDAR = "PAROLE_BOARD_PUBLIC_CALENDAR"
     PATHWAYS = "PATHWAYS"
     PUBLIC_PATHWAYS = "PUBLIC_PATHWAYS"
     PSI_CASE_INSIGHTS = "PSI_CASE_INSIGHTS"
@@ -153,6 +154,7 @@ class ProductType(Enum):
             ProductType.MEETINGS,
             ProductType.MILESTONES,
             ProductType.PAROLE_BOARD,
+            ProductType.PAROLE_BOARD_PUBLIC_CALENDAR,
             ProductType.PATHWAYS,
             ProductType.PUBLIC_PATHWAYS,
             ProductType.PSI_CASE_INSIGHTS,
@@ -228,9 +230,14 @@ class ProductType(Enum):
         elif self == ProductType.MILESTONES:
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/workflows/milestones')"
         elif self == ProductType.PAROLE_BOARD:
+            # The public calendar under /parole/public-calendar is its own product,
+            # PAROLE_BOARD_PUBLIC_CALENDAR.
             path_filter = (
-                f"REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/')"
+                f"REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/') "
+                f"AND NOT REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/public-calendar')"
             )
+        elif self == ProductType.PAROLE_BOARD_PUBLIC_CALENDAR:
+            path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/public-calendar')"
         elif self == ProductType.PATHWAYS:
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/system')"
         elif self == ProductType.PUBLIC_PATHWAYS:
@@ -354,6 +361,8 @@ class ProductType(Enum):
             return ["workflows", "workflows_supervision"]
         if self == ProductType.PAROLE_BOARD:
             return ["parole"]
+        if self == ProductType.PAROLE_BOARD_PUBLIC_CALENDAR:
+            return ["parole_public_calendar"]
         if self == ProductType.PATHWAYS:
             return [
                 "system_liberty_to_prison",
@@ -393,6 +402,10 @@ class ProductType(Enum):
         but we convert routes in this direction because of relative ease of
         snake -> camel conversion."""
 
+        if self == ProductType.PAROLE_BOARD_PUBLIC_CALENDAR:
+            # The roster key keeps the underscore after its `parole` prefix, which
+            # snake -> camel conversion would drop.
+            return ["parole_publicCalendar"]
         return [snake_to_camel(route) for route in self.auth_routes]
 
     @property
@@ -468,7 +481,10 @@ class ProductType(Enum):
                 RosterPredefinedRoles.SUPERVISION_LEADERSHIP.value.lower(),
                 RosterPredefinedRoles.SUPERVISION_REGIONAL_LEADERSHIP.value.lower(),
             ]
-        if self == ProductType.PAROLE_BOARD:
+        if self in (
+            ProductType.PAROLE_BOARD,
+            ProductType.PAROLE_BOARD_PUBLIC_CALENDAR,
+        ):
             return [RosterPredefinedRoles.PAROLE_BOARD_STAFF.value.lower()]
         return []
 
