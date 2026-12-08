@@ -63,6 +63,7 @@ from recidiviz.big_query.big_query_client import BigQueryClientImpl
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.tools.eomis.private_output import write_private
 from recidiviz.tools.time_calculation.us_nv.read_us_nv_resident_inputs import (
+    US_NV_TIME_ZONE,
     read_us_nv_resident_inputs,
     sentence_inputs_materialized_date,
 )
@@ -206,7 +207,7 @@ def main(argv: list[str]) -> None:
     residents_file = build_us_nv_residents_file(
         residents=residents,
         last_synced_date=last_synced_date,
-        calculated_date=datetime.date.today(),
+        calculated_date=datetime.datetime.now(US_NV_TIME_ZONE).date(),
     )
 
     write_private(

@@ -31,6 +31,7 @@ import collections
 import datetime
 import logging
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.big_query.big_query_address import BigQueryAddress
@@ -49,6 +50,11 @@ from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvSentenceInputRow,
 )
 from recidiviz.utils.string_formatting import fix_indent
+
+# Nevada's time zone. The residents file's dates are days in this zone, not UTC or the
+# local clock of whoever runs the script, because an evening in Nevada is already the
+# next day in UTC.
+US_NV_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 
 SENTENCE_INPUTS_ADDRESS = SENTENCE_INPUTS_VIEW_BUILDER.table_for_query
 
@@ -236,8 +242,9 @@ def read_us_nv_resident_inputs(
 def sentence_inputs_materialized_date(
     *, bq_client: BigQueryClient, sandbox_dataset_prefix: str | None
 ) -> datetime.date:
-    """Returns the date, in UTC, the sentence inputs view was last materialized,
-    which is the date of the sentence data the residents' dates come from."""
+    """Returns the date, in Nevada's time zone, the sentence inputs view was last
+    materialized, which is the date of the sentence data the residents' dates come
+    from."""
     table = bq_client.get_table(
         sentence_inputs_address(sandbox_dataset_prefix=sandbox_dataset_prefix)
     )
@@ -246,7 +253,7 @@ def sentence_inputs_materialized_date(
             f"Table [{table.full_table_id}] has no last modified time. Check that "
             f"the view is materialized."
         )
-    return table.modified.astimezone(datetime.timezone.utc).date()
+    return table.modified.astimezone(US_NV_TIME_ZONE).date()
 
 
 class UnreadableResidentError(ValueError):

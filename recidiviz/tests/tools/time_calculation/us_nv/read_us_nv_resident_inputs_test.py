@@ -28,6 +28,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
 from recidiviz.tools.time_calculation.us_nv.read_us_nv_resident_inputs import (
     build_us_nv_resident_inputs,
     read_us_nv_resident_inputs,
+    sentence_inputs_materialized_date,
 )
 from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
@@ -960,3 +961,21 @@ class ReadUsNvResidentInputsTest(unittest.TestCase):
             r"one row with key resident_record_salt\.$",
         ):
             read_us_nv_resident_inputs(bq_client=bq_client, sandbox_dataset_prefix=None)
+
+
+class SentenceInputsMaterializedDateTest(unittest.TestCase):
+    """Tests for sentence_inputs_materialized_date."""
+
+    def test_evening_rebuild_in_nevada_keeps_nevada_date(self) -> None:
+        # 5:57 pm in Nevada on December 4 is already December 5 in UTC.
+        bq_client = MagicMock()
+        bq_client.get_table.return_value.modified = datetime.datetime(
+            2026, 12, 5, 1, 57, tzinfo=datetime.timezone.utc
+        )
+
+        self.assertEqual(
+            datetime.date(2026, 12, 4),
+            sentence_inputs_materialized_date(
+                bq_client=bq_client, sandbox_dataset_prefix=None
+            ),
+        )
