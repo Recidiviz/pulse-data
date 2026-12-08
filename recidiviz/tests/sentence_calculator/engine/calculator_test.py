@@ -2004,6 +2004,113 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
         )
 
 
+class TestNewCodeReleaseNames(unittest.TestCase):
+    """The early New Code regime releases a person 180 days before the earned
+    sentence expiration date under one of two names, by the offense date."""
+
+    def _dates(self, offense_date: date) -> dict[str, date]:
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_AZ,
+                law_regime_id="NEW_CODE_A_B",
+                person=ArizonaPerson(is_temporary_release_eligible=False),
+                last_synced_date=date(1990, 1, 1),
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[
+                    arizona_sentence(
+                        sentence_id="S1",
+                        date_sentenced=date(1990, 1, 1),
+                        offense_date=offense_date,
+                        jail_credit_days=0,
+                        term=Term(years=10),
+                        is_community_supervision_imposed=False,
+                    )
+                ],
+            ),
+            release_day_calendar=None,
+        )
+        assert result.projected_dates is not None
+        return {name: d.value for name, d in result.projected_dates.dates.items()}
+
+    def test_an_offense_through_1985_08_07_gets_mandatory_release(self) -> None:
+        dates = self._dates(date(1985, 8, 7))
+
+        self.assertIn("mandatory_release_date", dates)
+        self.assertNotIn("provisional_release_date", dates)
+        self.assertEqual(
+            dates["mandatory_release_date"] + timedelta(days=180),
+            dates["earned_sentence_expiration_date"],
+        )
+
+    def test_an_offense_from_1985_08_08_gets_provisional_release(self) -> None:
+        dates = self._dates(date(1985, 8, 8))
+
+        self.assertIn("provisional_release_date", dates)
+        self.assertNotIn("mandatory_release_date", dates)
+        self.assertEqual(
+            dates["provisional_release_date"] + timedelta(days=180),
+            dates["earned_sentence_expiration_date"],
+        )
+
+    def test_both_names_land_on_the_same_day(self) -> None:
+        self.assertEqual(
+            self._dates(date(1985, 8, 7))["mandatory_release_date"],
+            self._dates(date(1985, 8, 8))["provisional_release_date"],
+        )
+
+    def test_a_chain_across_the_boundary_gets_both_names(self) -> None:
+        """A sentence condition holds when any sentence on the path meets it,
+        so a chain whose offense dates straddle 1985-08-08 gets both names on
+        the same day, and the ESED follows the mandatory release rule, which
+        is listed first. This pins today's behavior until a condition can name
+        the release by the final sentence in the chain."""
+        root = arizona_sentence(
+            sentence_id="S1",
+            date_sentenced=date(1990, 1, 1),
+            offense_date=date(1985, 7, 1),
+            jail_credit_days=0,
+            term=Term(years=2),
+            is_community_supervision_imposed=False,
+        )
+        consecutive = attr.evolve(
+            arizona_sentence(
+                sentence_id="S2",
+                date_sentenced=date(1990, 1, 1),
+                offense_date=date(1986, 1, 1),
+                jail_credit_days=0,
+                term=Term(years=2),
+                is_community_supervision_imposed=False,
+            ),
+            parent_sentence_id="S1",
+            start_date=None,
+        )
+        result = calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_AZ,
+                law_regime_id="NEW_CODE_A_B",
+                person=ArizonaPerson(is_temporary_release_eligible=False),
+                last_synced_date=date(1990, 1, 1),
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[root, consecutive],
+            ),
+            release_day_calendar=None,
+        )
+        assert result.projected_dates is not None
+        dates = {name: d.value for name, d in result.projected_dates.dates.items()}
+
+        self.assertEqual(
+            dates["mandatory_release_date"], dates["provisional_release_date"]
+        )
+        self.assertEqual(
+            dates["mandatory_release_date"] + timedelta(days=180),
+            dates["earned_sentence_expiration_date"],
+        )
+        self.assertEqual(
+            "earned_sentence_expiration_date_after_mandatory_release",
+            result.projected_dates.dates["earned_sentence_expiration_date"].rule_name,
+        )
+
+
 class TestReleaseDays(unittest.TestCase):
     """The dates a regime moves off weekends and holidays come back as release
     days beside the dates the formulas computed, when the caller passes the

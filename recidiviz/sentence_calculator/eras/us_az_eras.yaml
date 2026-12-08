@@ -27,17 +27,15 @@ eras:
     offenses_on_or_after: 1978-10-01
     regime: NEW_CODE_A_B
 
-  # TODO(OBT-56089): The New Code training slides give offenses before 1986-08-13
-  # mandatory release. ADCRR's electronic calculation, the exception statutes,
-  # and the PRD all switch to provisional release here, so provisional is the
-  # likely answer. The regime keeps mandatory release until TCU confirms.
+  # ADCRR's Time Computation Unit confirmed the boundary: an offense on or
+  # before 1985-08-07 gets mandatory release, an offense from 1985-08-08
+  # provisional release.
   - name: NEW_CODE_B
     description: >-
       Provisional release replaced mandatory release under the exception
-      statutes; the NEW_CODE_A_B regime still computes mandatory release for
-      this era until TCU confirms. The credit rates and the earned sentence
-      expiration date did not change.
-    offenses_on_or_after: 1985-08-07
+      statutes. The credit rates and the earned sentence expiration date did
+      not change.
+    offenses_on_or_after: 1985-08-08
     regime: NEW_CODE_A_B
 
   - name: NEW_CODE_C

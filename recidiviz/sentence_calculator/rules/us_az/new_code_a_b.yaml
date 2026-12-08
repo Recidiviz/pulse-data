@@ -3,9 +3,11 @@ description: >-
   Arizona New Code, earlier period: offenses committed from 1978-10-01 through
   1986-08-12. The person is eligible for parole at half or two thirds of the
   term, earns one release credit for every two or three days served, and is
-  released on mandatory release 180 days before the earned sentence expiration
-  date. The math matches the later New Code period; only the names of the
-  release dates differ.
+  released 180 days before the earned sentence expiration date: on mandatory
+  release for an offense on or before 1985-08-07, on provisional release for
+  an offense from 1985-08-08, as ADCRR's Time Computation Unit confirmed. The
+  math matches the later New Code period; only the names of the release dates
+  differ.
 effective_date: "1978-10-01"
 # Terms convert by the calendar for now. Whether ACIS counts calendar days or
 # 365-day years plus a fixed months table is not confirmed; see OBT-56089.
@@ -67,11 +69,6 @@ credit_rates:
 # cannot read the sentence's class yet.
 # TODO(OBT-56088): The worksheet subtracts six calendar months while ADCRR's
 # electronic calculation subtracts 180 days. Confirm which to follow with TCU.
-# TODO(OBT-56089): The sources disagree on whether offenses from 1985-08-07 through
-# 1986-08-12 get mandatory release or provisional release. The training slides say
-# mandatory; the electronic calculation, the exception statutes, and the PRD say
-# provisional, so provisional is the likely answer. This file gives them mandatory
-# release until TCU confirms.
 projected_dates:
   sentence_begin_date:
     description: >-
@@ -96,6 +93,15 @@ projected_dates:
     formula: sentence_begin_date + unadjusted_max_days / 2
     statute: ARS 41-1604.10
 
+  # The release 180 days before the earned sentence expiration date changed
+  # its name with the exception statutes: mandatory release for an offense on
+  # or before 1985-08-07, provisional release for an offense from 1985-08-08.
+  # The date is computed the same way under both names.
+  # TODO(OBT-56088): A sentence condition holds when any sentence on the
+  # controlling path meets it, so a consecutive chain whose offense dates
+  # straddle 1985-08-08 gets both names on the same day, and the ESED follows
+  # the mandatory release rule because it is listed first. Name the release by
+  # the final sentence in the chain once a condition can tell which that is.
   # TODO(OBT-56088): Mandatory release needs at least one calendar year served and
   # does not apply to a dangerous crime against children or a sentence
   # consecutive to a life sentence the person has not been paroled from. Those
@@ -104,11 +110,41 @@ projected_dates:
   mandatory_release_date:
     description: >-
       Mandatory Release Date (MRD): the automatic release 180 days before the
-      earned sentence expiration date.
+      earned sentence expiration date, for an offense on or before 1985-08-07.
+    when:
+      sentence_condition_key:
+        offense_date: { on_or_before: "1985-08-07" }
+    formula: earliest_start_date + adjusted_max_days - 120
+
+  # TODO(OBT-56088): Provisional release needs at least one calendar year served
+  # and is not available for a felony sex offense, a dangerous crime against
+  # children, or a sentence consecutive to a life sentence the person has not
+  # been paroled from. Until the formulas can read those facts, every sentence
+  # gets this date.
+  provisional_release_date:
+    description: >-
+      Provisional Release Date (PRD): the earliest date of a discretionary
+      release up to 180 days before the earned sentence expiration date, for
+      an offense from 1985-08-08.
+    when:
+      sentence_condition_key:
+        offense_date: { on_or_after: "1985-08-08" }
     formula: earliest_start_date + adjusted_max_days - 120
 
   earned_sentence_expiration_date:
-    description: >-
-      Earned Sentence Expiration Date (ESED): the date the release credits
-      bring the sentence to an end, 180 days after the MRD.
-    formula: mandatory_release_date + 180
+    - name: earned_sentence_expiration_date_after_mandatory_release
+      description: >-
+        Earned Sentence Expiration Date (ESED): the date the release credits
+        bring the sentence to an end, 180 days after the MRD.
+      when:
+        sentence_condition_key:
+          offense_date: { on_or_before: "1985-08-07" }
+      formula: mandatory_release_date + 180
+    - name: earned_sentence_expiration_date_after_provisional_release
+      description: >-
+        Earned Sentence Expiration Date (ESED): the date the release credits
+        bring the sentence to an end, 180 days after the PRD.
+      when:
+        sentence_condition_key:
+          offense_date: { on_or_after: "1985-08-08" }
+      formula: provisional_release_date + 180

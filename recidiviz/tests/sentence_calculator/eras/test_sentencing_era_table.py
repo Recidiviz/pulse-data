@@ -223,6 +223,8 @@ class TestArizonaEras(unittest.TestCase):
         for offense_date, regime_name in [
             (date(1978, 9, 30), "OLD_CODE"),
             (date(1978, 10, 1), "NEW_CODE_A_B"),
+            (date(1985, 8, 7), "NEW_CODE_A_B"),
+            (date(1985, 8, 8), "NEW_CODE_A_B"),
             (date(1986, 8, 12), "NEW_CODE_A_B"),
             (date(1986, 8, 13), "NEW_CODE_C_D"),
             (date(1993, 12, 31), "NEW_CODE_C_D"),
@@ -240,10 +242,10 @@ class TestArizonaEras(unittest.TestCase):
 
     def test_eras_that_share_a_regime_still_split_at_their_boundary(self) -> None:
         self.assertEqual(
-            "NEW_CODE_A", self.table.era_for_offense_date(date(1985, 8, 6)).name
+            "NEW_CODE_A", self.table.era_for_offense_date(date(1985, 8, 7)).name
         )
         self.assertEqual(
-            "NEW_CODE_B", self.table.era_for_offense_date(date(1985, 8, 7)).name
+            "NEW_CODE_B", self.table.era_for_offense_date(date(1985, 8, 8)).name
         )
         self.assertEqual(
             "NEW_CODE_C", self.table.era_for_offense_date(date(1990, 9, 26)).name
