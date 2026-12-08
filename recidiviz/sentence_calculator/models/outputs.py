@@ -24,6 +24,7 @@ from recidiviz.common import attr_validators
 from recidiviz.sentence_calculator.models.inputs import (
     SentenceCalculationInput,
     SentenceType,
+    Term,
     TermType,
 )
 from recidiviz.sentence_calculator.models.rules import (
@@ -424,6 +425,12 @@ class TrackedProjectedDates:
     """Why a date whose rule moves it has no entry in release_dates, keyed like
     dates: its move needs a day in a year the holiday calendar does not cover.
     Empty without a calendar, when no release day is set at all."""
+
+    durations: dict[str, TrackedValue[Term]] = attr.ib(
+        validator=attr_validators.is_dict_of(str, TrackedValue)
+    )
+    """Each projected duration the regime's projected_durations rules computed,
+    keyed by its name, e.g. community_supervision_term."""
 
 
 @attr.define(frozen=True, kw_only=True)

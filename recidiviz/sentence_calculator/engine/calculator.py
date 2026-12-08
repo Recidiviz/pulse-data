@@ -31,6 +31,7 @@ from recidiviz.sentence_calculator.engine.date_formulas import (
     DateCalculationContext,
     evaluate_date_formulas,
 )
+from recidiviz.sentence_calculator.engine.durations import evaluate_durations
 from recidiviz.sentence_calculator.engine.release_day_shift import shift_release_date
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
@@ -52,6 +53,7 @@ from recidiviz.sentence_calculator.models.outputs import (
     UnappliedEarnedCredit,
 )
 from recidiviz.sentence_calculator.models.rules import (
+    MONTHS_PER_YEAR,
     LawRegime,
     ReleaseDayShiftDirection,
 )
@@ -288,6 +290,9 @@ def _calculate_projected_dates(
         else None
     )
     sentences_by_id = {s.sentence_id: s for s in sentences}
+    path_sentences = [
+        sentences_by_id[sentence_id] for sentence_id in longest_path.path_sentence_ids
+    ]
     path_terms = [
         longest_path.sentence_terms[sentence_id]
         for sentence_id in longest_path.path_sentence_ids
@@ -332,6 +337,10 @@ def _calculate_projected_dates(
     # right for one consecutive chain. A path that picks up a later chain whose
     # root has its own jail credit needs that chain's RETRO date too.
     retro_date = path_adjustments[0].retro_date
+    durations = evaluate_durations(
+        regime=engine.regime,
+        unadjusted_max_term=_unadjusted_max_term(path_sentences),
+    )
     context = DateCalculationContext(
         earliest_start_date=earliest_start_date,
         unadjusted_min_days=(
@@ -378,10 +387,8 @@ def _calculate_projected_dates(
             else None
         ),
         person=person,
-        sentences=[
-            sentences_by_id[sentence_id]
-            for sentence_id in longest_path.path_sentence_ids
-        ],
+        durations=durations,
+        sentences=path_sentences,
     )
     dates = evaluate_date_formulas(regime=engine.regime, context=context)
     release_dates, release_dates_not_set = _set_release_dates(
@@ -392,6 +399,32 @@ def _calculate_projected_dates(
         dates=dates,
         release_dates=release_dates,
         release_dates_not_set=release_dates_not_set,
+        durations=durations,
+    )
+
+
+def _unadjusted_max_term(path_sentences: Sequence[Sentence]) -> TrackedValue[Term]:
+    """Returns the controlling path's max terms as imposed, added up by years,
+    months, and days with whole years carried out of the months. Days stay
+    days, since a month has no fixed length. For one sentence this is its max
+    term. Like the day sums above, overlap between the terms is not taken off
+    (NV-9)."""
+    term_inputs = [
+        TrackedValue.input(sentence.max_term, f"{sentence.sentence_id}.max_term")
+        for sentence in path_sentences
+    ]
+    total_months = sum(
+        t.value.years * MONTHS_PER_YEAR + t.value.months for t in term_inputs
+    )
+    years, months = divmod(total_months, MONTHS_PER_YEAR)
+    return TrackedValue(
+        value=Term(
+            years=years, months=months, days=sum(t.value.days for t in term_inputs)
+        ),
+        label="unadjusted_max_term",
+        sources=tuple(term_inputs),
+        rule_name=None,
+        formula=" + ".join(t.label for t in term_inputs),
     )
 
 

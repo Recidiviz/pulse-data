@@ -120,6 +120,7 @@ _ENGINE = RuleEngine(
         ],
         projected_dates={},
         earning_stops=None,
+        projected_durations={},
         earning_delays=[],
     )
 )

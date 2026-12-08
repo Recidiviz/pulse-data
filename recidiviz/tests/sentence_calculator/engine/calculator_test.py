@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 import attr
+from dateutil.relativedelta import relativedelta
 
 from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.calendars.state_holiday_calendar import (
@@ -1703,6 +1704,7 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             credit_caps=[],
             earned_credits=[],
             earning_stops=None,
+            projected_durations={},
             earning_delays=[],
             projected_dates={},
         )
@@ -2001,6 +2003,56 @@ class TestReleaseDays(unittest.TestCase):
         assert result.projected_dates is not None
         self.assertEqual({}, result.projected_dates.release_dates)
         self.assertEqual({}, result.projected_dates.release_dates_not_set)
+
+
+class TestProjectedDurations(unittest.TestCase):
+    """A regime's projected durations come back beside the dates, and a date
+    formula can add one to a date."""
+
+    def _result(
+        self, *, is_community_supervision_imposed: bool
+    ) -> SentenceCalculationResult:
+        return calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_AZ,
+                law_regime_id="TIS_C",
+                person=ArizonaPerson(is_temporary_release_eligible=True),
+                last_synced_date=date(2025, 1, 6),
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[
+                    arizona_sentence(
+                        sentence_id="S1",
+                        date_sentenced=date(2025, 1, 6),
+                        jail_credit_days=0,
+                        term=Term(years=3),
+                        is_community_supervision_imposed=is_community_supervision_imposed,
+                    )
+                ],
+            ),
+            release_day_calendar=None,
+        )
+
+    def test_community_supervision_ends_a_term_after_the_credit_date(self) -> None:
+        """A three year term is 36 months, one seventh of which is five whole
+        months under TIS C."""
+        result = self._result(is_community_supervision_imposed=True)
+
+        assert result.projected_dates is not None
+        term = result.projected_dates.durations["community_supervision_term"]
+        dates = result.projected_dates.dates
+        self.assertEqual(Term(months=5), term.value)
+        self.assertIn("36m ÷ 7 = 5m", assert_type(term.formula, str))
+        self.assertEqual(
+            dates["earned_release_credit_date"].value + relativedelta(months=5),
+            dates["community_supervision_end_date"].value,
+        )
+
+    def test_waived_community_supervision_has_a_term_but_no_end_date(self) -> None:
+        result = self._result(is_community_supervision_imposed=False)
+
+        assert result.projected_dates is not None
+        self.assertIn("community_supervision_term", result.projected_dates.durations)
+        self.assertNotIn("community_supervision_end_date", result.projected_dates.dates)
 
 
 if __name__ == "__main__":

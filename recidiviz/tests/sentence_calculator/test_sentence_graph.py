@@ -77,6 +77,7 @@ _NO_ADJUSTMENT_ENGINE = RuleEngine(
         credit_caps=[],
         earned_credits=[],
         earning_stops=None,
+        projected_durations={},
         earning_delays=[],
         projected_dates={},
     )
@@ -95,6 +96,7 @@ _CALENDAR_NO_ADJUSTMENT_ENGINE = RuleEngine(
         credit_caps=[],
         earned_credits=[],
         earning_stops=None,
+        projected_durations={},
         earning_delays=[],
         projected_dates={},
     )
@@ -2147,6 +2149,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
                 credit_caps=[],
                 earned_credits=[],
                 earning_stops=None,
+                projected_durations={},
                 earning_delays=[],
                 projected_dates={},
             )
@@ -2274,6 +2277,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
                 credit_caps=[],
                 earned_credits=[],
                 earning_stops=None,
+                projected_durations={},
                 earning_delays=[],
                 projected_dates={},
             )
@@ -2346,6 +2350,7 @@ _EARNED_CREDIT_ENGINE = RuleEngine(
         ],
         earning_stops=None,
         projected_dates={},
+        projected_durations={},
         earning_delays=[],
     )
 )

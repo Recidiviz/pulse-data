@@ -42,6 +42,8 @@ from recidiviz.sentence_calculator.models.inputs import (
 from recidiviz.sentence_calculator.models.rules import (
     DateFloor,
     DateFormulaRule,
+    DurationRule,
+    DurationTermSource,
     LawRegime,
     ProjectedDateCondition,
     ReleaseDayShiftDirection,
@@ -102,6 +104,7 @@ def _context(
         aggregate_with_latest_ped_start_date=None,
         aggregate_unadjusted_min_days=None,
         person=person,
+        durations={},
         sentences=sentences,
     )
 
@@ -138,6 +141,7 @@ def _regime(projected_dates: dict[str, list[DateFormulaRule]]) -> LawRegime:
         credit_caps=[],
         earned_credits=[],
         earning_stops=None,
+        projected_durations={},
         earning_delays=[],
         projected_dates=projected_dates,
     )
@@ -390,6 +394,7 @@ class TestEvaluateDateFormulas(unittest.TestCase):
                 aggregate_unadjusted_min_days=None,
                 person=_INELIGIBLE_PERSON,
                 sentences=[_VIOLENT_SENTENCE],
+                durations={},
             ),
         )
 
@@ -1040,6 +1045,65 @@ class TestEvaluateDateFormulas(unittest.TestCase):
                     sentences=[_VIOLENT_SENTENCE],
                 ),
             )
+
+    def test_formula_adds_a_duration_to_a_date(self) -> None:
+        regime = LawRegime(
+            name="TEST_REGIME",
+            description="Test regime",
+            effective_date=date(2020, 1, 1),
+            use_calendar_term_conversion=False,
+            days_per_month=30.0,
+            days_per_year=365.0,
+            months_to_days=[30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[],
+            earning_stops=None,
+            earning_delays=[],
+            projected_dates={
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "community_supervision_end_date": [
+                    _date_rule(
+                        name="community_supervision_end_date",
+                        when=None,
+                        formula="projected_expiration_date + community_supervision_term",
+                        floor=None,
+                    )
+                ],
+            },
+            projected_durations={
+                "community_supervision_term": DurationRule(
+                    name="community_supervision_term",
+                    description="One seventh of the term",
+                    of=DurationTermSource.UNADJUSTED_MAX_TERM,
+                    divisor=7,
+                    whole_months=False,
+                    round_up_at_days=None,
+                    minimum_months=None,
+                    statute=None,
+                )
+            },
+        )
+        context = attr.evolve(
+            _context(
+                unadjusted_max_days=1094,
+                unadjusted_max_years=2,
+                sentences=[_VIOLENT_SENTENCE],
+            ),
+            durations={
+                "community_supervision_term": TrackedValue.input(
+                    Term(months=5, days=4), "community_supervision_term"
+                )
+            },
+        )
+
+        dates = evaluate_date_formulas(regime=regime, context=context)
+
+        self.assertEqual(
+            date(2028, 9, 5), dates["community_supervision_end_date"].value
+        )
+        self.assertNotIn("community_supervision_term", context.condition_values())
 
 
 if __name__ == "__main__":

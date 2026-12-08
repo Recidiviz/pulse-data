@@ -209,6 +209,7 @@ def _engine(
             credit_caps=credit_caps,
             earned_credits=earned_credits or [],
             earning_stops=None,
+            projected_durations={},
             earning_delays=earning_delays or [],
             projected_dates=projected_dates or {},
         )

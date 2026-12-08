@@ -157,7 +157,7 @@ def _term_to_days(
         month_days = int(term.months * regime.days_per_month)
         month_formula = f"{term.months}m × {regime.days_per_month}"
     else:
-        month_days = _months_to_days_by_table(term.months, regime.months_to_days)
+        month_days = months_to_days_by_table(term.months, regime.months_to_days)
         month_formula = f"{term.months}m by table ({month_days})"
     total = year_days + month_days + term.days
     return TrackedValue(
@@ -171,7 +171,7 @@ def _term_to_days(
     )
 
 
-def _months_to_days_by_table(months: int, months_to_days: list[int]) -> int:
+def months_to_days_by_table(months: int, months_to_days: list[int]) -> int:
     """Returns the number of days in months, computed from a regime's
     months_to_days table, which gives the days in 1 through 12 months. Each whole
     year of months counts as the 12-month entry, so 18 months is the 12-month

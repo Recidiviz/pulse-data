@@ -42,6 +42,10 @@
       "type": "array",
       "items": { "$ref": "#/$defs/earning_delay" }
     },
+    "projected_durations": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/duration_rule" }
+    },
     "projected_dates": {
       "type": "object",
       "additionalProperties": {
@@ -62,6 +66,21 @@
     }
   },
   "$defs": {
+    "duration_rule": {
+      "type": "object",
+      "required": ["description", "of", "divisor", "whole_months"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "of": { "enum": ["unadjusted_max_term"] },
+        "divisor": { "type": "integer", "minimum": 1 },
+        "whole_months": { "type": "boolean" },
+        "round_up_at_days": { "type": "integer", "minimum": 1 },
+        "minimum_months": { "type": "integer", "minimum": 1 },
+        "statute": { "type": "string" }
+      }
+    },
     "term_multiplier": {
       "type": "object",
       "required": ["name", "description", "multiplier", "applies_to"],

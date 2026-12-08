@@ -20,9 +20,9 @@ Each regime defines some projected dates, like expiration date (release), first
 parole eligibility, or mandatory parole release. This class evaluates the
 formula to produce a calendar date for each projected date type that applies.
 
-A formula may reference the values on DateCalculationContext and any other
-projected date; dates are evaluated so that every date is computed before the
-formulas and floors that use it. A formula or floor that uses a date whose
+A formula may reference the values on DateCalculationContext, the regime's
+projected durations, and any other projected date; dates are evaluated so that
+every date is computed before the formulas and floors that use it. A formula or floor that uses a date whose
 conditions don't hold raises, since that date has no value for the calculation.
 A rule's conditions may also compare the fields of the person on the context,
 which formulas can't use, and the projected dates computed before it, by name.
@@ -44,7 +44,7 @@ from recidiviz.sentence_calculator.models.conditions import (
     Condition,
     condition_field_names,
 )
-from recidiviz.sentence_calculator.models.inputs import Person, Sentence
+from recidiviz.sentence_calculator.models.inputs import Person, Sentence, Term
 from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     LawRegime,
@@ -141,6 +141,12 @@ class DateCalculationContext:
     """The facts about the person, whose fields conditions compare by field
     name."""
 
+    durations: dict[str, TrackedValue[Term]] = attr.ib(
+        validator=attr_validators.is_dict_of(str, TrackedValue)
+    )
+    """The regime's projected durations keyed by name, which formulas add to
+    dates. Conditions cannot compare them."""
+
     sentences: list[Sentence] = attr.ib(
         validator=attr_validators.is_list_of(Sentence)  # type: ignore[type-abstract]
     )
@@ -149,7 +155,7 @@ class DateCalculationContext:
 
     def _all_formula_variables(
         self,
-    ) -> dict[str, TrackedValue[int | float | date] | None]:
+    ) -> dict[str, TrackedValue[int | float | date | Term] | None]:
         return {
             EARLIEST_START_DATE_VALUE: self.earliest_start_date,
             "unadjusted_min_days": self.unadjusted_min_days,
@@ -162,11 +168,13 @@ class DateCalculationContext:
             "max_ped": self.max_ped,
             "aggregate_with_latest_ped_start_date": self.aggregate_with_latest_ped_start_date,
             "aggregate_unadjusted_min_days": self.aggregate_unadjusted_min_days,
+            **self.durations,
         }
 
-    def formula_variables(self) -> dict[str, TrackedValue[int | float | date]]:
-        """Returns the aggregated values keyed by the names formulas use, leaving
-        out the ones the calculation's sentences leave undefined."""
+    def formula_variables(self) -> dict[str, TrackedValue[int | float | date | Term]]:
+        """Returns the aggregated values and the durations keyed by the names
+        formulas use, leaving out the values the calculation's sentences leave
+        undefined."""
         return {
             name: value
             for name, value in self._all_formula_variables().items()
@@ -184,12 +192,17 @@ class DateCalculationContext:
 
     def condition_values(self) -> dict[str, int | float | bool | date]:
         """Returns the raw aggregated values and the person's fields keyed by the
-        names conditions use. The regime loader rejects a person field named
-        like a formula variable, and the computed values are merged last so a
-        person field can never replace one even if that check is bypassed."""
+        names conditions use. Durations are left out, since conditions cannot
+        compare them. The regime loader rejects a person field named like a
+        formula variable, and the computed values are merged last so a person
+        field can never replace one even if that check is bypassed."""
         return {
             **attr.asdict(self.person, recurse=False),
-            **{name: v.value for name, v in self.formula_variables().items()},
+            **{
+                name: v.value
+                for name, v in self.formula_variables().items()
+                if not isinstance(v.value, Term)
+            },
         }
 
 
@@ -231,7 +244,7 @@ def evaluate_date_formulas(
     earlier rule, since which rule matches then can't be known.
     """
     rules_by_date = regime.projected_dates
-    variables: dict[str, TrackedValue[int | float | date]] = context.formula_variables()
+    variables = context.formula_variables()
     calculated_dates: dict[str, TrackedValue[date]] = {}
     skipped_date_names: set[str] = set()
     undefined_names = context.undefined_value_names()
@@ -367,7 +380,7 @@ def _evaluate_rule(
     date_name: str,
     rule: DateFormulaRule,
     context: DateCalculationContext,
-    variables: dict[str, TrackedValue[int | float | date]],
+    variables: dict[str, TrackedValue[int | float | date | Term]],
     calculated_dates: dict[str, TrackedValue[date]],
     skipped_date_names: set[str],
 ) -> TrackedValue[date]:

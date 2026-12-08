@@ -43,6 +43,7 @@ from typing import Any
 import attr
 from dateutil.relativedelta import relativedelta
 
+from recidiviz.sentence_calculator.models.inputs import Term
 from recidiviz.sentence_calculator.models.rules import (
     EXPRESSION_BINARY_OPERATORS,
     EXPRESSION_DURATION_FUNCTIONS,
@@ -97,7 +98,7 @@ class _PendingDate:
 def evaluate_days_expression(
     *,
     expression: str,
-    variables: Mapping[str, TrackedValue[int | float | date]],
+    variables: Mapping[str, TrackedValue[int | float | date | Term]],
     label: str,
     rule_name: str,
 ) -> TrackedValue[int]:
@@ -143,7 +144,7 @@ def evaluate_days_expression(
 def evaluate_date_expression(
     *,
     expression: str,
-    variables: Mapping[str, TrackedValue[int | float | date]],
+    variables: Mapping[str, TrackedValue[int | float | date | Term]],
     label: str,
     rule_name: str,
 ) -> TrackedValue[date]:
@@ -187,7 +188,7 @@ def evaluate_date_expression(
 def _evaluate_expression(
     *,
     expression: str,
-    variables: Mapping[str, TrackedValue[int | float | date]],
+    variables: Mapping[str, TrackedValue[int | float | date | Term]],
     rule_name: str,
 ) -> tuple[Fraction | date | relativedelta, tuple[TrackedValue[Any], ...]]:
     """Returns the value of expression and the variables it used, in the order
@@ -274,6 +275,14 @@ def _evaluate_expression(
             used_variables[node.id] = variable
             if isinstance(variable.value, date):
                 return _PendingDate(base_date=variable.value, pending_days=Fraction(0))
+            if isinstance(variable.value, Term):
+                # A term moves a date by its years and months together, then
+                # its days, as relativedelta applies them.
+                return relativedelta(
+                    years=variable.value.years,
+                    months=variable.value.months,
+                    days=variable.value.days,
+                )
             return to_finite_fraction(
                 variable.value, description=f"reads variable [{node.id}] as"
             )

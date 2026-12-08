@@ -44,6 +44,8 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditRateUnit,
     DateFloor,
     DateFormulaRule,
+    DurationRule,
+    DurationTermSource,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
     EarningDelayRule,
@@ -117,6 +119,7 @@ def _law_regime(
         credit_caps=credit_caps,
         earned_credits=[],
         earning_stops=None,
+        projected_durations={},
         earning_delays=[],
         projected_dates=projected_dates,
     )
@@ -229,6 +232,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 credit_caps=[],
                 earned_credits=[],
                 earning_stops=None,
+                projected_durations={},
                 earning_delays=[],
                 projected_dates={
                     "parole_eligibility_date": [
@@ -371,6 +375,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 ],
                 earned_credits=[],
                 earning_stops=None,
+                projected_durations={},
                 earning_delays=[],
                 projected_dates={
                     "parole_eligibility_date": [
@@ -1326,6 +1331,39 @@ term_multipliers:
                 shared_conditions={},
             )
 
+    def test_parse_projected_duration(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_durations.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            {
+                "community_supervision_term": DurationRule(
+                    name="community_supervision_term",
+                    description=(
+                        "One seventh of the term in whole months, rounded up at 16 days"
+                    ),
+                    of=DurationTermSource.UNADJUSTED_MAX_TERM,
+                    divisor=7,
+                    whole_months=True,
+                    round_up_at_days=16,
+                    minimum_months=1,
+                    statute="Test statute",
+                )
+            },
+            regime.projected_durations,
+        )
+        self.assertIn("community_supervision_term", regime.all_rule_names)
+        self.assertEqual(
+            "expiration_date + community_supervision_term",
+            regime.projected_dates["community_supervision_end_date"][0].formula,
+        )
+
 
 class TestLawRegimeValidation(unittest.TestCase):
     """Tests for the cross-field validation in LawRegime.__attrs_post_init__."""
@@ -1584,8 +1622,8 @@ class TestLawRegimeValidation(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             r"^Rule \[parole_eligibility_date\] uses \['adjusted_minimum_days'\] in "
-            r"its formula, which are neither calculation values nor projected "
-            r"dates\. Available names: \['adjusted_max_days', ",
+            r"its formula, which are neither calculation values, projected dates, "
+            r"nor projected durations\. Available names: \['adjusted_max_days', ",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -2293,6 +2331,113 @@ class TestProjectedDateEvaluationOrder(unittest.TestCase):
         )
 
 
+class TestProjectedDurations(unittest.TestCase):
+    """Tests for the validation of a regime's projected durations."""
+
+    _TABLE = [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
+
+    def _rule(
+        self, *, whole_months: bool, round_up_at_days: int | None
+    ) -> DurationRule:
+        return DurationRule(
+            name="one_seventh",
+            description="One seventh of the term",
+            of=DurationTermSource.UNADJUSTED_MAX_TERM,
+            divisor=7,
+            whole_months=whole_months,
+            round_up_at_days=round_up_at_days,
+            minimum_months=None,
+            statute=None,
+        )
+
+    def _regime(
+        self,
+        *,
+        months_to_days: list[int] | None,
+        projected_durations: dict[str, DurationRule],
+        projected_dates: dict[str, list[DateFormulaRule]],
+    ) -> LawRegime:
+        return LawRegime(
+            name="TEST_REGIME",
+            description="Test regime",
+            effective_date=date(2020, 1, 1),
+            use_calendar_term_conversion=True,
+            days_per_month=30.0,
+            days_per_year=365.0,
+            months_to_days=months_to_days,
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            earned_credits=[],
+            earning_stops=None,
+            earning_delays=[],
+            projected_dates=projected_dates,
+            projected_durations=projected_durations,
+        )
+
+    def test_whole_month_keys_without_whole_months_are_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Duration rule \[one_seventh\] sets \['round_up_at_days'\], which only "
+            r"apply to a duration kept in whole months, but keeps the days\. Set "
+            r"whole_months or remove them\.$",
+        ):
+            self._rule(whole_months=False, round_up_at_days=16)
+
+    def test_duration_without_a_months_table_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has projected durations, which turn the "
+            r"leftover months of a divided term into days by the months_to_days "
+            r"table, but no table\. Add months_to_days\.$",
+        ):
+            self._regime(
+                months_to_days=None,
+                projected_durations={
+                    "community_supervision_term": self._rule(
+                        whole_months=True, round_up_at_days=None
+                    )
+                },
+                projected_dates={},
+            )
+
+    def test_table_with_calendar_conversion_is_allowed_for_a_duration(self) -> None:
+        regime = self._regime(
+            months_to_days=self._TABLE,
+            projected_durations={
+                "community_supervision_term": self._rule(
+                    whole_months=True, round_up_at_days=None
+                )
+            },
+            projected_dates={},
+        )
+
+        self.assertEqual(self._TABLE, regime.months_to_days)
+
+    def test_duration_named_like_a_date_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has a projected duration named "
+            r"\[release_date\], which is already the name of a calculation value or "
+            r"a projected date\. Rename the projected duration\.$",
+        ):
+            self._regime(
+                months_to_days=self._TABLE,
+                projected_durations={
+                    "release_date": self._rule(whole_months=True, round_up_at_days=None)
+                },
+                projected_dates={
+                    "release_date": [
+                        _date_rule(
+                            name="release_date",
+                            formula="earliest_start_date + adjusted_max_days",
+                            floor=None,
+                        )
+                    ]
+                },
+            )
+
+
 class TestRuleValidation(unittest.TestCase):
     """Tests for the validation on individual rules."""
 
@@ -2479,6 +2624,7 @@ class TestMonthsToDays(unittest.TestCase):
             credit_caps=[],
             earned_credits=[],
             earning_stops=None,
+            projected_durations={},
             earning_delays=[],
             projected_dates={},
         )
@@ -2551,7 +2697,8 @@ class TestMonthsToDays(unittest.TestCase):
             ValueError,
             r"^Law regime \[TEST_REGIME\] has a months_to_days table, but "
             r"use_calendar_term_conversion is on, so terms convert by the calendar "
-            r"and the table is never read\. Remove one of them\.$",
+            r"and no projected duration reads the table, so it is never read\. "
+            r"Remove one of them\.$",
         ):
             self._regime(months_to_days=self._TABLE, use_calendar_term_conversion=True)
 

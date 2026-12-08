@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime whose projected duration is one seventh of the term.
+effective_date: "2020-01-01"
+use_calendar_term_conversion: true
+months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
+
+projected_durations:
+  community_supervision_term:
+    description: One seventh of the term in whole months, rounded up at 16 days
+    of: unadjusted_max_term
+    divisor: 7
+    whole_months: true
+    round_up_at_days: 16
+    minimum_months: 1
+    statute: Test statute
+
+projected_dates:
+  expiration_date:
+    description: The full term
+    formula: earliest_start_date + unadjusted_max_days
+  community_supervision_end_date:
+    description: The community supervision term served from expiration
+    formula: expiration_date + community_supervision_term

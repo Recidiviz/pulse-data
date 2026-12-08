@@ -9,10 +9,14 @@ effective_date: "1995-07-13"
 # Terms convert by the calendar for now. Whether ACIS counts calendar days or
 # 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
+# The days in 1 through 12 months as the Time Comp Handbook's table gives
+# them. Terms still convert by the calendar; the table turns the leftover
+# months into days when the term is divided for the community supervision
+# term.
+months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
 
 # The dates are computed exactly as in tis_c.yaml. The only difference between
-# the two periods is how the community supervision term is rounded, which is a
-# duration the engine cannot produce yet.
+# the two periods is how the community supervision term is rounded.
 # Release credits accrue on every day served, jail credit included, so a term
 # is complete once six sevenths of it is served, rounded up to the whole day.
 # TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether ACIS rounds
@@ -40,10 +44,18 @@ credit_rates:
       min_term: always
     statute: ARS 41-1604.07
 
-# TODO(OBT-56088): The community supervision term is one seventh of the sentence,
-# rounded up to a whole month when the remainder is 16 days or more, and the
-# community supervision end date follows from it. Both wait on the engine
-# producing durations as well as dates.
+projected_durations:
+  community_supervision_term:
+    description: >-
+      Community Supervision Term (CST): one seventh of the sentence in whole
+      months, rounded up to the next month at 16 days, and at least one month.
+    of: unadjusted_max_term
+    divisor: 7
+    whole_months: true
+    round_up_at_days: 16
+    minimum_months: 1
+    statute: ARS 13-603(I)
+
 projected_dates:
   sentence_begin_date:
     description: >-
@@ -88,3 +100,12 @@ projected_dates:
         temporary release, who serves to the ERCD computed without it.
       formula: earned_release_credit_date_without_temporary_release
       release_day_shift: PREVIOUS_WORKDAY
+
+  community_supervision_end_date:
+    description: >-
+      Community Supervision End Date (CSED): the community supervision term
+      served from the ERCD, when the court imposed community supervision.
+    when:
+      sentence_condition_key:
+        is_community_supervision_imposed: true
+    formula: earned_release_credit_date + community_supervision_term

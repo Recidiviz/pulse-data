@@ -21,6 +21,7 @@ from datetime import date
 
 import attr
 
+from recidiviz.sentence_calculator.models.inputs import Term
 from recidiviz.sentence_calculator.models.tracked import TrackedValue, tracked_sum
 
 
@@ -35,10 +36,16 @@ class TestTrackedValueValidation(unittest.TestCase):
             TrackedValue.input(date(2025, 1, 1), "S1.start_date").value,
         )
 
+    def test_accepts_a_term_and_serializes_it_as_years_months_days(self) -> None:
+        tracked = TrackedValue.input(Term(years=2, months=2, days=5), "term")
+
+        self.assertEqual(Term(years=2, months=2, days=5), tracked.value)
+        self.assertEqual("2y 2m 5d", tracked.to_derivation_tree()["value"])
+
     def test_rejects_string_value(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Field \[value\] on \[TrackedValue\] must be an int, float, or date\. "
+            r"^Field \[value\] on \[TrackedValue\] must be an int, float, date, or Term\. "
             r"Found value \['A'\] of type \[<class 'str'>\]\.$",
         ):
             TrackedValue.input("A", "S1.offense_category")
@@ -46,7 +53,7 @@ class TestTrackedValueValidation(unittest.TestCase):
     def test_rejects_bool_value(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Field \[value\] on \[TrackedValue\] must be an int, float, or date\. "
+            r"^Field \[value\] on \[TrackedValue\] must be an int, float, date, or Term\. "
             r"Found value \[True\] of type \[<class 'bool'>\]\.$",
         ):
             TrackedValue.input(True, "has_life_sentence")

@@ -27,6 +27,7 @@ from typing import Any, Generic, TypeVar
 import attr
 
 from recidiviz.common import attr_validators
+from recidiviz.sentence_calculator.models.inputs import Term
 
 # T_co is covariant so that a TrackedValue[int] is usable wherever a
 # TrackedValue[int | date] is expected.
@@ -45,17 +46,18 @@ def _is_allowed_tracked_value(
 
     T_co is erased at runtime, so this can't check against the type parameter
     itself. Instead it checks against the concrete types every TrackedValue in
-    this domain actually holds: a count of days, a multiplier, or a date --
-    the types tracked_sum etc do arithmetic on and to_derivation_tree knows
-    how to serialize.
+    this domain actually holds: a count of days, a multiplier, a date, or a
+    term -- the types tracked_sum etc do arithmetic on and to_derivation_tree
+    knows how to serialize.
     """
-    if isinstance(value, date):
+    if isinstance(value, (date, Term)):
         return
     # bool is a subclass of int, so it has to be rejected explicitly.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(
             f"Field [{attribute.name}] on [{type(instance).__name__}] must be an "
-            f"int, float, or date. Found value [{value!r}] of type [{type(value)}]."
+            f"int, float, date, or Term. Found value [{value!r}] of type "
+            f"[{type(value)}]."
         )
 
 
@@ -174,6 +176,8 @@ class TrackedValue(Generic[T_co]):
         def serialize_value(value: Any) -> Any:
             if isinstance(value, date):
                 return str(value)
+            if isinstance(value, Term):
+                return f"{value.years}y {value.months}m {value.days}d"
             return value
 
         def to_tree(tracked: TrackedValue[Any]) -> dict[str, Any]:

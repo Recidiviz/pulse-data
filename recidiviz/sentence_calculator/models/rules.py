@@ -1260,6 +1260,96 @@ def _check_rule_order(
         )
 
 
+class DurationTermSource(Enum):
+    """The term a projected duration is a fraction of."""
+
+    UNADJUSTED_MAX_TERM = "unadjusted_max_term"
+    """The controlling path's max terms as the court imposed them, before any
+    reduction, added up by years, months, and days."""
+
+
+@attr.define(frozen=True, kw_only=True)
+class DurationRule:
+    """A rule that computes one projected duration, e.g. a community supervision
+    term, as a fraction of a term. The term is divided the way a hand worksheet
+    divides years, months, and days, and the result is rounded the way the rule
+    says."""
+
+    name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Identifier for the rule, unique within its regime."""
+
+    description: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Plain-language explanation of what the rule does and why."""
+
+    of: DurationTermSource = attr.ib(validator=attr.validators.in_(DurationTermSource))
+    """The term the duration is a fraction of."""
+
+    divisor: int = attr.ib(validator=attr_validators.is_positive_int)
+    """What the term is divided by, e.g. 7 for one seventh."""
+
+    whole_months: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether the duration is kept in whole months, with the days of the
+    division dropped or rounded up to a month, rather than in years, months,
+    and days."""
+
+    round_up_at_days: int | None = attr.ib(
+        validator=attr_validators.is_opt_positive_int
+    )
+    """With whole_months, the days of the division at which the duration rounds
+    up to the next month, or None to always drop them."""
+
+    minimum_months: int | None = attr.ib(validator=attr_validators.is_opt_positive_int)
+    """With whole_months, the fewest months the duration can be, or None for no
+    minimum."""
+
+    statute: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """Citation for the law the rule encodes, if any."""
+
+    def __attrs_post_init__(self) -> None:
+        if self.whole_months:
+            return
+        whole_month_keys = [
+            key
+            for key, value in (
+                ("round_up_at_days", self.round_up_at_days),
+                ("minimum_months", self.minimum_months),
+            )
+            if value is not None
+        ]
+        if whole_month_keys:
+            raise ValueError(
+                f"Duration rule [{self.name}] sets {whole_month_keys}, which only "
+                f"apply to a duration kept in whole months, but keeps the days. Set "
+                f"whole_months or remove them."
+            )
+
+    @classmethod
+    def from_yaml_dict(
+        cls, yaml_dict: YAMLDict, *, duration_name: str
+    ) -> "DurationRule":
+        """Returns the DurationRule for a projected duration. A rule without a
+        name takes the duration's name.
+
+        Args:
+            yaml_dict: The rule.
+            duration_name: The projected duration the rule computes.
+        """
+        name = yaml_dict.pop_optional("name", str) or duration_name
+        location = f"projected duration [{duration_name}] entry [{name}]"
+        rule = DurationRule(
+            name=name,
+            description=yaml_dict.pop("description", str),
+            of=DurationTermSource(yaml_dict.pop("of", str)),
+            divisor=yaml_dict.pop("divisor", int),
+            whole_months=yaml_dict.pop("whole_months", bool),
+            round_up_at_days=yaml_dict.pop_optional("round_up_at_days", int),
+            minimum_months=yaml_dict.pop_optional("minimum_months", int),
+            statute=yaml_dict.pop_optional("statute", str),
+        )
+        _check_no_unexpected_keys(yaml_dict, location=location)
+        return rule
+
+
 @attr.define(frozen=True, kw_only=True)
 class LawRegime:
     """A collection of rules for a specific law regime.
@@ -1299,8 +1389,10 @@ class LawRegime:
     """The days in 1 through 12 months, in order, for flat term conversion by a
     state whose fixed table is not a multiple of days_per_month. Months past 12
     count as whole years of the 12-month entry. None to convert months as
-    months × days_per_month. Unused, and so not allowed, when
-    use_calendar_term_conversion is on."""
+    months × days_per_month. A projected duration also reads it, to turn the
+    leftover months of a divided term into days. With
+    use_calendar_term_conversion on, it is allowed only when a projected
+    duration reads it."""
 
     term_multipliers: list[TermMultiplierRule] = attr.ib(
         validator=attr_validators.is_list_of(TermMultiplierRule)
@@ -1354,6 +1446,16 @@ class LawRegime:
     parole_eligibility_date. The first rule whose conditions hold computes the
     date, and a date with no matching rule is left out of the calculation."""
 
+    projected_durations: dict[str, DurationRule] = attr.ib(
+        validator=attr_validators.is_dict_where_each(
+            key_validator=attr_validators.is_str,
+            value_validator=attr.validators.instance_of(DurationRule),
+        )
+    )
+    """The rule for each projected duration, keyed by the duration's name, e.g.
+    community_supervision_term. A date formula adds a duration to a date by
+    name."""
+
     @property
     def all_rule_names(self) -> list[str]:
         """Returns the names of every rule in the regime."""
@@ -1364,6 +1466,7 @@ class LawRegime:
             *(rule.name for rule in self.earned_credits),
             *(rule.name for rule in self.earning_delays),
             *(rule.name for rules in self.projected_dates.values() for rule in rules),
+            *(rule.name for rule in self.projected_durations.values()),
         ]
 
     @property
@@ -1457,8 +1560,15 @@ class LawRegime:
             ) from e
 
     def _check_months_to_days(self) -> None:
-        """Raises if the months_to_days table is malformed or would go unused."""
+        """Raises if the months_to_days table is malformed, would go unused, or
+        is missing while a projected duration needs it."""
         if self.months_to_days is None:
+            if self.projected_durations:
+                raise ValueError(
+                    f"Law regime [{self.name}] has projected durations, which turn "
+                    f"the leftover months of a divided term into days by the "
+                    f"months_to_days table, but no table. Add months_to_days."
+                )
             return
         if len(self.months_to_days) != MONTHS_PER_YEAR or any(
             days <= previous_days
@@ -1471,11 +1581,12 @@ class LawRegime:
                 f"but the table must give the days in 1 through {MONTHS_PER_YEAR} "
                 f"months, each more than the last."
             )
-        if self.use_calendar_term_conversion:
+        if self.use_calendar_term_conversion and not self.projected_durations:
             raise ValueError(
                 f"Law regime [{self.name}] has a months_to_days table, but "
                 f"use_calendar_term_conversion is on, so terms convert by the "
-                f"calendar and the table is never read. Remove one of them."
+                f"calendar and no projected duration reads the table, so it is "
+                f"never read. Remove one of them."
             )
 
     def release_day_shift(
@@ -1545,6 +1656,8 @@ class LawRegime:
         )
         for date_name, date_rules in self.projected_dates.items():
             self._check_projected_date(date_name=date_name, date_rules=date_rules)
+        for duration_name in self.projected_durations:
+            self._check_projected_duration(duration_name)
         # Raises if the projected dates depend on each other in a cycle.
         _ = self.projected_date_evaluation_order
         rule_names = self.all_rule_names
@@ -1573,7 +1686,11 @@ class LawRegime:
             rules=date_rules,
             requires_unconditional_last_rule=False,
         )
-        available_names = {*PROJECTED_DATE_VALUE_TYPES, *self.projected_dates}
+        available_names = {
+            *PROJECTED_DATE_VALUE_TYPES,
+            *self.projected_dates,
+            *self.projected_durations,
+        }
         available_dates = {
             *self.projected_dates,
             *(
@@ -1590,7 +1707,8 @@ class LawRegime:
             if unknown_names:
                 raise ValueError(
                     f"Rule [{rule.name}] uses {sorted(unknown_names)} in its formula, "
-                    f"which are neither calculation values nor projected dates. "
+                    f"which are neither calculation values, projected dates, nor "
+                    f"projected durations. "
                     f"Available names: {sorted(available_names)}."
                 )
             if rule.floor is None:
@@ -1605,6 +1723,19 @@ class LawRegime:
                     f"Rule [{rule.name}] has a floor on [{rule.floor.date}], which "
                     f"is not a date. Available dates: {sorted(available_dates)}."
                 )
+
+    def _check_projected_duration(self, duration_name: str) -> None:
+        """Raises if duration_name is already the name of a calculation value or
+        a projected date, which a formula could not tell it apart from."""
+        if (
+            duration_name in PROJECTED_DATE_VALUE_TYPES
+            or duration_name in self.projected_dates
+        ):
+            raise ValueError(
+                f"Law regime [{self.name}] has a projected duration named "
+                f"[{duration_name}], which is already the name of a calculation "
+                f"value or a projected date. Rename the projected duration."
+            )
 
     @staticmethod
     def name_for_yaml_path(yaml_path: str | Path) -> str:
@@ -1722,6 +1853,9 @@ class LawRegime:
                 values_parser=values_parser,
                 sentence_parser=sentence_parser,
             ),
+            projected_durations=_parse_projected_durations(
+                yaml_dict.pop_dict_optional("projected_durations") or YAMLDict({})
+            ),
         )
         _check_no_unexpected_keys(yaml_dict, location=f"law regime file [{yaml_path}]")
         return regime
@@ -1757,6 +1891,20 @@ def _parse_projected_dates(
             for rule_dict in projected_dates_dict.pop_dicts(date_name)
         ]
     return projected_dates
+
+
+def _parse_projected_durations(
+    projected_durations_dict: YAMLDict,
+) -> dict[str, DurationRule]:
+    """Returns the rule for each projected duration in a regime's
+    projected_durations, keyed by the duration's name."""
+    return {
+        duration_name: DurationRule.from_yaml_dict(
+            projected_durations_dict.pop_dict(duration_name),
+            duration_name=duration_name,
+        )
+        for duration_name in projected_durations_dict.keys()
+    }
 
 
 def parse_state_conditions(
