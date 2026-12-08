@@ -247,6 +247,12 @@ class Sentence(abc.ABC):
     """The day after the last day the person served this sentence, if they have
     stopped serving it, whether through parole or expiration. None if they're still
     serving it or haven't started it."""
+    law_regime_id: str | None = attr.ib(
+        default=None, validator=attr_validators.is_opt_non_empty_str
+    )
+    """Name of the law regime this sentence is calculated under, or None for
+    the calculation's regime. A person can hold sentences from different eras,
+    each under its own regime."""
 
     initial_time_served: Term = attr.ib(
         factory=Term, validator=attr.validators.instance_of(Term)
@@ -493,8 +499,10 @@ class SentenceCalculationInput:
     sentences: Sequence[Sentence] = attr.ib(
         validator=attr_validators.is_sequence_of(Sentence)
     )
-    # Regime ID is used to load the regime rules in the calculator.
     law_regime_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Name of the law regime the calculation runs under. It governs every
+    sentence that names no regime of its own, and the projected dates."""
+
     person: Person = attr.ib(
         validator=attr.validators.instance_of(Person)  # type: ignore[type-abstract]
     )
@@ -550,3 +558,23 @@ class SentenceCalculationInput:
                     f"among the calculation's sentences {sorted(sentence_ids)}. "
                     f"Fix the sentence IDs in the credit's specified terms."
                 )
+
+    @property
+    def law_regime_ids(self) -> list[str]:
+        """Returns the names of every regime the calculation reads, sorted: its
+        own and each one a sentence names."""
+        return sorted(
+            {self.law_regime_id}
+            | {
+                sentence.law_regime_id
+                for sentence in self.sentences
+                if sentence.law_regime_id is not None
+            }
+        )
+
+    def law_regime_id_for(self, sentence: Sentence) -> str:
+        """Returns the name of the regime sentence is calculated under: its own
+        when it names one, otherwise the calculation's."""
+        if sentence.law_regime_id is None:
+            return self.law_regime_id
+        return sentence.law_regime_id

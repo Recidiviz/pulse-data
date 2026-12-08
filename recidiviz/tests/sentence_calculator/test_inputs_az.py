@@ -86,6 +86,7 @@ class TestArizonaSentence(unittest.TestCase):
                 "actual_end_date_exclusive": date,
                 "is_vacated": bool,
                 "is_aggregate": bool,
+                "law_regime_id": str,
                 "offense_category": ArizonaOffenseCategory,
                 "offense_group": ArizonaOffenseGroup,
                 "offense_date": date,

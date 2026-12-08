@@ -17,6 +17,7 @@
 """Tests for SentenceGraph."""
 
 import unittest
+from collections.abc import Callable
 from datetime import date
 
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
@@ -63,6 +64,13 @@ _NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 # A regime with no reductions and flat 365/30 conversion, so each sentence's adjusted
 # terms are its original terms less any jail credit. Tests of the traversal itself use it so
 # term lengths can be read directly off the inputs.
+
+
+def _engine_for_every_sentence(engine: RuleEngine) -> Callable[[Sentence], RuleEngine]:
+    """Returns an engine lookup that governs every sentence with engine."""
+    return lambda _: engine
+
+
 _NO_ADJUSTMENT_ENGINE = RuleEngine(
     LawRegime(
         name="NO_ADJUSTMENT",
@@ -298,7 +306,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -313,7 +321,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -346,7 +354,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -378,7 +386,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -405,7 +413,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
             graph.longest_path(
                 last_synced_date=_LAST_SYNCED_DATE,
                 discipline_records=_NO_DISCIPLINE,
-                engine=_NO_ADJUSTMENT_ENGINE,
+                engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
                 earned_credit_history=None,
             )
 
@@ -464,7 +472,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -508,7 +516,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -550,7 +558,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -586,7 +594,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -608,7 +616,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -651,7 +659,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -684,7 +692,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
         longer_sibling_first = SentenceGraph(
@@ -692,7 +700,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -766,7 +774,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -806,7 +814,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -855,7 +863,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -898,7 +906,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -943,7 +951,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -972,7 +980,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1080,7 +1088,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_CALENDAR_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_CALENDAR_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1110,7 +1118,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1213,7 +1221,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1263,7 +1271,7 @@ class TestSentenceGraphLongestPath(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1295,7 +1303,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1326,7 +1334,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1367,7 +1375,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1409,7 +1417,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1468,7 +1476,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1511,7 +1519,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1554,7 +1562,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1587,7 +1595,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1620,7 +1628,7 @@ class TestSentenceGraphNoEndDateSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1659,7 +1667,7 @@ class TestSentenceGraphActualEndDates(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1708,7 +1716,7 @@ class TestSentenceGraphActualEndDates(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1743,7 +1751,7 @@ class TestSentenceGraphActualEndDates(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1776,7 +1784,7 @@ class TestSentenceGraphActualEndDates(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1808,7 +1816,7 @@ class TestSentenceGraphActualEndDates(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1848,7 +1856,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1883,7 +1891,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1919,7 +1927,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1949,7 +1957,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -1984,7 +1992,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2019,7 +2027,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=date(2024, 2, 29),
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2048,7 +2056,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=date(2024, 3, 1),
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2087,7 +2095,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=date(2024, 5, 31),
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2107,7 +2115,7 @@ class TestSentenceGraphStartedConsecutiveSentences(unittest.TestCase):
         result = graph.longest_path(
             last_synced_date=date(2024, 5, 31),
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2172,7 +2180,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=engine,
+            engine_for=_engine_for_every_sentence(engine),
             earned_credit_history=None,
         )
 
@@ -2213,7 +2221,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2248,7 +2256,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=_NO_ADJUSTMENT_ENGINE,
+            engine_for=_engine_for_every_sentence(_NO_ADJUSTMENT_ENGINE),
             earned_credit_history=None,
         )
 
@@ -2300,7 +2308,7 @@ class TestSentenceGraphAdjustments(unittest.TestCase):
         ).longest_path(
             last_synced_date=_LAST_SYNCED_DATE,
             discipline_records=_NO_DISCIPLINE,
-            engine=engine,
+            engine_for=_engine_for_every_sentence(engine),
             earned_credit_history=None,
         )
 
@@ -2389,7 +2397,7 @@ def _earned_credit_terms(
     ).longest_path(
         last_synced_date=_LAST_SYNCED_DATE,
         discipline_records=_NO_DISCIPLINE,
-        engine=_EARNED_CREDIT_ENGINE,
+        engine_for=_engine_for_every_sentence(_EARNED_CREDIT_ENGINE),
         earned_credit_history=EarnedCreditHistory(
             current_date=_LAST_SYNCED_DATE, credits=earned_credits
         ),

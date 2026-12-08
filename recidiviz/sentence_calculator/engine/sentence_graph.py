@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Graph-owning class for sentence DAG construction and traversal."""
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 
 import attr
@@ -121,7 +121,7 @@ class SentenceGraph:
     def longest_path(
         self,
         *,
-        engine: RuleEngine,
+        engine_for: Callable[[Sentence], RuleEngine],
         last_synced_date: date,
         discipline_records: DisciplineRecords,
         earned_credit_history: EarnedCreditHistory | None,
@@ -194,7 +194,7 @@ class SentenceGraph:
         traversal still follows every other chain until its sentences end, so
         their sentences get term calculations.
 
-        Each sentence's terms are adjusted by the regime's rules (a term multiplier
+        Each sentence's terms are adjusted by its regime's rules (a term multiplier
         or projected good time credits, plus jail credit) before its end date and
         PED are computed. Calendar-based term conversion counts from the date the
         sentence starts, which for a consecutive sentence with no start date of its
@@ -208,7 +208,8 @@ class SentenceGraph:
         names whatever its date range.
 
         Args:
-            engine: Rule engine for the regime that governs the sentences.
+            engine_for: Returns the rule engine for the regime that governs a
+                sentence.
             last_synced_date: The day credits held so far are counted through.
             discipline_records: The sanctions and forfeitures the state recorded.
             earned_credit_history: The credits the person has earned, or None if
@@ -267,7 +268,7 @@ class SentenceGraph:
             adjustment = calculate_sentence_adjustment(
                 sentence=sentence,
                 start_date=start_date,
-                engine=engine,
+                engine=engine_for(sentence),
                 last_synced_date=last_synced_date,
                 discipline_records=discipline_records,
                 earned_credit_history=earned_credit_history,

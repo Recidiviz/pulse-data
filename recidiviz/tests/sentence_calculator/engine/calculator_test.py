@@ -72,6 +72,7 @@ _LAST_SYNCED_DATE = date(2024, 1, 1)
 _NO_DISCIPLINE = DisciplineRecords(earning_stops=[], forfeitures=[])
 
 _SB_413 = "SB_413"
+_PRE_413 = "PRE_413"
 
 
 class TestCalculateSentences(unittest.TestCase):
@@ -1174,6 +1175,120 @@ class TestCalculateVacatedSentences(unittest.TestCase):
         # days come off each.
         self.assertEqual(160, adjustment.adjusted_min_days.value)
         self.assertEqual(550, adjustment.adjusted_max_days.value)
+
+
+def _nevada_sentence(
+    sentence_id: str,
+    *,
+    law_regime_id: str | None,
+    parent_sentence_id: str | None = None,
+    is_aggregate: bool = False,
+) -> NevadaSentence:
+    return NevadaSentence(  # pylint: disable=abstract-class-instantiated
+        sentence_id=sentence_id,
+        offense_id=9999,
+        start_date=None if parent_sentence_id else date(2025, 1, 1),
+        parent_sentence_id=parent_sentence_id,
+        law_regime_id=law_regime_id,
+        is_aggregate=is_aggregate,
+        min_term=Term(days=1000),
+        max_term=Term(days=2000),
+        offense_category=NevadaOffenseCategory.CATEGORY_C,
+        offense_group=NevadaOffenseGroup.OTHER,
+        sentence_type=SentenceType.OTHER,
+        status=SentenceStatus.ACTIVE,
+    )
+
+
+class TestLawRegimePerSentence(unittest.TestCase):
+    """Tests for calculate_sentences with sentences under different regimes."""
+
+    def test_each_sentence_is_adjusted_under_its_own_regime(self) -> None:
+        calculation_input = SentenceCalculationInput(
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            sentences=[
+                _nevada_sentence("S1", law_regime_id=None, is_aggregate=True),
+                _nevada_sentence("S2", law_regime_id=_PRE_413, parent_sentence_id="S1"),
+            ],
+        )
+
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
+
+        adjustments = {a.sentence_id: a for a in result.sentence_adjustments}
+        # S1 names no regime, so SB 413's multiplier reduces it: int(2000 * 0.65).
+        self.assertIsNotNone(adjustments["S1"].term_multiplier)
+        self.assertIsNone(adjustments["S1"].credit_rate)
+        self.assertEqual(1300, adjustments["S1"].adjusted_max_days.value)
+        # S2 names pre-413, whose monthly credits reduce it instead.
+        self.assertIsNone(adjustments["S2"].term_multiplier)
+        self.assertIsNotNone(adjustments["S2"].credit_rate)
+        self.assertNotEqual(1300, adjustments["S2"].adjusted_max_days.value)
+        # The projected dates are the input regime's: SB 413 gives the aggregate
+        # S1 a base PED, and pre-413 has none.
+        assert result.projected_dates is not None
+        self.assertIn("base_parole_eligibility_date", result.projected_dates.dates)
+
+    def test_unknown_sentence_regime_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"^No law regime \[SB_999\] defined for state \[US_NV\]\."
+        ):
+            calculate_sentences(
+                SentenceCalculationInput(
+                    last_synced_date=_LAST_SYNCED_DATE,
+                    discipline_records=_NO_DISCIPLINE,
+                    state_code=StateCode.US_NV,
+                    law_regime_id=_SB_413,
+                    person=NevadaPerson(),
+                    sentences=[_nevada_sentence("S1", law_regime_id="SB_999")],
+                ),
+                release_day_calendar=None,
+            )
+
+    def test_credit_no_regime_covers_names_every_regime(self) -> None:
+        fiscal_credit = EarnedCredit(
+            credit_id="F1",
+            credit_type=NevadaCreditType.FISCAL,
+            days=10,
+            granted_date=date(2025, 3, 31),
+            credit_type_description="Test credit",
+            note="",
+            posted_by="test_user_1",
+            date_range_start_date=date(2025, 3, 1),
+            date_range_end_date=date(2025, 3, 31),
+        )
+        calculation_input = SentenceCalculationInput(
+            last_synced_date=date(2026, 1, 1),
+            discipline_records=_NO_DISCIPLINE,
+            state_code=StateCode.US_NV,
+            law_regime_id=_SB_413,
+            person=NevadaPerson(),
+            sentences=[
+                _nevada_sentence("S1", law_regime_id=None),
+                _nevada_sentence("S2", law_regime_id=_PRE_413, parent_sentence_id="S1"),
+            ],
+            earned_credit_history=EarnedCreditHistory(
+                current_date=date(2026, 1, 1), credits=[fiscal_credit]
+            ),
+        )
+
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
+
+        self.assertEqual(
+            [
+                UnappliedEarnedCredit(
+                    credit_id="F1",
+                    reason=(
+                        "None of the law regimes ['PRE_413', 'SB_413'] has an "
+                        "earned_credits rule for [FISCAL] credits."
+                    ),
+                )
+            ],
+            result.unapplied_earned_credits,
+        )
 
 
 class TestCalculateNoEndDateSentences(unittest.TestCase):

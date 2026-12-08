@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for the earned credit models in
-recidiviz/sentence_calculator/models/inputs.py."""
+"""Tests for the input models in recidiviz/sentence_calculator/models/inputs.py."""
 
 import unittest
 from datetime import date
 
+from recidiviz.common.constants.states import StateCode
 from recidiviz.sentence_calculator.models.inputs import (
     CreditForfeiture,
     CreditTarget,
@@ -27,13 +27,23 @@ from recidiviz.sentence_calculator.models.inputs import (
     EarnedCredit,
     EarnedCreditHistory,
     EarningStop,
+    SentenceCalculationInput,
+    SentenceStatus,
+    SentenceType,
+    Term,
     TermType,
     parse_credit_type,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaEarningStopKind,
 )
-from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import NevadaCreditType
+from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
+    NevadaCreditType,
+    NevadaOffenseCategory,
+    NevadaOffenseGroup,
+    NevadaPerson,
+    NevadaSentence,
+)
 
 
 def _credit(
@@ -208,6 +218,55 @@ class TestDisciplineRecords(unittest.TestCase):
         self.assertEqual([s2_stop], records.earning_stops_for("S2"))
         self.assertEqual([s1_forfeiture], records.forfeitures_for("S1"))
         self.assertEqual([], records.forfeitures_for("S2"))
+
+
+def _sentence(sentence_id: str, law_regime_id: str | None) -> NevadaSentence:
+    return NevadaSentence(  # pylint: disable=abstract-class-instantiated
+        sentence_id=sentence_id,
+        offense_id=9999,
+        start_date=date(2025, 1, 1),
+        law_regime_id=law_regime_id,
+        min_term=Term(days=100),
+        max_term=Term(days=200),
+        offense_category=NevadaOffenseCategory.CATEGORY_C,
+        offense_group=NevadaOffenseGroup.OTHER,
+        sentence_type=SentenceType.OTHER,
+        status=SentenceStatus.ACTIVE,
+    )
+
+
+class TestSentenceCalculationInput(unittest.TestCase):
+    """Tests for SentenceCalculationInput's regime lookups."""
+
+    def _input(self, *sentences: NevadaSentence) -> SentenceCalculationInput:
+        return SentenceCalculationInput(
+            state_code=StateCode.US_NV,
+            law_regime_id="SB_413",
+            person=NevadaPerson(),
+            last_synced_date=date(2025, 1, 1),
+            discipline_records=DisciplineRecords(earning_stops=[], forfeitures=[]),
+            sentences=list(sentences),
+        )
+
+    def test_regime_ids_are_the_inputs_and_each_sentences_sorted_once(self) -> None:
+        calculation_input = self._input(
+            _sentence("S1", None),
+            _sentence("S2", "PRE_413"),
+            _sentence("S3", "PRE_413"),
+            _sentence("S4", "SB_413"),
+        )
+        self.assertEqual(["PRE_413", "SB_413"], calculation_input.law_regime_ids)
+
+    def test_regime_ids_with_no_sentences_is_the_inputs(self) -> None:
+        self.assertEqual(["SB_413"], self._input().law_regime_ids)
+
+    def test_sentence_without_a_regime_takes_the_inputs(self) -> None:
+        sentence = _sentence("S1", None)
+        self.assertEqual("SB_413", self._input(sentence).law_regime_id_for(sentence))
+
+    def test_sentence_with_a_regime_keeps_it(self) -> None:
+        sentence = _sentence("S1", "PRE_413")
+        self.assertEqual("PRE_413", self._input(sentence).law_regime_id_for(sentence))
 
 
 class TestParseCreditType(unittest.TestCase):

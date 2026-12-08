@@ -73,7 +73,9 @@ def calculate_sentences(
     release_day_calendar: StateHolidayCalendar | None,
 ) -> SentenceCalculationResult:
     """Returns the controlling sentences and projected dates for the input's
-    sentences under the input's law regime.
+    sentences. Each sentence is adjusted under the regime it names, or the
+    input's regime when it names none; the projected dates come from the
+    input's regime.
 
     Args:
         calculation_input: The sentences, the person, and the records to
@@ -83,19 +85,27 @@ def calculate_sentences(
             None leaves every date where the formulas put it, as the hand
             worksheets do, and sets no release days.
     """
-    # TODO(NV-40): Cache loaded regimes. This re-reads and re-parses the regime's
+    # TODO(NV-40): Cache loaded regimes. This re-reads and re-parses each regime's
     # YAML on every calculation, which dominates the cost for most people.
-    engine = RuleEngine(
-        load_law_regime(
-            state_code=calculation_input.state_code,
-            regime_name=calculation_input.law_regime_id,
+    engines_by_regime_id = {
+        regime_id: RuleEngine(
+            load_law_regime(
+                state_code=calculation_input.state_code, regime_name=regime_id
+            )
         )
-    )
+        for regime_id in calculation_input.law_regime_ids
+    }
+    engine = engines_by_regime_id[calculation_input.law_regime_id]
+
+    def engine_for(sentence: Sentence) -> RuleEngine:
+        return engines_by_regime_id[calculation_input.law_regime_id_for(sentence)]
+
     sentences = _sentences_to_calculate(
         sentences=calculation_input.sentences,
         last_synced_date=calculation_input.last_synced_date,
     )
-    engine.check_sentence_fields(sentences)
+    for sentence in sentences:
+        engine_for(sentence).check_sentence_fields([sentence])
     _check_person_class(calculation_input)
     engine.check_person_fields(calculation_input.person)
     earned_credit_history = calculation_input.earned_credit_history
@@ -106,7 +116,7 @@ def calculate_sentences(
         sentences
     )
     longest_path = graph.longest_path(
-        engine=engine,
+        engine_for=engine_for,
         last_synced_date=calculation_input.last_synced_date,
         discipline_records=calculation_input.discipline_records,
         earned_credit_history=earned_credit_history,
@@ -133,7 +143,7 @@ def calculate_sentences(
             []
             if earned_credit_history is None
             else _unapplied_earned_credits(
-                engine=engine,
+                engines=list(engines_by_regime_id.values()),
                 earned_credits=earned_credit_history.credits,
                 longest_path=longest_path,
             )
@@ -205,12 +215,18 @@ def _check_person_class(calculation_input: SentenceCalculationInput) -> None:
 
 def _unapplied_earned_credits(
     *,
-    engine: RuleEngine,
+    engines: Sequence[RuleEngine],
     earned_credits: Sequence[EarnedCredit],
     longest_path: TrackedLongestSentencePath | None,
 ) -> list[UnappliedEarnedCredit]:
     """Returns the credits in earned_credits that reduced none of the sentences in
-    longest_path, in the order given, each with the reason it reduced none."""
+    longest_path, in the order given, each with the reason it reduced none.
+
+    Args:
+        engines: The rule engines of every regime the calculation read.
+        earned_credits: The credits the person has earned.
+        longest_path: The controlling path, whose sentences the credits reduced.
+    """
     applied_credit_ids: set[str] = set()
     if longest_path is not None:
         for term_calculation in longest_path.sentence_terms.values():
@@ -220,26 +236,34 @@ def _unapplied_earned_credits(
     return [
         UnappliedEarnedCredit(
             credit_id=credit.credit_id,
-            reason=_unapplied_earned_credit_reason(engine=engine, credit=credit),
+            reason=_unapplied_earned_credit_reason(engines=engines, credit=credit),
         )
         for credit in earned_credits
         if credit.credit_id not in applied_credit_ids
     ]
 
 
-def _unapplied_earned_credit_reason(*, engine: RuleEngine, credit: EarnedCredit) -> str:
+def _unapplied_earned_credit_reason(
+    *, engines: Sequence[RuleEngine], credit: EarnedCredit
+) -> str:
     """Returns why credit reduced none of the calculation's sentences."""
     credit_type = credit.credit_type.value
-    if credit.credit_type not in engine.covered_credit_types:
-        # TODO(NV-82): The regime's earned_credits rules act as an allowlist of
+    if not any(credit.credit_type in engine.covered_credit_types for engine in engines):
+        # TODO(NV-82): A regime's earned_credits rules act as an allowlist of
         # the credit types it accepts, and credits of other types are skipped.
         # Let a regime instead deny particular types, or accept every type.
         # Whether a credit outside of a regime's allowlist should be warned for
         # should also be configurable; SB 413 for instance will NOT want these
         # credits included, but other regimes likely will.
+        regime_names = [engine.regime.name for engine in engines]
+        if len(regime_names) == 1:
+            return (
+                f"Law regime [{regime_names[0]}] has no earned_credits rule for "
+                f"[{credit_type}] credits."
+            )
         return (
-            f"Law regime [{engine.regime.name}] has no earned_credits rule for "
-            f"[{credit_type}] credits."
+            f"None of the law regimes {regime_names} has an earned_credits rule "
+            f"for [{credit_type}] credits."
         )
     return (
         f"No sentence matched. Under a rule that applies to specified terms, a "

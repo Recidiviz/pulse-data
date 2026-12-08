@@ -120,6 +120,7 @@ class TestSentenceConditionFieldTypes(unittest.TestCase):
                 "actual_end_date_exclusive": date,
                 "is_vacated": bool,
                 "is_aggregate": bool,
+                "law_regime_id": str,
                 "offense_category": NevadaOffenseCategory,
                 "offense_group": NevadaOffenseGroup,
                 "qualified_for_enhanced_good_time": bool,
@@ -199,6 +200,7 @@ class TestSentenceNullableFieldNames(unittest.TestCase):
                     "start_date",
                     "parent_sentence_id",
                     "actual_end_date_exclusive",
+                    "law_regime_id",
                 }
             ),
             sentence_nullable_field_names(NevadaSentence),
