@@ -45,10 +45,13 @@ from recidiviz.calculator.query.experiments_metadata.dataset_config import (
     EXPERIMENTS_METADATA_DATASET,
 )
 from recidiviz.common import attr_validators
+from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
+from recidiviz.ingest.direct.dataset_config import raw_latest_views_dataset_for_region
 from recidiviz.ingest.direct.regions.direct_ingest_region_utils import (
     get_direct_ingest_states_existing_in_env,
 )
+from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.pipelines.ingest.identity.dataset_config import (
     identity_cluster_dataset_for_tenant,
 )
@@ -75,18 +78,24 @@ TERRAFORM_MANAGED_BIGQUERY_DATASETS_YAML_PATH = os.path.join(
 # identity cluster dataset during POST /import.
 IDENTITY_SERVICE_CLOUD_RUN_ACCOUNT_ID = "identity-service-cr"
 
+# account_id of the US_IX Dataflow service account, created in
+# modules/state-direct-ingest-resources. The
+# us_ix_case_note_extracted_entities_supplemental pipeline runs as this account.
+US_IX_DATAFLOW_ACCOUNT_ID = "direct-ingest-state-us-ix-df"
+
 # GCP service account ids are 6-30 characters of lowercase letters, digits, and
 # hyphens, starting with a letter and not ending with a hyphen.
 _SERVICE_ACCOUNT_ID_REGEX = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 
 BIGQUERY_DATA_VIEWER_ROLE = "roles/bigquery.dataViewer"
+BIGQUERY_DATA_EDITOR_ROLE = "roles/bigquery.dataEditor"
 
 # The dataset-level roles the registry may grant. Expand as needed, keeping to
 # roles that make sense scoped to a single dataset.
 _ALLOWED_DATASET_ROLES = frozenset(
     {
         BIGQUERY_DATA_VIEWER_ROLE,
-        "roles/bigquery.dataEditor",
+        BIGQUERY_DATA_EDITOR_ROLE,
         "roles/bigquery.metadataViewer",
     }
 )
@@ -187,10 +196,19 @@ def _service_account_roles_by_dataset() -> dict[str, ServiceAccountRoles]:
     return {
         # The Identity Service reads each tenant's identity cluster dataset
         # during POST /import.
-        identity_cluster_dataset_for_tenant(Tenant.from_state_code(state_code).value): {
-            IDENTITY_SERVICE_CLOUD_RUN_ACCOUNT_ID: [BIGQUERY_DATA_VIEWER_ROLE]
-        }
-        for state_code in get_direct_ingest_states_existing_in_env()
+        **{
+            identity_cluster_dataset_for_tenant(
+                Tenant.from_state_code(state_code).value
+            ): {IDENTITY_SERVICE_CLOUD_RUN_ACCOUNT_ID: [BIGQUERY_DATA_VIEWER_ROLE]}
+            for state_code in get_direct_ingest_states_existing_in_env()
+        },
+        # The US_IX case note supplemental pipeline reads the US_IX raw data
+        # latest views. Its write to supplemental_data is a conditional grant on
+        # its one output table, in modules/state-direct-ingest-resources, because
+        # that dataset also holds other states' tables.
+        raw_latest_views_dataset_for_region(
+            state_code=StateCode.US_IX, instance=DirectIngestInstance.PRIMARY
+        ): {US_IX_DATAFLOW_ACCOUNT_ID: [BIGQUERY_DATA_VIEWER_ROLE]},
     }
 
 

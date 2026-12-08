@@ -207,6 +207,33 @@ resource "google_project_iam_member" "dataflow_sandbox_datasets" {
   }
 }
 
+# A load job into an existing table can also check permissions on its dataset,
+# so the condition matches the supplemental_data dataset itself and the state's
+# output tables in it, plus those tables in sandbox copies of supplemental_data.
+# Another state's tables in that dataset do not match.
+resource "google_project_iam_member" "dataflow_supplemental_output" {
+  count   = var.narrow_dataflow_roles && length(var.supplemental_output_tables) > 0 ? 1 : 0
+  project = var.project_id
+  role    = "roles/bigquery.dataEditor"
+  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+
+  condition {
+    title       = "${var.state_code} supplemental output tables"
+    description = "The supplemental_data dataset and the ${var.state_code} supplemental pipelines' output tables, including in sandbox copies of supplemental_data."
+    expression = join(" || ", concat(
+      ["(resource.type == \"bigquery.googleapis.com/Dataset\" && resource.name.endsWith(\"/datasets/supplemental_data\"))"],
+      [
+        for table in var.supplemental_output_tables :
+        "resource.name.endsWith(\"/datasets/supplemental_data/tables/${table}\")"
+      ],
+      [
+        for table in var.supplemental_output_tables :
+        "resource.name.endsWith(\"_supplemental_data/tables/${table}\")"
+      ],
+    ))
+  }
+}
+
 # Automatically add the Dataflow service account to the state's data access
 # group so it has the correct BigQuery row-level access permissions.
 # See https://github.com/Recidiviz/pulse-data/issues/67067
