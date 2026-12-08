@@ -2207,6 +2207,7 @@ EXPECTED_DATAFLOW_OUTPUT_TABLES = [
     "us_oz_ingest_view_results.egt_vacations",
     "us_oz_ingest_view_results.hunger_games_people",
     "us_oz_ingest_view_results.hunger_games_periods",
+    "us_oz_ingest_view_results.hw_people",
     "us_oz_ingest_view_results.internDS_initialtable",
     "us_oz_ingest_view_results.internDS_table",
     "us_oz_ingest_view_results.kds_periods",

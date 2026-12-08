@@ -103,6 +103,17 @@ class TestUsOzIncarcerationNormalizationDelegate(unittest.TestCase):
             ),
             StateIncarcerationPeriodAdmissionReason.TEMPORARY_CUSTODY,
         )
+        hw_period_no_admission_reason = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            external_id="HW-1",
+            admission_date=datetime.date(2020, 1, 1),
+        )
+        self.assertEqual(
+            self.delegate.incarceration_admission_reason_override(
+                hw_period_no_admission_reason
+            ),
+            StateIncarcerationPeriodAdmissionReason.RETURN_FROM_ESCAPE,
+        )
 
     def test_incarceration_facility_override(self) -> None:
         egt_period = StateIncarcerationPeriod.new_with_defaults(

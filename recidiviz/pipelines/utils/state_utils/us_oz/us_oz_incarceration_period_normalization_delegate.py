@@ -59,12 +59,13 @@ class UsOzIncarcerationNormalizationDelegate(
     def incarceration_admission_reason_override(
         self, incarceration_period: StateIncarcerationPeriod
     ) -> Optional[StateIncarcerationPeriodAdmissionReason]:
-        """Overrides admission reason for individuals in the LOTR data system.
+        """Overrides admission reason for individuals in the LOTR and HW data systems.
         All other data systems return the existing admission reason attached to the incarceration period.
         """
         if incarceration_period.external_id and (
             incarceration_period.external_id.upper().startswith("LOTR")
             or incarceration_period.external_id.upper().startswith("SM")
+            or incarceration_period.external_id.upper().startswith("HW")
         ):
             return StateIncarcerationPeriodAdmissionReason.RETURN_FROM_ESCAPE
 
