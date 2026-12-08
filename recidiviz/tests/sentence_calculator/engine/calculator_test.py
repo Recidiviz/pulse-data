@@ -44,9 +44,14 @@ from recidiviz.sentence_calculator.models.inputs import (
 )
 from recidiviz.sentence_calculator.models.outputs import (
     SentenceCalculationResult,
+    TrackedProjectedDates,
     UnappliedEarnedCredit,
 )
-from recidiviz.sentence_calculator.models.rules import LawRegime
+from recidiviz.sentence_calculator.models.rules import (
+    DateFormulaRule,
+    LawRegime,
+    ReleaseDayShiftDirection,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import (
     ArizonaEarningStopKind,
     ArizonaPerson,
@@ -59,6 +64,7 @@ from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaSentence,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.sentence_calculator.rules.loader import load_law_regime
 from recidiviz.tests.sentence_calculator.us_az.golden_case import arizona_sentence
 from recidiviz.utils.types import assert_type
 
@@ -2053,6 +2059,94 @@ class TestProjectedDurations(unittest.TestCase):
         assert result.projected_dates is not None
         self.assertIn("community_supervision_term", result.projected_dates.durations)
         self.assertNotIn("community_supervision_end_date", result.projected_dates.dates)
+
+
+class TestMaxDaysByTable(unittest.TestCase):
+    """A regime with a months_to_days table gives its projected dates the max
+    term counted by that table."""
+
+    def _result(
+        self,
+        *,
+        regime: LawRegime,
+        term: Term = Term(years=1),
+        sentence_type: SentenceType | None = None,
+    ) -> SentenceCalculationResult:
+        with mock.patch.object(calculator, "load_law_regime", return_value=regime):
+            return calculate_sentences(
+                SentenceCalculationInput(
+                    state_code=StateCode.US_AZ,
+                    law_regime_id=regime.name,
+                    person=ArizonaPerson(is_temporary_release_eligible=True),
+                    last_synced_date=date(2024, 1, 1),
+                    discipline_records=_NO_DISCIPLINE,
+                    sentences=[
+                        arizona_sentence(
+                            sentence_id="S1",
+                            date_sentenced=date(2024, 1, 1),
+                            jail_credit_days=0,
+                            term=term,
+                            sentence_type=sentence_type,
+                            is_community_supervision_imposed=True,
+                        )
+                    ],
+                ),
+                release_day_calendar=None,
+            )
+
+    def _regime_with_chart_expiration_date(self) -> LawRegime:
+        tis_c = load_law_regime(state_code=StateCode.US_AZ, regime_name="TIS_C")
+        return attr.evolve(
+            tis_c,
+            projected_dates={
+                **tis_c.projected_dates,
+                "chart_expiration_date": [
+                    DateFormulaRule(
+                        name="chart_expiration_date",
+                        description="The max term as the chart counts it",
+                        when=None,
+                        formula="sentence_begin_date + unadjusted_max_days_by_table",
+                        floor=None,
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
+                        statute=None,
+                    )
+                ],
+            },
+        )
+
+    def test_table_counts_a_year_as_365_days(self) -> None:
+        """The chart counts a year as 365 days, where the calendar from
+        2024-01-01, a leap year, counts 366."""
+        regime = self._regime_with_chart_expiration_date()
+
+        dates = assert_type(
+            self._result(regime=regime).projected_dates, TrackedProjectedDates
+        ).dates
+
+        self.assertEqual(date(2025, 1, 1), dates["sentence_expiration_date"].value)
+        self.assertEqual(date(2024, 12, 31), dates["chart_expiration_date"].value)
+        self.assertEqual(
+            "unadjusted_max_term by the months_to_days table",
+            dates["chart_expiration_date"].to_derivation_tree()["derived_from"][1][
+                "formula"
+            ],
+        )
+
+    def test_life_sentence_leaves_the_table_count_undefined(self) -> None:
+        """A LIFE sentence has no max term, so the chart count is undefined, as
+        the max days are, and a date that reads it is left out rather than
+        counted from an empty term."""
+        regime = self._regime_with_chart_expiration_date()
+
+        dates = assert_type(
+            self._result(
+                regime=regime, term=Term(), sentence_type=SentenceType.LIFE
+            ).projected_dates,
+            TrackedProjectedDates,
+        ).dates
+
+        self.assertNotIn("chart_expiration_date", dates)
+        self.assertNotIn("sentence_expiration_date", dates)
 
 
 if __name__ == "__main__":

@@ -184,7 +184,7 @@ class TestEvaluateDaysExpression(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             r"^Expression \[abs\(-2\)\] in rule \[credit_cap\] calls \[abs\], but "
-            r"the only functions are \['years', 'months', 'floor', 'ceil', 'max', 'min'\]\.$",
+            r"the only functions are \['years', 'months', 'floor', 'ceil', 'round', 'max', 'min'\]\.$",
         ):
             evaluate_days_expression(
                 expression="abs(-2)",
@@ -409,16 +409,46 @@ class TestEvaluateDateExpression(unittest.TestCase):
             ).value,
         )
 
-    def test_date_minus_date_is_rejected(self) -> None:
+    def test_date_minus_date_is_the_days_between_them(self) -> None:
+        """A date minus a date is a number of days, pending days included, so
+        it can be scaled and added back to a date."""
+        start_date = TrackedValue.input(date(2025, 1, 1), "start_date")
+        end_date = TrackedValue.input(date(2026, 1, 1), "end_date")
+
+        self.assertEqual(
+            TrackedValue(
+                value=date(2025, 7, 2),
+                label="release_date",
+                sources=(start_date, end_date),
+                rule_name="release_date",
+                formula="start_date + (end_date - start_date) / 2",
+            ),
+            evaluate_date_expression(
+                expression="start_date + (end_date - start_date) / 2",
+                variables={"start_date": start_date, "end_date": end_date},
+                label="release_date",
+                rule_name="release_date",
+            ),
+        )
+        self.assertEqual(
+            367,
+            evaluate_days_expression(
+                expression="(end_date + 1) - (start_date - 1)",
+                variables={"start_date": start_date, "end_date": end_date},
+                label="days",
+                rule_name="days",
+            ).value,
+        )
+
+    def test_date_plus_date_is_rejected(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Expression \[end_date - start_date\] in rule \[release_date\] applies "
-            r"\[Sub\] to \[2026-01-01\] and \[2025-01-01\]\. Dates only support "
-            r"adding or "
-            r"subtracting a number of days\.$",
+            r"^Expression \[end_date \+ start_date\] in rule \[release_date\] applies "
+            r"\[Add\] to \[2026-01-01\] and \[2025-01-01\]\. Dates only support "
+            r"adding or subtracting a number of days, or subtracting a date\.$",
         ):
             evaluate_date_expression(
-                expression="end_date - start_date",
+                expression="end_date + start_date",
                 variables={
                     "start_date": TrackedValue.input(date(2025, 1, 1), "start_date"),
                     "end_date": TrackedValue.input(date(2026, 1, 1), "end_date"),
@@ -607,6 +637,16 @@ class TestExpressionFunctions(unittest.TestCase):
         self.assertEqual(3, self._days("floor(7 / 2)"))
         self.assertEqual(4, self._days("ceil(7 / 2)"))
         self.assertEqual(7, self._days("ceil(7)"))
+
+    def test_round_halves_to_even(self) -> None:
+        """A half rounds to the even neighbor, as Excel's VBA Round does, so an
+        85% chart entry of 2482.85 days rounds up while 3102.5 rounds down."""
+        self.assertEqual(2483, self._days("round(2921 * 0.85)"))
+        self.assertEqual(3102, self._days("round(3650 * 0.85)"))
+        self.assertEqual(2, self._days("round(5 / 2)"))
+        self.assertEqual(4, self._days("round(7 / 2)"))
+        self.assertEqual(-2, self._days("round(-5 / 2)"))
+        self.assertEqual(7, self._days("round(7)"))
 
     def test_max_and_min(self) -> None:
         self.assertEqual(

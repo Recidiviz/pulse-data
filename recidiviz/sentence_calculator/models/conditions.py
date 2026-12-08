@@ -187,6 +187,11 @@ _DATE_OPERATORS = {
 _ORDERED_OPERATORS = (
     _NUMERIC_OPERATORS | _DATE_OPERATORS | {ConditionOperator.BETWEEN_INCLUSIVE}
 )
+# Operators that can compare a date field against another date value by name.
+_DATE_REFERENCE_OPERATORS = _DATE_OPERATORS | {
+    ConditionOperator.EQUALS,
+    ConditionOperator.NOT_EQUALS,
+}
 
 
 def _tuple_if_list(value: Any) -> Any:
@@ -224,9 +229,9 @@ class FieldCondition:
     )
     """The value to compare against, already in the field's type: a tuple for IN
     and NOT_IN, a two-element tuple of dates for BETWEEN_INCLUSIVE, a
-    DateReference for a date operator that compares against another date
-    value, and a single value otherwise. A list is converted to a tuple for
-    hashability."""
+    DateReference for an equality or date operator that compares against
+    another date value, and a single value otherwise. A list is converted to a
+    tuple for hashability."""
 
     def __attrs_post_init__(self) -> None:
         if self.operator in _MEMBERSHIP_OPERATORS and not (
@@ -247,13 +252,13 @@ class FieldCondition:
             )
         if (
             isinstance(self.value, DateReference)
-            and self.operator not in _DATE_OPERATORS
+            and self.operator not in _DATE_REFERENCE_OPERATORS
         ):
             raise ValueError(
                 f"Condition on field [{self.field}] uses operator "
-                f"[{self.operator.value}] with a date reference, but only before, "
-                f"on_or_before, after, and on_or_after can compare against another "
-                f"date."
+                f"[{self.operator.value}] with a date reference, but only equals, "
+                f"not_equals, before, on_or_before, after, and on_or_after can "
+                f"compare against another date."
             )
 
     def is_met(self, get_value: Callable[[str], Any]) -> bool:
@@ -644,12 +649,14 @@ class ConditionParser:
             operator = ConditionOperator.EQUALS
             raw_value = raw_yaml_value
 
-        def parse_value(value: Any) -> Any:
+        def parse_value(value: Any, *, allows_date_reference: bool = False) -> Any:
             return _parse_value(
                 value=value,
                 field=field,
                 field_type=field_type,
-                date_reference_names=frozenset(),
+                date_reference_names=(
+                    self._date_reference_names if allows_date_reference else frozenset()
+                ),
             )
 
         if operator in _MEMBERSHIP_OPERATORS:
@@ -682,14 +689,12 @@ class ConditionParser:
                 # A date operator can compare against another date by name.
                 # _check_ordered_field already matched the operator to the
                 # field's type, so a numeric operator never sees the names.
-                value = _parse_value(
-                    value=raw_value,
-                    field=field,
-                    field_type=field_type,
-                    date_reference_names=self._date_reference_names,
-                )
+                value = parse_value(raw_value, allows_date_reference=True)
         else:
-            value = parse_value(raw_value)
+            # equals and not_equals on a date field can also compare against
+            # another date by name; _parse_value only reads the names for a
+            # date field.
+            value = parse_value(raw_value, allows_date_reference=True)
         return FieldCondition(field=field, operator=operator, value=value)
 
     def _check_ordered_field(self, *, field: str, operator: ConditionOperator) -> None:

@@ -85,6 +85,15 @@ class _PendingDate:
             pending_days=self.pending_days - whole_days,
         )
 
+    def days_since(self, other: "_PendingDate") -> Fraction:
+        """Returns the days from other to this date, pending days included, so
+        2026-01-01 minus 2025-01-01 is 365."""
+        return (
+            Fraction((self.base_date - other.base_date).days)
+            + self.pending_days
+            - other.pending_days
+        )
+
     def resolve(self) -> date:
         """Returns base_date moved by the pending days, truncated toward zero."""
         return self.base_date + timedelta(days=int(self.pending_days))
@@ -197,18 +206,20 @@ def _evaluate_expression(
     Expressions support numeric constants, the variables named in variables,
     parentheses, unary minus, and the operators +, -, *, /, and //. A date plus
     or minus a number of days is a date, with the days kept exact until the
-    expression is fully evaluated. Numbers are evaluated as exact
-    fractions, with float constants and variables read as the decimal they
-    print as (0.58 is 58/100). Infinite and NaN values raise, as does a date
-    before date.min or after date.max.
+    expression is fully evaluated, and a date minus a date is the number of
+    days between them. Numbers are evaluated as exact fractions, with float
+    constants and variables read as the decimal they print as (0.58 is
+    58/100). Infinite and NaN values raise, as does a date before date.min or
+    after date.max.
 
     The duration functions years(n) and months(n) take a whole number, and a
     date plus or minus one moves by that many calendar years or months, so
     2024-02-29 - months(12) is 2023-02-28. Whole days already added to a date
     move it before a duration does. A duration can't be used any other way.
 
-    The functions floor(x), ceil(x), max(a, b), and min(a, b) take numbers and
-    return a number, so ceil(365 / 2) is 183.
+    The functions floor(x), ceil(x), round(x), max(a, b), and min(a, b) take
+    numbers and return a number, so ceil(365 / 2) is 183. round(x) rounds a
+    half to the even neighbor, so round(2.5) is 2 and round(3.5) is 4.
     """
     # Keyed by name, in the order the expression first uses each one.
     used_variables: dict[str, TrackedValue[Any]] = {}
@@ -344,8 +355,9 @@ def _evaluate_expression(
         right: Fraction | _PendingDate | relativedelta,
     ) -> Fraction | _PendingDate | relativedelta:
         """Returns the result of applying op to left and right. Days and
-        durations can only be added to or subtracted from a date, and a
-        duration can only move a date."""
+        durations can only be added to or subtracted from a date, a date can
+        only be subtracted from a date, and a duration can only move a
+        date."""
         if isinstance(right, relativedelta):
             if isinstance(left, _PendingDate) and isinstance(op, ast.Add):
                 return move_by_duration(left, right)
@@ -356,6 +368,12 @@ def _evaluate_expression(
             if isinstance(right, _PendingDate) and isinstance(op, ast.Add):
                 return move_by_duration(right, left)
             raise misused_duration_error(op)
+        if (
+            isinstance(left, _PendingDate)
+            and isinstance(right, _PendingDate)
+            and isinstance(op, ast.Sub)
+        ):
+            return left.days_since(right)
         if isinstance(left, _PendingDate) and isinstance(right, Fraction):
             if isinstance(op, ast.Add):
                 return left.plus_days(right)
@@ -367,7 +385,8 @@ def _evaluate_expression(
         if isinstance(left, _PendingDate) or isinstance(right, _PendingDate):
             raise expression_error(
                 f"applies [{type(op).__name__}] to [{left}] and [{right}]. Dates "
-                f"only support adding or subtracting a number of days."
+                f"only support adding or subtracting a number of days, or "
+                f"subtracting a date."
             )
         if type(op) not in EXPRESSION_BINARY_OPERATORS:
             raise expression_error(f"uses unsupported operator [{type(op).__name__}].")

@@ -17,7 +17,7 @@
 """Tests for recidiviz/sentence_calculator/engine/date_formulas.py."""
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest import mock
 
 import attr
@@ -65,6 +65,10 @@ _VIOLENT_SENTENCE = NevadaSentence(  # pylint: disable=abstract-class-instantiat
     offense_group=NevadaOffenseGroup.VIOLENCE,
 )
 
+_NON_VIOLENT_SENTENCE = attr.evolve(
+    _VIOLENT_SENTENCE, offense_group=NevadaOffenseGroup.PROPERTY
+)
+
 _EARLIEST_START_DATE = TrackedValue.input(date(2025, 1, 1), "earliest_start_date")
 _ADJUSTED_MIN_DAYS = TrackedValue.input(474, "adjusted_min_days")
 _ADJUSTED_MAX_DAYS = TrackedValue.input(1186, "adjusted_max_days")
@@ -86,6 +90,7 @@ def _context(
     unadjusted_max_years: int,
     sentences: list[Sentence],
     person: Person = _INELIGIBLE_PERSON,
+    unadjusted_max_days_by_table: int | None = None,
 ) -> DateCalculationContext:
     return DateCalculationContext(
         earliest_start_date=_EARLIEST_START_DATE,
@@ -95,6 +100,13 @@ def _context(
         ),
         unadjusted_max_years=TrackedValue.input(
             unadjusted_max_years, "unadjusted_max_years"
+        ),
+        unadjusted_max_days_by_table=(
+            None
+            if unadjusted_max_days_by_table is None
+            else TrackedValue.input(
+                unadjusted_max_days_by_table, "unadjusted_max_days_by_table"
+            )
         ),
         adjusted_min_days=_ADJUSTED_MIN_DAYS,
         adjusted_max_days=_ADJUSTED_MAX_DAYS,
@@ -395,6 +407,7 @@ class TestEvaluateDateFormulas(unittest.TestCase):
                 person=_INELIGIBLE_PERSON,
                 sentences=[_VIOLENT_SENTENCE],
                 durations={},
+                unadjusted_max_days_by_table=None,
             ),
         )
 
@@ -775,6 +788,108 @@ class TestEvaluateDateFormulas(unittest.TestCase):
         # earliest_start_date + 474 days.
         self.assertEqual(date(2026, 4, 20), probable_release_date.value)
 
+    def test_formula_counts_the_max_term_by_table(self) -> None:
+        """unadjusted_max_days_by_table is the term as a day-count chart counts
+        it, which can differ from the calendar days by a few days."""
+        regime = attr.evolve(
+            _regime({}),
+            months_to_days=[30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
+            projected_dates={
+                "chart_date": [
+                    _date_rule(
+                        name="chart_date",
+                        when=None,
+                        formula="earliest_start_date + unadjusted_max_days_by_table",
+                        floor=None,
+                    )
+                ]
+            },
+        )
+
+        chart_date = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1096,
+                unadjusted_max_years=3,
+                unadjusted_max_days_by_table=1095,
+                sentences=[_VIOLENT_SENTENCE],
+            ),
+        )["chart_date"]
+
+        self.assertEqual(
+            _EARLIEST_START_DATE.value + timedelta(days=1095), chart_date.value
+        )
+
+    def test_max_term_by_table_is_absent_without_a_table(self) -> None:
+        """A context without the value leaves it out of the formula variables,
+        so a formula that reads it names it as undefined."""
+        context = _context(
+            unadjusted_max_days=1096, unadjusted_max_years=3, sentences=[]
+        )
+
+        self.assertNotIn("unadjusted_max_days_by_table", context.formula_variables())
+        self.assertNotIn("unadjusted_max_days_by_table", context.condition_values())
+
+    def test_max_term_by_table_undefined_is_an_undefined_name(self) -> None:
+        """A None count, as a sentence with no end date leaves it, is undefined
+        by name, so a rule that reads it is skipped, and it never reaches the
+        formula variables."""
+        context = _context(
+            unadjusted_max_days=1825, unadjusted_max_years=4, sentences=[]
+        )
+
+        self.assertIn("unadjusted_max_days_by_table", context.undefined_value_names())
+        self.assertNotIn("unadjusted_max_days_by_table", context.formula_variables())
+
+    def test_sentence_condition_is_checked_before_a_left_out_date(self) -> None:
+        """A rule whose sentence condition no sentence meets is passed over
+        before its value conditions read a date that was left out."""
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "mandatory_parole_release_date": _MANDATORY_PAROLE_RELEASE_DATE_RULES,
+                "release_date": [
+                    _date_rule(
+                        name="violent_release_date",
+                        when=ProjectedDateCondition(
+                            values_condition=FieldCondition(
+                                field="max_ped",
+                                operator=ConditionOperator.EQUALS,
+                                value=DateReference(
+                                    name="mandatory_parole_release_date",
+                                    days_offset=0,
+                                ),
+                            ),
+                            sentence_condition=FieldCondition(
+                                field="offense_group",
+                                operator=ConditionOperator.EQUALS,
+                                value=NevadaOffenseGroup.VIOLENCE,
+                            ),
+                        ),
+                        formula="projected_expiration_date - 90",
+                        floor=None,
+                    ),
+                    _date_rule(
+                        name="default_release_date",
+                        when=None,
+                        formula="projected_expiration_date",
+                        floor=None,
+                    ),
+                ],
+            }
+        )
+
+        release_date = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1094,
+                unadjusted_max_years=2,
+                sentences=[_NON_VIOLENT_SENTENCE],
+            ),
+        )["release_date"]
+
+        self.assertEqual("default_release_date", release_date.rule_name)
+
     def test_rule_needs_both_value_and_sentence_conditions(self) -> None:
         regime = _regime(
             {
@@ -1034,8 +1149,9 @@ class TestEvaluateDateFormulas(unittest.TestCase):
             r"\[release_date\] compare \['mandatory_parole_release_date'\], but "
             r"those dates were left out because none of their rules' conditions hold "
             r"for this calculation\. A condition can only compare a date that every "
-            r"calculation under this regime produces; give those dates a rule that "
-            r"always applies, or stop comparing them\.$",
+            r"calculation its sentence condition admits produces; give those dates "
+            r"a rule that always applies, give this rule a sentence condition that "
+            r"holds only when theirs do, or stop comparing them\.$",
         ):
             evaluate_date_formulas(
                 regime=regime,

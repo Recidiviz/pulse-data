@@ -183,6 +183,18 @@ def months_to_days_by_table(months: int, months_to_days: list[int]) -> int:
     return days
 
 
+def term_to_days_by_table(*, term: Term, months_to_days: list[int]) -> int:
+    """Returns the days in term by a regime's months_to_days table, as a
+    state's day-count chart counts a term: the years and months by the table,
+    plus the term's days."""
+    return (
+        months_to_days_by_table(
+            term.years * MONTHS_PER_YEAR + term.months, months_to_days
+        )
+        + term.days
+    )
+
+
 def _jail_credit_to_days(
     *, term: Term, label: str, start_date: TrackedValue[date], regime: LawRegime
 ) -> TrackedValue[int]:

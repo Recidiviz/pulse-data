@@ -46,6 +46,7 @@ from recidiviz.sentence_calculator.models.conditions import (
 )
 from recidiviz.sentence_calculator.models.inputs import Person, Sentence, Term
 from recidiviz.sentence_calculator.models.rules import (
+    UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE,
     DateFormulaRule,
     LawRegime,
     ProjectedDateCondition,
@@ -88,6 +89,15 @@ class DateCalculationContext:
     """Whole years in unadjusted_max_days, counted the way the regime converts
     terms to days. With calendar conversion they count from the RETRO date, where
     the terms start counting. None when unadjusted_max_days is."""
+
+    unadjusted_max_days_by_table: TrackedValue[int] | None = attr.ib(
+        validator=attr_validators.is_opt(TrackedValue)
+    )
+    """The controlling path's max terms counted by the regime's months_to_days
+    table, as a state's day-count chart counts a term. None when the regime has
+    no table, which the loader keeps any rule from reading, and when
+    unadjusted_max_days is, so a rule that reads it is skipped for a sentence
+    with no end date."""
 
     adjusted_min_days: TrackedValue[int] | None = attr.ib(
         validator=attr_validators.is_opt(TrackedValue)
@@ -156,7 +166,7 @@ class DateCalculationContext:
     def _all_formula_variables(
         self,
     ) -> dict[str, TrackedValue[int | float | date | Term] | None]:
-        return {
+        values: dict[str, TrackedValue[int | float | date | Term] | None] = {
             EARLIEST_START_DATE_VALUE: self.earliest_start_date,
             "unadjusted_min_days": self.unadjusted_min_days,
             "unadjusted_max_days": self.unadjusted_max_days,
@@ -168,13 +178,16 @@ class DateCalculationContext:
             "max_ped": self.max_ped,
             "aggregate_with_latest_ped_start_date": self.aggregate_with_latest_ped_start_date,
             "aggregate_unadjusted_min_days": self.aggregate_unadjusted_min_days,
+            UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE: self.unadjusted_max_days_by_table,
             **self.durations,
         }
+        return values
 
     def formula_variables(self) -> dict[str, TrackedValue[int | float | date | Term]]:
         """Returns the aggregated values and the durations keyed by the names
         formulas use, leaving out the values the calculation's sentences leave
-        undefined."""
+        undefined and unadjusted_max_days_by_table when the regime has no
+        months_to_days table."""
         return {
             name: value
             for name, value in self._all_formula_variables().items()
@@ -232,10 +245,11 @@ def evaluate_date_formulas(
     none of its rules' conditions hold. If a date uses an omitted date in its
     formula (or floor, when the floor's conditions hold), this raises.
 
-    Each date is computed with the first rule whose conditions hold. A rule's
-    conditions on calculation values (e.g. unadjusted_max_days) must all hold,
-    and if it has a sentence_condition at least one sentence on the controlling
-    path must meet it.
+    Each date is computed with the first rule whose conditions hold. If a rule
+    has a sentence_condition, at least one sentence on the controlling path
+    must meet it, and its conditions on calculation values (e.g.
+    unadjusted_max_days) must all hold. The sentence condition is checked
+    first, so a rule it rules out never reads the values.
 
     A date is also left out, without raising, when it needs a value the
     calculation's sentences leave undefined (see DateCalculationContext), or a
@@ -329,8 +343,10 @@ def _condition_holds(
     location: str,
 ) -> bool:
     """Returns whether the condition holds for the calculation, which it always does
-    when 'condition' is None. A condition on values can compare the projected
-    dates computed so far, and raises if it compares one that was left out.
+    when 'condition' is None. The sentence condition is checked first, and only
+    when it holds are the conditions on values read. A condition on values can
+    compare the projected dates computed so far, and raises if it compares one
+    that was left out.
 
     Args:
         condition: The condition to check, or None.
@@ -342,36 +358,36 @@ def _condition_holds(
     """
     if condition is None:
         return True
-    if condition.values_condition is not None:
-        compared_skipped_date_names = skipped_date_names & set(
-            condition_field_names(condition.values_condition)
-        )
-        if compared_skipped_date_names:
-            raise ValueError(
-                f"The conditions in {location} compare "
-                f"{sorted(compared_skipped_date_names)}, but those dates were left "
-                f"out because none of their rules' conditions hold for this "
-                f"calculation. A condition can only compare a date that every "
-                f"calculation under this regime produces; give those dates a rule "
-                f"that always applies, or stop comparing them."
-            )
-        condition_values: dict[str, int | float | bool | date] = {
-            **context.condition_values(),
-            **{name: tracked.value for name, tracked in calculated_dates.items()},
-        }
-        if not _projected_date_conditions_hold(
-            location=location,
-            condition=condition.values_condition,
-            condition_values=condition_values,
-        ):
-            return False
-    if condition.sentence_condition is None:
-        return True
-    return any(
+    if condition.sentence_condition is not None and not any(
         sentence_meets_condition(
             condition.sentence_condition, sentence, location=location
         )
         for sentence in context.sentences
+    ):
+        return False
+    if condition.values_condition is None:
+        return True
+    compared_skipped_date_names = skipped_date_names & set(
+        condition_field_names(condition.values_condition)
+    )
+    if compared_skipped_date_names:
+        raise ValueError(
+            f"The conditions in {location} compare "
+            f"{sorted(compared_skipped_date_names)}, but those dates were left "
+            f"out because none of their rules' conditions hold for this "
+            f"calculation. A condition can only compare a date that every "
+            f"calculation its sentence condition admits produces; give those "
+            f"dates a rule that always applies, give this rule a sentence "
+            f"condition that holds only when theirs do, or stop comparing them."
+        )
+    condition_values: dict[str, int | float | bool | date] = {
+        **context.condition_values(),
+        **{name: tracked.value for name, tracked in calculated_dates.items()},
+    }
+    return _projected_date_conditions_hold(
+        location=location,
+        condition=condition.values_condition,
+        condition_values=condition_values,
     )
 
 

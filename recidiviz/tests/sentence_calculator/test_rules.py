@@ -1698,7 +1698,7 @@ class TestLawRegimeValidation(unittest.TestCase):
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
             r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
             r"months\(n\), and the functions floor\(x\), "
-            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
+            r"ceil\(x\), round\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -2476,7 +2476,7 @@ class TestRuleValidation(unittest.TestCase):
             ValueError,
             r"^Expression \[abs\(sentence_length_days\)\] in rule "
             r"\[credit_cap\] calls \[abs\], but the only functions are "
-            r"\['years', 'months', 'floor', 'ceil', 'max', 'min'\]\.$",
+            r"\['years', 'months', 'floor', 'ceil', 'round', 'max', 'min'\]\.$",
         ):
             CreditCapRule(
                 name="credit_cap",
@@ -2530,7 +2530,7 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
             r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
             r"months\(n\), and the functions floor\(x\), "
-            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
+            r"ceil\(x\), round\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="earliest_start_date.year + 1", rule_name="test_rule"
@@ -2544,7 +2544,7 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
             r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
             r"months\(n\), and the functions floor\(x\), "
-            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
+            r"ceil\(x\), round\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="adjusted_max_days ** 2", rule_name="test_rule"
@@ -2558,7 +2558,7 @@ class TestExpressionVariableNames(unittest.TestCase):
             r"Expressions can use numbers, variable names, parentheses, unary minus, "
             r"the operators \+, -, \*, /, and //, the duration functions years\(n\) and "
             r"months\(n\), and the functions floor\(x\), "
-            r"ceil\(x\), max\(a, b\), and min\(a, b\)\.$",
+            r"ceil\(x\), round\(x\), max\(a, b\), and min\(a, b\)\.$",
         ):
             expression_variable_names(
                 expression="adjusted_max_days > 1094", rule_name="test_rule"
@@ -2601,6 +2601,19 @@ class TestExpressionVariableNames(unittest.TestCase):
                 expression=f"adjusted_max_days * {'9' * 400}", rule_name="test_rule"
             ),
         )
+
+
+# A projected date that counts the max term by the regime's months_to_days
+# table, as a state's day-count chart does.
+_CHART_DATE_RULE = DateFormulaRule(
+    name="chart_date",
+    description="The max term by the chart",
+    when=None,
+    formula="earliest_start_date + round(unadjusted_max_days_by_table * 0.85)",
+    floor=None,
+    release_day_shift=ReleaseDayShiftDirection.NONE,
+    statute=None,
+)
 
 
 class TestMonthsToDays(unittest.TestCase):
@@ -2696,11 +2709,35 @@ class TestMonthsToDays(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             r"^Law regime \[TEST_REGIME\] has a months_to_days table, but "
-            r"use_calendar_term_conversion is on, so terms convert by the calendar "
-            r"and no projected duration reads the table, so it is never read\. "
-            r"Remove one of them\.$",
+            r"use_calendar_term_conversion is on, so terms convert by the calendar, "
+            r"and no projected duration or date reads the table, so it is never "
+            r"read\. Remove one of them\.$",
         ):
             self._regime(months_to_days=self._TABLE, use_calendar_term_conversion=True)
+
+    def test_table_with_calendar_conversion_read_by_a_date(self) -> None:
+        """A projected date that counts the max term by the table keeps the
+        table beside calendar conversion, as a projected duration does."""
+        regime = attr.evolve(
+            self._regime(
+                months_to_days=self._TABLE, use_calendar_term_conversion=False
+            ),
+            use_calendar_term_conversion=True,
+            projected_dates={"chart_date": [_CHART_DATE_RULE]},
+        )
+        self.assertEqual(self._TABLE, regime.months_to_days)
+
+    def test_date_reading_the_table_without_one_is_rejected(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has a projected date that reads "
+            r"\[unadjusted_max_days_by_table\], which counts the max term by the "
+            r"months_to_days table, but no table\. Add months_to_days\.$",
+        ):
+            attr.evolve(
+                self._regime(months_to_days=None, use_calendar_term_conversion=True),
+                projected_dates={"chart_date": [_CHART_DATE_RULE]},
+            )
 
     def test_table_with_eleven_entries_is_rejected(self) -> None:
         with self.assertRaisesRegex(

@@ -643,6 +643,19 @@ class TestConditionParser(unittest.TestCase):
                     ),
                 )
 
+    def test_parse_date_reference_with_equals(self) -> None:
+        self.assertEqual(
+            FieldCondition(
+                field="max_ped",
+                operator=ConditionOperator.EQUALS,
+                value=DateReference(name="expiration_date", days_offset=0),
+            ),
+            _VALUES_PARSER.parse(
+                YAMLDict({"max_ped": {"equals": "expiration_date"}}),
+                location=_DATE_LOCATION,
+            ),
+        )
+
     def test_parse_date_reference_to_unknown_date(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
@@ -1025,15 +1038,28 @@ class TestFieldCondition(unittest.TestCase):
     def test_date_reference_with_an_operator_that_is_not_on_dates(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
-            r"^Condition on field \[max_ped\] uses operator \[equals\] with a date "
-            r"reference, but only before, on_or_before, after, and on_or_after can "
-            r"compare against another date\.$",
+            r"^Condition on field \[max_ped\] uses operator \[greater_than\] with a "
+            r"date reference, but only equals, not_equals, before, on_or_before, "
+            r"after, and on_or_after can compare against another date\.$",
         ):
             FieldCondition(
                 field="max_ped",
-                operator=ConditionOperator.EQUALS,
+                operator=ConditionOperator.GREATER_THAN,
                 value=DateReference(name="expiration_date", days_offset=0),
             )
+
+    def test_date_reference_with_equals(self) -> None:
+        condition = FieldCondition(
+            field="max_ped",
+            operator=ConditionOperator.EQUALS,
+            value=DateReference(name="expiration_date", days_offset=0),
+        )
+        values = {"max_ped": date(2030, 1, 1), "expiration_date": date(2030, 1, 1)}
+
+        self.assertTrue(condition.is_met(values.__getitem__))
+        self.assertFalse(
+            condition.is_met({**values, "max_ped": date(2030, 1, 2)}.__getitem__)
+        )
 
 
 class TestConditionFieldNames(unittest.TestCase):

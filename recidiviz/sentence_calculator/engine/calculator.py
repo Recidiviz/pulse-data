@@ -34,6 +34,9 @@ from recidiviz.sentence_calculator.engine.date_formulas import (
 from recidiviz.sentence_calculator.engine.durations import evaluate_durations
 from recidiviz.sentence_calculator.engine.release_day_shift import shift_release_date
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
+from recidiviz.sentence_calculator.engine.sentence_adjustments import (
+    term_to_days_by_table,
+)
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
     NO_END_DATE_SENTENCE_TYPES_BY_SEVERITY,
@@ -54,6 +57,7 @@ from recidiviz.sentence_calculator.models.outputs import (
 )
 from recidiviz.sentence_calculator.models.rules import (
     MONTHS_PER_YEAR,
+    UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE,
     LawRegime,
     ReleaseDayShiftDirection,
 )
@@ -337,9 +341,9 @@ def _calculate_projected_dates(
     # right for one consecutive chain. A path that picks up a later chain whose
     # root has its own jail credit needs that chain's RETRO date too.
     retro_date = path_adjustments[0].retro_date
+    unadjusted_max_term = _unadjusted_max_term(path_sentences)
     durations = evaluate_durations(
-        regime=engine.regime,
-        unadjusted_max_term=_unadjusted_max_term(path_sentences),
+        regime=engine.regime, unadjusted_max_term=unadjusted_max_term
     )
     context = DateCalculationContext(
         earliest_start_date=earliest_start_date,
@@ -359,6 +363,13 @@ def _calculate_projected_dates(
                 label="unadjusted_max_years",
             )
             if unadjusted_max_days is not None
+            else None
+        ),
+        unadjusted_max_days_by_table=(
+            _unadjusted_max_days_by_table(
+                term=unadjusted_max_term, regime=engine.regime
+            )
+            if has_max_terms
             else None
         ),
         adjusted_min_days=(
@@ -490,6 +501,22 @@ def _set_release_dates(
             continue
         release_dates[date_name] = release_date
     return release_dates, release_dates_not_set
+
+
+def _unadjusted_max_days_by_table(
+    *, term: TrackedValue[Term], regime: LawRegime
+) -> TrackedValue[int] | None:
+    """Returns term counted by the regime's months_to_days table, as a state's
+    day-count chart counts a term, or None when the regime has no table."""
+    if regime.months_to_days is None:
+        return None
+    return term.derive(
+        new_value=term_to_days_by_table(
+            term=term.value, months_to_days=regime.months_to_days
+        ),
+        label=UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE,
+        formula=f"{term.label} by the months_to_days table",
+    )
 
 
 def _whole_years(

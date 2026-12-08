@@ -106,6 +106,10 @@ SENTENCE_LENGTH_DAYS_VARIABLE = "sentence_length_days"
 # the date the sentence starts.
 SENTENCE_START_DATE_VARIABLE = "sentence_start_date"
 
+# The calculation value that counts the controlling path's max terms by the
+# regime's months_to_days table. Only a regime with a table has it.
+UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE = "unadjusted_max_days_by_table"
+
 # The values a projected date's formula can use, which its conditions can also
 # compare, except for EARLIEST_START_DATE_VALUE. A formula can also use any other
 # projected date, and conditions can also compare the fields of the state's
@@ -124,6 +128,12 @@ PROJECTED_DATE_VALUE_TYPES: dict[str, type] = {
     # credit), where the terms themselves start counting, so a term that spans a
     # leap day isn't a year short.
     "unadjusted_max_years": int,
+    # unadjusted_max_days counted as a state's day-count chart counts a term, by
+    # the regime's months_to_days table: each whole year is the table's 12-month
+    # entry, the leftover months their entry, plus the term's days. Only a regime
+    # with a table has it; a formula or condition that reads it fails to load
+    # without one.
+    UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE: int,
     # Sum of the jail credit on the controlling path.
     "jail_credit_days": int,
     # Days the regime's reduction took off the controlling path's max terms.
@@ -198,6 +208,9 @@ class ExpressionFunction:
 EXPRESSION_NUMERIC_FUNCTIONS: dict[str, ExpressionFunction] = {
     "floor": ExpressionFunction(argument_count=1, apply=math.floor),
     "ceil": ExpressionFunction(argument_count=1, apply=math.ceil),
+    # Halves round to the even neighbor, as Excel's VBA Round does, so
+    # round(2.5) is 2 and round(3.5) is 4.
+    "round": ExpressionFunction(argument_count=1, apply=round),
     "max": ExpressionFunction(argument_count=2, apply=max),
     "min": ExpressionFunction(argument_count=2, apply=min),
 }
@@ -212,7 +225,8 @@ EXPRESSION_FUNCTION_ARGUMENT_COUNTS: dict[str, int] = {
 EXPRESSION_SYNTAX_DESCRIPTION = (
     "Expressions can use numbers, variable names, parentheses, unary minus, "
     "the operators +, -, *, /, and //, the duration functions years(n) and "
-    "months(n), and the functions floor(x), ceil(x), max(a, b), and min(a, b)."
+    "months(n), and the functions floor(x), ceil(x), round(x), max(a, b), and "
+    "min(a, b)."
 )
 
 MONTHS_PER_YEAR = 12
@@ -1228,6 +1242,18 @@ class DateFormulaRule:
         return rule
 
 
+def _names_read_by_date_rules(date_rules: list[DateFormulaRule]) -> set[str]:
+    """Returns every name the rules' formulas, floors, and conditions read:
+    calculation values, projected dates, and projected durations alike."""
+    names: set[str] = set()
+    for rule in date_rules:
+        names |= expression_variable_names(expression=rule.formula, rule_name=rule.name)
+        if rule.floor is not None:
+            names.add(rule.floor.date)
+        names |= rule.condition_value_names
+    return names
+
+
 def _check_rule_order(
     *,
     regime_name: str,
@@ -1390,9 +1416,10 @@ class LawRegime:
     state whose fixed table is not a multiple of days_per_month. Months past 12
     count as whole years of the 12-month entry. None to convert months as
     months × days_per_month. A projected duration also reads it, to turn the
-    leftover months of a divided term into days. With
-    use_calendar_term_conversion on, it is allowed only when a projected
-    duration reads it."""
+    leftover months of a divided term into days, as does a projected date
+    that uses UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE. With
+    use_calendar_term_conversion on, it is allowed only when one of those
+    reads it."""
 
     term_multipliers: list[TermMultiplierRule] = attr.ib(
         validator=attr_validators.is_list_of(TermMultiplierRule)
@@ -1515,6 +1542,17 @@ class LawRegime:
         )
 
     @property
+    def _projected_date_value_names(self) -> set[str]:
+        """Returns every name the projected dates' formulas, floors, and
+        conditions read."""
+        return set().union(
+            *(
+                _names_read_by_date_rules(date_rules)
+                for date_rules in self.projected_dates.values()
+            )
+        )
+
+    @property
     def person_condition_field_names(self) -> list[str]:
         """Returns the names of the person fields the regime's projected date
         conditions read, sorted, e.g. ["is_temporary_release_eligible"]. The
@@ -1536,17 +1574,10 @@ class LawRegime:
         """Returns the names of the projected dates ordered so that every date
         comes after the dates its formulas, floors, and conditions use, raising
         if the dates depend on each other in a cycle."""
-        dependencies: dict[str, set[str]] = {}
-        for date_name, date_rules in self.projected_dates.items():
-            used_names: set[str] = set()
-            for rule in date_rules:
-                used_names |= expression_variable_names(
-                    expression=rule.formula, rule_name=rule.name
-                )
-                if rule.floor is not None:
-                    used_names.add(rule.floor.date)
-                used_names |= rule.condition_value_names
-            dependencies[date_name] = used_names & set(self.projected_dates)
+        dependencies = {
+            date_name: _names_read_by_date_rules(date_rules) & set(self.projected_dates)
+            for date_name, date_rules in self.projected_dates.items()
+        }
         try:
             return list(TopologicalSorter(dependencies).static_order())
         except CycleError as e:
@@ -1561,13 +1592,23 @@ class LawRegime:
 
     def _check_months_to_days(self) -> None:
         """Raises if the months_to_days table is malformed, would go unused, or
-        is missing while a projected duration needs it."""
+        is missing while a projected duration or date reads it."""
+        is_read_by_a_date = (
+            UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE in self._projected_date_value_names
+        )
         if self.months_to_days is None:
             if self.projected_durations:
                 raise ValueError(
                     f"Law regime [{self.name}] has projected durations, which turn "
                     f"the leftover months of a divided term into days by the "
                     f"months_to_days table, but no table. Add months_to_days."
+                )
+            if is_read_by_a_date:
+                raise ValueError(
+                    f"Law regime [{self.name}] has a projected date that reads "
+                    f"[{UNADJUSTED_MAX_DAYS_BY_TABLE_VALUE}], which counts the max "
+                    f"term by the months_to_days table, but no table. Add "
+                    f"months_to_days."
                 )
             return
         if len(self.months_to_days) != MONTHS_PER_YEAR or any(
@@ -1581,12 +1622,16 @@ class LawRegime:
                 f"but the table must give the days in 1 through {MONTHS_PER_YEAR} "
                 f"months, each more than the last."
             )
-        if self.use_calendar_term_conversion and not self.projected_durations:
+        if (
+            self.use_calendar_term_conversion
+            and not self.projected_durations
+            and not is_read_by_a_date
+        ):
             raise ValueError(
                 f"Law regime [{self.name}] has a months_to_days table, but "
                 f"use_calendar_term_conversion is on, so terms convert by the "
-                f"calendar and no projected duration reads the table, so it is "
-                f"never read. Remove one of them."
+                f"calendar, and no projected duration or date reads the table, so "
+                f"it is never read. Remove one of them."
             )
 
     def release_day_shift(
