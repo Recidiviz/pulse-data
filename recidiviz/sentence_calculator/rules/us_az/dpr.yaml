@@ -85,6 +85,7 @@ projected_dates:
     when:
       is_temporary_release_eligible: true
     formula: dp_earned_release_credit_date_without_temporary_release - 63
+    release_day_shift: NEXT_WORKDAY
 
   dp_earned_release_credit_date:
     - name: dp_earned_release_credit_date_after_temporary_release
@@ -99,3 +100,4 @@ projected_dates:
         DP Earned Release Credit Date for a person not eligible for temporary
         release, who serves to the DP ERCD computed without it.
       formula: dp_earned_release_credit_date_without_temporary_release
+      release_day_shift: PREVIOUS_WORKDAY

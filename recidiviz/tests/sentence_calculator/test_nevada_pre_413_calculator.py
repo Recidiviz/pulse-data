@@ -132,7 +132,8 @@ def _calculate_adjustment(sentence: NevadaSentence) -> TrackedSentenceAdjustment
             law_regime_id=_REGIME_NAME,
             person=NevadaPerson(),
             sentences=[sentence],
-        )
+        ),
+        release_day_calendar=None,
     ).sentence_adjustments
     return adjustment
 
@@ -153,7 +154,8 @@ def _calculate_adjustment_with_history(
             person=NevadaPerson(),
             sentences=[sentence],
             earned_credit_history=earned_credit_history,
-        )
+        ),
+        release_day_calendar=None,
     ).sentence_adjustments
     return adjustment
 
@@ -327,7 +329,8 @@ class TestNevadaPre413Calculator(unittest.TestCase):
                         initial_time_served=Term(),
                     )
                 ],
-            )
+            ),
+            release_day_calendar=None,
         ).projected_dates
         carved_out = calculate_sentences(
             SentenceCalculationInput(
@@ -345,7 +348,8 @@ class TestNevadaPre413Calculator(unittest.TestCase):
                         initial_time_served=Term(),
                     )
                 ],
-            )
+            ),
+            release_day_calendar=None,
         ).projected_dates
 
         assert standard is not None and carved_out is not None

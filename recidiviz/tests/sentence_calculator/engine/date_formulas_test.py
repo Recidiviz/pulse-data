@@ -43,6 +43,7 @@ from recidiviz.sentence_calculator.models.rules import (
     DateFormulaRule,
     LawRegime,
     ProjectedDateCondition,
+    ReleaseDayShiftDirection,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
@@ -117,6 +118,7 @@ def _date_rule(
         when=when,
         formula=formula,
         floor=floor,
+        release_day_shift=ReleaseDayShiftDirection.NONE,
         statute=None,
     )
 

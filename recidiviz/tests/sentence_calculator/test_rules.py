@@ -50,6 +50,7 @@ from recidiviz.sentence_calculator.models.rules import (
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
+    ReleaseDayShiftDirection,
     TermMultiplierRule,
     expression_variable_names,
     parse_state_conditions,
@@ -127,6 +128,7 @@ def _date_rule(*, name: str, formula: str, floor: DateFloor | None) -> DateFormu
         when=None,
         formula=formula,
         floor=floor,
+        release_day_shift=ReleaseDayShiftDirection.NONE,
         statute=None,
     )
 
@@ -235,6 +237,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                             when=None,
                             formula="earliest_start_date + adjusted_min_days",
                             floor=None,
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
                             statute=None,
                         )
                     ],
@@ -255,6 +258,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                             ),
                             formula="earliest_start_date + adjusted_max_days",
                             floor=None,
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
                             statute="Test Statute 3",
                         )
                     ],
@@ -375,6 +379,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                             when=None,
                             formula="earliest_start_date + adjusted_min_days",
                             floor=None,
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
                             statute=None,
                         )
                     ],
@@ -406,6 +411,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                                     sentence_condition=None,
                                 ),
                             ),
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
                             statute=None,
                         ),
                         DateFormulaRule(
@@ -414,6 +420,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                             when=None,
                             formula="earliest_start_date + adjusted_max_days",
                             floor=None,
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
                             statute=None,
                         ),
                     ],
@@ -579,6 +586,71 @@ class TestLawRegimeFromYaml(unittest.TestCase):
             [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365],
             regime.months_to_days,
         )
+
+    def test_parse_release_day_shift(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_release_day_shift.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertIs(
+            ReleaseDayShiftDirection.NEXT_WORKDAY,
+            regime.release_day_shift(
+                date_name="release_date", rule_name="release_date"
+            ),
+        )
+        self.assertIs(
+            ReleaseDayShiftDirection.NONE,
+            regime.release_day_shift(
+                date_name="expiration_date", rule_name="expiration_date"
+            ),
+        )
+
+    def test_parse_release_day_shift_per_rule(self) -> None:
+        """Each rule for a date declares its own direction, so the date moves
+        the way the rule that computed it says."""
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_release_day_shift_per_rule.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertIs(
+            ReleaseDayShiftDirection.PREVIOUS_WORKDAY,
+            regime.release_day_shift(date_name="release_date", rule_name="early"),
+        )
+        self.assertIs(
+            ReleaseDayShiftDirection.NEXT_WORKDAY,
+            regime.release_day_shift(date_name="release_date", rule_name="standard"),
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Regime \[US_XX_LAW_REGIME_RELEASE_DAY_SHIFT_PER_RULE\] has no rule "
+            r"\[late\] for projected date \[release_date\]\.$",
+        ):
+            regime.release_day_shift(date_name="release_date", rule_name="late")
+
+    def test_parse_unknown_release_day_shift_fails_schema(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"'release_day_shift': 'PREVIOUS_FRIDAY'.* is not valid under any of "
+            r"the given schemas",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_release_day_shift_unknown.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
+                shared_conditions={},
+            )
 
     def test_parse_earning_stops(self) -> None:
         regime = LawRegime.from_yaml(
@@ -1783,6 +1855,7 @@ class TestPersonConditionFieldNames(unittest.TestCase):
                                 sentence_condition=None,
                             ),
                         ),
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
                         statute=None,
                     )
                 ],
@@ -1860,6 +1933,7 @@ class TestSentenceConditionFieldNames(unittest.TestCase):
                                 ),
                             ),
                         ),
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
                         statute=None,
                     )
                 ]

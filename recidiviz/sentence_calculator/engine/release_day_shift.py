@@ -21,33 +21,21 @@ Saturday 2026-07-04 shifted to the previous workday lands on Thursday
 2026-07-02, because Friday is the holiday. Shifted to the next workday it lands
 on Monday 2026-07-06. A release date already on a workday is returned as it is,
 and a shift direction of NONE never moves a date. A date in a year the
-calendar does not cover raises, because treating it as holiday-free would move
-it to the wrong day without a trace.
+calendar does not cover, or a shift that steps into such a year, sets no
+release day and returns None, because treating that year as holiday-free would
+move the date to the wrong day.
 """
 
 import datetime
-from enum import Enum
 
 from recidiviz.sentence_calculator.calendars.state_holiday_calendar import (
     StateHolidayCalendar,
 )
+from recidiviz.sentence_calculator.models.rules import ReleaseDayShiftDirection
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 
 # Monday is 0 and Sunday is 6 in datetime.date.weekday().
 _WEEKEND_WEEKDAYS = {5, 6}
-
-
-class ReleaseDayShiftDirection(Enum):
-    """Which way a release date moves off a weekend or holiday."""
-
-    NEXT_WORKDAY = "NEXT_WORKDAY"
-    """Forward to the first workday on or after the date."""
-
-    PREVIOUS_WORKDAY = "PREVIOUS_WORKDAY"
-    """Back to the last workday on or before the date."""
-
-    NONE = "NONE"
-    """The date is never moved."""
 
 
 def is_workday(day: datetime.date, *, calendar: StateHolidayCalendar) -> bool:
@@ -61,20 +49,26 @@ def shift_release_date(
     release_date: TrackedValue[datetime.date],
     direction: ReleaseDayShiftDirection,
     calendar: StateHolidayCalendar,
-) -> TrackedValue[datetime.date]:
+) -> TrackedValue[datetime.date] | None:
     """Returns release_date moved in direction until it lands on a workday,
     with the move recorded as a derivation from release_date. A date already on
-    a workday, or a direction of NONE, returns release_date unchanged."""
+    a workday, or a direction of NONE, returns release_date unchanged. Returns
+    None when release_date, or a day the move steps through, falls in a year
+    calendar does not cover."""
     if direction is ReleaseDayShiftDirection.NONE:
-        return release_date
-    if is_workday(release_date.value, calendar=calendar):
         return release_date
     step = _step_for_direction(direction)
     shifted = release_date.value
     skipped: list[str] = []
-    while not is_workday(shifted, calendar=calendar):
+    while True:
+        if not calendar.covers(shifted):
+            return None
+        if is_workday(shifted, calendar=calendar):
+            break
         skipped.append(_describe_non_workday(shifted, calendar=calendar))
         shifted += step
+    if not skipped:
+        return release_date
     return release_date.derive(
         new_value=shifted,
         label=f"{release_date.label}_shifted",

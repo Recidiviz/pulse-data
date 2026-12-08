@@ -24,10 +24,14 @@ from datetime import date, timedelta
 import attr
 from dateutil.relativedelta import relativedelta
 
+from recidiviz.sentence_calculator.calendars.state_holiday_calendar import (
+    StateHolidayCalendar,
+)
 from recidiviz.sentence_calculator.engine.date_formulas import (
     DateCalculationContext,
     evaluate_date_formulas,
 )
+from recidiviz.sentence_calculator.engine.release_day_shift import shift_release_date
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_graph import SentenceGraph
 from recidiviz.sentence_calculator.models.inputs import (
@@ -47,7 +51,10 @@ from recidiviz.sentence_calculator.models.outputs import (
     TrackedProjectedDates,
     UnappliedEarnedCredit,
 )
-from recidiviz.sentence_calculator.models.rules import LawRegime
+from recidiviz.sentence_calculator.models.rules import (
+    LawRegime,
+    ReleaseDayShiftDirection,
+)
 from recidiviz.sentence_calculator.models.state_inputs import person_class
 from recidiviz.sentence_calculator.models.tracked import TrackedValue, tracked_sum
 from recidiviz.sentence_calculator.rules.loader import load_law_regime
@@ -56,9 +63,20 @@ from recidiviz.utils.types import assert_type
 
 def calculate_sentences(
     calculation_input: SentenceCalculationInput,
+    *,
+    release_day_calendar: StateHolidayCalendar | None,
 ) -> SentenceCalculationResult:
     """Returns the controlling sentences and projected dates for the input's
-    sentences under the input's law regime."""
+    sentences under the input's law regime.
+
+    Args:
+        calculation_input: The sentences, the person, and the records to
+            calculate from.
+        release_day_calendar: The state's holiday calendar, on which each
+            release date the regime moves off a weekend or holiday is moved.
+            None leaves every date where the formulas put it, as the hand
+            worksheets do, and sets no release days.
+    """
     # TODO(NV-40): Cache loaded regimes. This re-reads and re-parses the regime's
     # YAML on every calculation, which dominates the cost for most people.
     engine = RuleEngine(
@@ -90,6 +108,7 @@ def calculate_sentences(
     projected_dates = (
         _calculate_projected_dates(
             engine=engine,
+            release_day_calendar=release_day_calendar,
             sentences=sentences,
             person=calculation_input.person,
             longest_path=longest_path,
@@ -239,6 +258,7 @@ def _most_severe_no_end_date_sentence_type(
 def _calculate_projected_dates(
     *,
     engine: RuleEngine,
+    release_day_calendar: StateHolidayCalendar | None,
     sentences: Sequence[Sentence],
     person: Person,
     longest_path: TrackedLongestSentencePath,
@@ -363,9 +383,15 @@ def _calculate_projected_dates(
             for sentence_id in longest_path.path_sentence_ids
         ],
     )
+    dates = evaluate_date_formulas(regime=engine.regime, context=context)
+    release_dates, release_dates_not_set = _set_release_dates(
+        regime=engine.regime, dates=dates, calendar=release_day_calendar
+    )
     return TrackedProjectedDates(
         earliest_start_date=earliest_start_date,
-        dates=evaluate_date_formulas(regime=engine.regime, context=context),
+        dates=dates,
+        release_dates=release_dates,
+        release_dates_not_set=release_dates_not_set,
     )
 
 
@@ -395,6 +421,42 @@ def _latest_aggregate_min_term(
         + timedelta(days=term.adjustment.original_min_days.value),
         default=None,
     )
+
+
+def _set_release_dates(
+    *,
+    regime: LawRegime,
+    dates: dict[str, TrackedValue[date]],
+    calendar: StateHolidayCalendar | None,
+) -> tuple[dict[str, TrackedValue[date]], dict[str, str]]:
+    """Returns the day each release is set on, and why any moved date has none.
+    A release day is a date from dates moved off a weekend or holiday the way the
+    rule that computed it says, on calendar. A date whose move needs a day in a
+    year calendar does not cover is left out of the first dict and explained in
+    the second. Both are empty without a calendar."""
+    release_dates: dict[str, TrackedValue[date]] = {}
+    release_dates_not_set: dict[str, str] = {}
+    if calendar is None:
+        return release_dates, release_dates_not_set
+    for date_name, projected_date in dates.items():
+        direction = regime.release_day_shift(
+            date_name=date_name, rule_name=assert_type(projected_date.rule_name, str)
+        )
+        if direction is ReleaseDayShiftDirection.NONE:
+            continue
+        release_date = shift_release_date(
+            release_date=projected_date, direction=direction, calendar=calendar
+        )
+        if release_date is None:
+            release_dates_not_set[date_name] = (
+                f"The holiday calendar for [{calendar.state_code.value}] covers "
+                f"[{calendar.first_year}] through [{calendar.last_year}], and moving "
+                f"{projected_date.value} to the "
+                f"{direction.value.lower().replace('_', ' ')} needs a day outside it."
+            )
+            continue
+        release_dates[date_name] = release_date
+    return release_dates, release_dates_not_set
 
 
 def _whole_years(

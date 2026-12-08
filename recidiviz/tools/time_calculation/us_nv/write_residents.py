@@ -110,7 +110,8 @@ def _build_document(
 ) -> dict[str, Any]:
     try:
         result = calculate_sentences(
-            resident.build_calculation_input(last_synced_date=last_synced_date)
+            resident.build_calculation_input(last_synced_date=last_synced_date),
+            release_day_calendar=None,
         )
         return build_calculated_us_nv_resident_document(
             resident=resident, result=result, calculated_date=calculated_date

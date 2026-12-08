@@ -109,7 +109,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         document = build_calculated_us_nv_resident_document(
             resident=resident,
             result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE)
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
             ),
             calculated_date=_CALCULATED_DATE,
         )
@@ -259,7 +260,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         document = build_calculated_us_nv_resident_document(
             resident=resident,
             result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE)
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
             ),
             calculated_date=_CALCULATED_DATE,
         )
@@ -332,7 +334,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         document = build_calculated_us_nv_resident_document(
             resident=resident,
             result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE)
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
             ),
             calculated_date=_CALCULATED_DATE,
         )
@@ -826,7 +829,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         document = build_calculated_us_nv_resident_document(
             resident=resident,
             result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE)
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
             ),
             calculated_date=_CALCULATED_DATE,
         )
@@ -1073,7 +1077,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         document = build_calculated_us_nv_resident_document(
             resident=resident,
             result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE)
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
             ),
             calculated_date=_CALCULATED_DATE,
         )

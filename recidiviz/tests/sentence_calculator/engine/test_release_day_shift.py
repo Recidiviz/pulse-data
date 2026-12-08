@@ -29,6 +29,7 @@ from recidiviz.sentence_calculator.engine.release_day_shift import (
     shift_release_date,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
+from recidiviz.utils.types import assert_type
 
 # Independence Day 2026 falls on a Saturday and is observed on Friday 2026-07-03.
 _CALENDAR = StateHolidayCalendar(
@@ -91,10 +92,13 @@ class TestShiftReleaseDate(unittest.TestCase):
         )
 
     def test_saturday_before_a_friday_holiday_moves_back_to_thursday(self) -> None:
-        shifted = shift_release_date(
-            release_date=_release_date(date(2026, 7, 4)),
-            direction=ReleaseDayShiftDirection.PREVIOUS_WORKDAY,
-            calendar=_CALENDAR,
+        shifted = assert_type(
+            shift_release_date(
+                release_date=_release_date(date(2026, 7, 4)),
+                direction=ReleaseDayShiftDirection.PREVIOUS_WORKDAY,
+                calendar=_CALENDAR,
+            ),
+            TrackedValue,
         )
 
         self.assertEqual(date(2026, 7, 2), shifted.value)
@@ -106,10 +110,13 @@ class TestShiftReleaseDate(unittest.TestCase):
         )
 
     def test_sunday_moves_forward_to_monday(self) -> None:
-        shifted = shift_release_date(
-            release_date=_release_date(date(2026, 7, 5)),
-            direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
-            calendar=_CALENDAR,
+        shifted = assert_type(
+            shift_release_date(
+                release_date=_release_date(date(2026, 7, 5)),
+                direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
+                calendar=_CALENDAR,
+            ),
+            TrackedValue,
         )
 
         self.assertEqual(date(2026, 7, 6), shifted.value)
@@ -122,10 +129,13 @@ class TestShiftReleaseDate(unittest.TestCase):
     def test_monday_holiday_moves_back_over_the_weekend(self) -> None:
         """Labor Day 2026 is Monday 2026-09-07, so the previous workday is
         Friday 2026-09-04."""
-        shifted = shift_release_date(
-            release_date=_release_date(date(2026, 9, 7)),
-            direction=ReleaseDayShiftDirection.PREVIOUS_WORKDAY,
-            calendar=_CALENDAR,
+        shifted = assert_type(
+            shift_release_date(
+                release_date=_release_date(date(2026, 9, 7)),
+                direction=ReleaseDayShiftDirection.PREVIOUS_WORKDAY,
+                calendar=_CALENDAR,
+            ),
+            TrackedValue,
         )
 
         self.assertEqual(date(2026, 9, 4), shifted.value)
@@ -138,15 +148,29 @@ class TestShiftReleaseDate(unittest.TestCase):
     def test_shifted_date_derives_from_the_release_date(self) -> None:
         release_date = _release_date(date(2026, 7, 4))
 
-        shifted = shift_release_date(
-            release_date=release_date,
-            direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
-            calendar=_CALENDAR,
+        shifted = assert_type(
+            shift_release_date(
+                release_date=release_date,
+                direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
+                calendar=_CALENDAR,
+            ),
+            TrackedValue,
         )
 
         self.assertEqual([release_date], list(shifted.sources))
 
-    def test_shift_that_leaves_the_covered_years_raises(self) -> None:
+    def test_date_outside_the_covered_years_sets_no_release_day(self) -> None:
+        self.assertIsNone(
+            shift_release_date(
+                release_date=_release_date(date(2027, 1, 4)),
+                direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
+                calendar=_CALENDAR,
+            )
+        )
+
+    def test_shift_that_leaves_the_covered_years_sets_no_release_day(
+        self,
+    ) -> None:
         """A shift walks day by day, so a date near the end of the covered years
         can step into a year the calendar is silent about."""
         year_end_holiday = StateHolidayCalendar(
@@ -156,11 +180,10 @@ class TestShiftReleaseDate(unittest.TestCase):
             holidays=frozenset({date(2026, 12, 31)}),
         )
 
-        with self.assertRaisesRegex(
-            ValueError, r"^Date \[2027-01-01\] is outside the holiday calendar"
-        ):
+        self.assertIsNone(
             shift_release_date(
                 release_date=_release_date(date(2026, 12, 31)),
                 direction=ReleaseDayShiftDirection.NEXT_WORKDAY,
                 calendar=year_end_holiday,
             )
+        )

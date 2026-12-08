@@ -87,6 +87,7 @@ projected_dates:
     when:
       is_temporary_release_eligible: true
     formula: earned_release_credit_date_without_temporary_release - 77
+    release_day_shift: NEXT_WORKDAY
 
   # TODO(OBT-56088): Whether community supervision follows the prison term is a
   # fact about the last sentence in a consecutive chain, but a sentence
@@ -101,6 +102,7 @@ projected_dates:
       sentence_condition_key:
         is_community_supervision_imposed: true
     formula: temporary_release_date
+    release_day_shift: NEXT_WORKDAY
 
   earned_release_credit_date:
     - name: earned_release_credit_date_after_temporary_release
@@ -115,6 +117,7 @@ projected_dates:
         Earned Release Credit Date (ERCD) for a person not eligible for
         temporary release, who serves to the ERCD computed without it.
       formula: earned_release_credit_date_without_temporary_release
+      release_day_shift: PREVIOUS_WORKDAY
 
   absolute_discharge_date:
     description: >-

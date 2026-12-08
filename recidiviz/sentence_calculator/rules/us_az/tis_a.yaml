@@ -58,10 +58,22 @@ projected_dates:
     formula: sentence_begin_date + unadjusted_max_days
 
   earned_release_credit_date:
-    description: >-
-      Earned Release Credit Date (ERCD): the SBD plus the days served once the
-      release credits are exhausted. Temporary release does not change it.
-    formula: earliest_start_date + adjusted_max_days
+    - name: earned_release_credit_date_after_temporary_release
+      description: >-
+        Earned Release Credit Date (ERCD) for a person released early on
+        temporary release: the SBD plus the days served once the release
+        credits are exhausted. Temporary release does not change it, and the
+        person is already on community supervision, so it does not move.
+      when:
+        is_temporary_release_eligible: true
+      formula: earliest_start_date + adjusted_max_days
+    - name: earned_release_credit_date_served_in_prison
+      description: >-
+        Earned Release Credit Date (ERCD) for a person not eligible for
+        temporary release, who serves in prison to it: the SBD plus the days
+        served once the release credits are exhausted.
+      formula: earliest_start_date + adjusted_max_days
+      release_day_shift: PREVIOUS_WORKDAY
 
   community_supervision_begin_date:
     description: >-
@@ -70,3 +82,4 @@ projected_dates:
     when:
       is_temporary_release_eligible: true
     formula: earned_release_credit_date - 90
+    release_day_shift: NEXT_WORKDAY

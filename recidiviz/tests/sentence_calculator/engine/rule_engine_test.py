@@ -55,6 +55,7 @@ from recidiviz.sentence_calculator.models.rules import (
     LawRegime,
     ProjectedDateCondition,
     ReductionTarget,
+    ReleaseDayShiftDirection,
     TermMultiplierRule,
 )
 from recidiviz.sentence_calculator.models.state_inputs.inputs_az import ArizonaPerson
@@ -840,6 +841,7 @@ class TestCheckPersonFields(unittest.TestCase):
                         ),
                         formula="earliest_start_date + adjusted_max_days - 90",
                         floor=None,
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
                         statute=None,
                     )
                 ]

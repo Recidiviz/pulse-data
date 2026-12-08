@@ -1091,6 +1091,19 @@ class DateFloor:
     applies."""
 
 
+class ReleaseDayShiftDirection(Enum):
+    """Which way a release date moves off a weekend or holiday."""
+
+    NEXT_WORKDAY = "NEXT_WORKDAY"
+    """Forward to the first workday on or after the date."""
+
+    PREVIOUS_WORKDAY = "PREVIOUS_WORKDAY"
+    """Back to the last workday on or before the date."""
+
+    NONE = "NONE"
+    """The date is never moved."""
+
+
 @attr.define(frozen=True, kw_only=True)
 class DateFormulaRule:
     """A formula that computes one projected date (e.g. a parole eligibility
@@ -1114,6 +1127,13 @@ class DateFormulaRule:
 
     floor: DateFloor | None = attr.ib(validator=attr_validators.is_opt(DateFloor))
     """A date the result may not fall before, or None."""
+
+    release_day_shift: ReleaseDayShiftDirection = attr.ib(
+        validator=attr.validators.in_(ReleaseDayShiftDirection)
+    )
+    """Which way the date moves when it falls on a weekend or holiday, as a
+    release set on that day would. NONE for a date that is not a release day
+    or that the state leaves where it falls."""
 
     statute: str | None = attr.ib(validator=attr_validators.is_opt_str)
     """Citation for the law the rule encodes, if any."""
@@ -1164,6 +1184,10 @@ class DateFormulaRule:
             ),
             formula=yaml_dict.pop("formula", str),
             floor=floor,
+            release_day_shift=ReleaseDayShiftDirection(
+                yaml_dict.pop_optional("release_day_shift", str)
+                or ReleaseDayShiftDirection.NONE.value
+            ),
             statute=yaml_dict.pop_optional("statute", str),
         )
         _check_no_unexpected_keys(yaml_dict, location=location)
@@ -1416,6 +1440,22 @@ class LawRegime:
                 f"use_calendar_term_conversion is on, so terms convert by the "
                 f"calendar and the table is never read. Remove one of them."
             )
+
+    def release_day_shift(
+        self, *, date_name: str, rule_name: str
+    ) -> ReleaseDayShiftDirection:
+        """Returns which way the rule named rule_name for the projected date
+        date_name moves the date off a weekend or holiday. Each rule declares
+        its own direction, so a date that is a release under one rule and a
+        status change under another moves only when the release rule computed
+        it."""
+        for rule in self.projected_dates[date_name]:
+            if rule.name == rule_name:
+                return rule.release_day_shift
+        raise ValueError(
+            f"Regime [{self.name}] has no rule [{rule_name}] for projected date "
+            f"[{date_name}]."
+        )
 
     def __attrs_post_init__(self) -> None:
         self._check_months_to_days()

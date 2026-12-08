@@ -197,6 +197,9 @@
             "when": { "$ref": "#/$defs/projected_date_condition" }
           }
         },
+        "release_day_shift": {
+          "enum": ["NEXT_WORKDAY", "PREVIOUS_WORKDAY", "NONE"]
+        },
         "statute": { "type": "string" }
       }
     },

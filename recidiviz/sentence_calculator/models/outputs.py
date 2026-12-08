@@ -410,6 +410,21 @@ class TrackedProjectedDates:
     and so is one that needs a value a LIFE, LWO, or DEATH sentence leaves
     undefined, such as the adjusted max term."""
 
+    release_dates: dict[str, TrackedValue[date]] = attr.ib(
+        validator=attr_validators.is_dict_of(str, TrackedValue)
+    )
+    """The day each release is set on: the date from dates moved off a weekend
+    or holiday the way its rule's release_day_shift says, keyed like dates.
+    Only the dates whose rules move them appear; one already on a workday is
+    the same value as in dates."""
+
+    release_dates_not_set: dict[str, str] = attr.ib(
+        validator=attr_validators.is_dict_of(str, str)
+    )
+    """Why a date whose rule moves it has no entry in release_dates, keyed like
+    dates: its move needs a day in a year the holiday calendar does not cover.
+    Empty without a calendar, when no release day is set at all."""
+
 
 @attr.define(frozen=True, kw_only=True)
 class UnappliedEarnedCredit:

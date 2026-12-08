@@ -24,6 +24,9 @@ from unittest import mock
 import attr
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.sentence_calculator.calendars.state_holiday_calendar import (
+    load_state_holiday_calendar,
+)
 from recidiviz.sentence_calculator.engine import calculator
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.models.inputs import (
@@ -89,7 +92,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         self.assertIsNone(result.most_severe_no_end_date_sentence_type)
         assert result.longest_path is not None
@@ -141,7 +144,9 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        [adjustment] = calculate_sentences(calculation_input).sentence_adjustments
+        [adjustment] = calculate_sentences(
+            calculation_input, release_day_calendar=None
+        ).sentence_adjustments
 
         self.assertEqual(1000, adjustment.adjusted_min_days.value)
         self.assertEqual(1300, adjustment.adjusted_max_days.value)
@@ -170,7 +175,9 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        [adjustment] = calculate_sentences(calculation_input).sentence_adjustments
+        [adjustment] = calculate_sentences(
+            calculation_input, release_day_calendar=None
+        ).sentence_adjustments
 
         self.assertEqual(550, adjustment.adjusted_min_days.value)
         self.assertEqual(1200, adjustment.adjusted_max_days.value)
@@ -208,7 +215,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
@@ -260,7 +267,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         # S1's adjusted max of 650 days ends on 2026-10-12.
@@ -308,7 +315,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         self.assertEqual(["S1", "S2"], result.longest_path.path_sentence_ids)
@@ -353,7 +360,7 @@ class TestCalculateSentences(unittest.TestCase):
             "evaluate_date_formulas",
             wraps=calculator.evaluate_date_formulas,
         ) as mock_evaluate_date_formulas:
-            calculate_sentences(calculation_input)
+            calculate_sentences(calculation_input, release_day_calendar=None)
 
         context = mock_evaluate_date_formulas.call_args.kwargs["context"]
         # max(0, int(365 * 0.65) - 300)
@@ -403,7 +410,7 @@ class TestCalculateSentences(unittest.TestCase):
             "evaluate_date_formulas",
             wraps=calculator.evaluate_date_formulas,
         ) as mock_evaluate_date_formulas:
-            result = calculate_sentences(calculation_input)
+            result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         # S1 ends 650 - 100 days in, on 2026-07-04, and S2 ends 650 - 200 days
@@ -446,7 +453,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
@@ -491,7 +498,7 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         self.assertEqual(["S2"], result.longest_path.path_sentence_ids)
@@ -551,7 +558,8 @@ class TestCalculateSentences(unittest.TestCase):
                         is_aggregate=False,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -595,7 +603,8 @@ class TestCalculateSentences(unittest.TestCase):
                         is_aggregate=True,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -641,7 +650,8 @@ class TestCalculateSentences(unittest.TestCase):
                         is_aggregate=True,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -685,7 +695,8 @@ class TestCalculateSentences(unittest.TestCase):
                         is_aggregate=True,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -719,7 +730,9 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        projected_dates = calculate_sentences(calculation_input).projected_dates
+        projected_dates = calculate_sentences(
+            calculation_input, release_day_calendar=None
+        ).projected_dates
 
         assert projected_dates is not None
         self.assertEqual(
@@ -755,7 +768,9 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        projected_dates = calculate_sentences(calculation_input).projected_dates
+        projected_dates = calculate_sentences(
+            calculation_input, release_day_calendar=None
+        ).projected_dates
 
         assert projected_dates is not None
         self.assertEqual(
@@ -793,7 +808,9 @@ class TestCalculateSentences(unittest.TestCase):
             ],
         )
 
-        projected_dates = calculate_sentences(calculation_input).projected_dates
+        projected_dates = calculate_sentences(
+            calculation_input, release_day_calendar=None
+        ).projected_dates
 
         assert projected_dates is not None
         self.assertEqual(
@@ -813,7 +830,8 @@ class TestCalculateSentences(unittest.TestCase):
                 law_regime_id=_SB_413,
                 sentences=[],
                 person=NevadaPerson(),
-            )
+            ),
+            release_day_calendar=None,
         )
 
         self.assertIsNone(result.most_severe_no_end_date_sentence_type)
@@ -833,7 +851,8 @@ class TestCalculateSentences(unittest.TestCase):
                     law_regime_id="SB_999",
                     sentences=[],
                     person=NevadaPerson(),
-                )
+                ),
+                release_day_calendar=None,
             )
 
 
@@ -876,7 +895,7 @@ class TestCalculateVacatedSentences(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(calculation_input)
+        result = calculate_sentences(calculation_input, release_day_calendar=None)
 
         assert result.longest_path is not None
         self.assertEqual(["S1"], result.longest_path.path_sentence_ids)
@@ -918,7 +937,8 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                         status=SentenceStatus.DISCHARGED,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         self.assertIsNone(result.longest_path)
@@ -963,7 +983,8 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                         status=SentenceStatus.ACTIVE,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.longest_path is not None
@@ -1017,7 +1038,8 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                             status=SentenceStatus.ACTIVE,
                         ),
                     ],
-                )
+                ),
+                release_day_calendar=None,
             )
 
     def test_sentence_consecutive_to_vacated_sentence_with_projected_start_raises(
@@ -1065,7 +1087,8 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                             status=SentenceStatus.PENDING,
                         ),
                     ],
-                )
+                ),
+                release_day_calendar=None,
             )
 
     def test_sentence_consecutive_to_vacated_sentence_drops_its_jail_credit(
@@ -1135,7 +1158,8 @@ class TestCalculateVacatedSentences(unittest.TestCase):
                         status=SentenceStatus.ACTIVE,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         [adjustment] = result.sentence_adjustments
@@ -1169,7 +1193,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.DEATH,
                     )
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         self.assertEqual(
@@ -1215,7 +1240,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.LWO,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         self.assertEqual(SentenceType.LWO, result.most_severe_no_end_date_sentence_type)
@@ -1244,7 +1270,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.LIFE,
                     )
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         self.assertEqual(
@@ -1289,7 +1316,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.LIFE,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -1336,7 +1364,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.LIFE,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -1383,7 +1412,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.OTHER,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.projected_dates is not None
@@ -1428,7 +1458,8 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
                         sentence_type=SentenceType.OTHER,
                     ),
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
         assert result.longest_path is not None
@@ -1466,7 +1497,7 @@ class TestCalculateNoEndDateSentences(unittest.TestCase):
             r"The person for \[US_NV\] must be a \[NevadaPerson\], found "
             r"\[ArizonaPerson\]",
         ):
-            calculate_sentences(calculation_input)
+            calculate_sentences(calculation_input, release_day_calendar=None)
 
 
 def _earned_credit_input(
@@ -1540,7 +1571,9 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             credits=[_consecutive_sentence_jail_credit("C1", 100)],
         )
 
-        result = calculate_sentences(_earned_credit_input(history))
+        result = calculate_sentences(
+            _earned_credit_input(history), release_day_calendar=None
+        )
 
         [adjustment] = result.sentence_adjustments
         # The 35% multiplier leaves 650 and 1300 days, and the credit's 100 days
@@ -1564,7 +1597,9 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
         self.assertEqual([], result.unapplied_earned_credits)
 
     def test_calculation_without_a_history_applies_no_credits(self) -> None:
-        result = calculate_sentences(_earned_credit_input(None))
+        result = calculate_sentences(
+            _earned_credit_input(None), release_day_calendar=None
+        )
 
         [adjustment] = result.sentence_adjustments
         self.assertIsNone(adjustment.earned_credits)
@@ -1595,7 +1630,9 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(_earned_credit_input(history))
+        result = calculate_sentences(
+            _earned_credit_input(history), release_day_calendar=None
+        )
 
         self.assertEqual(
             [
@@ -1643,7 +1680,9 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             ],
         )
 
-        result = calculate_sentences(_earned_credit_input(history))
+        result = calculate_sentences(
+            _earned_credit_input(history), release_day_calendar=None
+        )
 
         [adjustment] = result.sentence_adjustments
         self.assertEqual(650, adjustment.adjusted_min_days.value)
@@ -1677,7 +1716,9 @@ class TestCalculateSentencesWithEarnedCredits(unittest.TestCase):
             "load_law_regime",
             return_value=regime_without_earned_credit_rules,
         ):
-            result = calculate_sentences(_earned_credit_input(history))
+            result = calculate_sentences(
+                _earned_credit_input(history), release_day_calendar=None
+            )
 
         self.assertEqual(
             [
@@ -1745,7 +1786,8 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                         is_community_supervision_imposed=True,
                     )
                 ],
-            )
+            ),
+            release_day_calendar=None,
         )
 
     def test_a_last_synced_date_past_the_release_day_holds_a_chain_s_dates(
@@ -1784,7 +1826,8 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                         earning_stops=[], forfeitures=[]
                     ),
                     sentences=[first, second],
-                )
+                ),
+                release_day_calendar=None,
             )
 
         from_the_start = result(date(2020, 1, 6))
@@ -1833,6 +1876,131 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
             with_stop.projected_dates.dates[date_name].value
             - without_stop.projected_dates.dates[date_name].value,
         )
+
+
+class TestReleaseDays(unittest.TestCase):
+    """The dates a regime moves off weekends and holidays come back as release
+    days beside the dates the formulas computed, when the caller passes the
+    state's holiday calendar."""
+
+    def _result(
+        self,
+        *,
+        jail_credit_days: int,
+        with_calendar: bool,
+        is_temporary_release_eligible: bool = True,
+        term_years: int = 4,
+    ) -> SentenceCalculationResult:
+        return calculate_sentences(
+            SentenceCalculationInput(
+                state_code=StateCode.US_AZ,
+                law_regime_id="TIS_C",
+                person=ArizonaPerson(
+                    is_temporary_release_eligible=is_temporary_release_eligible
+                ),
+                last_synced_date=date(2025, 1, 6),
+                discipline_records=_NO_DISCIPLINE,
+                sentences=[
+                    arizona_sentence(
+                        sentence_id="S1",
+                        date_sentenced=date(2025, 1, 6),
+                        jail_credit_days=jail_credit_days,
+                        term=Term(years=term_years),
+                        is_community_supervision_imposed=True,
+                    )
+                ],
+            ),
+            release_day_calendar=(
+                load_state_holiday_calendar(StateCode.US_AZ) if with_calendar else None
+            ),
+        )
+
+    def test_sunday_releases_move_forward_for_a_person_on_temporary_release(
+        self,
+    ) -> None:
+        """One day of jail credit puts the temporary release date on a Sunday.
+        The release and the community supervision begin date move forward to
+        Monday. The ERCD computed without temporary release falls on a Sunday
+        too, but this person leaves on the temporary release date, so neither
+        it nor the ERCD after temporary release is a release day."""
+        result = self._result(jail_credit_days=1, with_calendar=True)
+
+        assert result.projected_dates is not None
+        dates = result.projected_dates.dates
+        release_dates = result.projected_dates.release_dates
+        self.assertEqual(date(2028, 3, 26), dates["temporary_release_date"].value)
+        self.assertEqual(
+            date(2028, 6, 11),
+            dates["earned_release_credit_date_without_temporary_release"].value,
+        )
+        self.assertEqual(
+            {"temporary_release_date", "community_supervision_begin_date"},
+            set(release_dates),
+        )
+        self.assertEqual(
+            date(2028, 3, 27), release_dates["temporary_release_date"].value
+        )
+        self.assertEqual(
+            date(2028, 3, 27), release_dates["community_supervision_begin_date"].value
+        )
+        self.assertIn(
+            "2028-03-26 (Sunday)",
+            assert_type(release_dates["temporary_release_date"].formula, str),
+        )
+        self.assertEqual({}, result.projected_dates.release_dates_not_set)
+
+    def test_sunday_credit_date_moves_back_for_a_person_who_serves_in_prison(
+        self,
+    ) -> None:
+        """Without temporary release the ERCD is the release from prison, so it
+        moves back to Friday."""
+        result = self._result(
+            jail_credit_days=1, with_calendar=True, is_temporary_release_eligible=False
+        )
+
+        assert result.projected_dates is not None
+        dates = result.projected_dates.dates
+        release_dates = result.projected_dates.release_dates
+        self.assertNotIn("temporary_release_date", dates)
+        self.assertEqual(date(2028, 6, 11), dates["earned_release_credit_date"].value)
+        self.assertEqual({"earned_release_credit_date"}, set(release_dates))
+        self.assertEqual(
+            date(2028, 6, 9), release_dates["earned_release_credit_date"].value
+        )
+
+    def test_a_release_already_on_a_workday_keeps_its_date(self) -> None:
+        result = self._result(jail_credit_days=0, with_calendar=True)
+
+        assert result.projected_dates is not None
+        for date_name, release_date in result.projected_dates.release_dates.items():
+            self.assertEqual(
+                result.projected_dates.dates[date_name].value, release_date.value
+            )
+
+    def test_a_release_outside_the_calendar_years_sets_no_release_day(self) -> None:
+        """A ten year term releases in 2033, past the calendar's last year. The
+        dates still come back; only the release days are left unset, each with
+        the reason, so one far-off date does not take down the calculation."""
+        result = self._result(jail_credit_days=1, with_calendar=True, term_years=10)
+
+        assert result.projected_dates is not None
+        self.assertIn("temporary_release_date", result.projected_dates.dates)
+        self.assertEqual({}, result.projected_dates.release_dates)
+        self.assertEqual(
+            {"temporary_release_date", "community_supervision_begin_date"},
+            set(result.projected_dates.release_dates_not_set),
+        )
+        self.assertIn(
+            "covers [2024] through [2030]",
+            result.projected_dates.release_dates_not_set["temporary_release_date"],
+        )
+
+    def test_without_a_calendar_no_release_day_is_set(self) -> None:
+        result = self._result(jail_credit_days=1, with_calendar=False)
+
+        assert result.projected_dates is not None
+        self.assertEqual({}, result.projected_dates.release_dates)
+        self.assertEqual({}, result.projected_dates.release_dates_not_set)
 
 
 if __name__ == "__main__":
