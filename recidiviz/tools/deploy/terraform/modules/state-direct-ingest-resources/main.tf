@@ -186,6 +186,27 @@ resource "google_bigquery_dataset_iam_member" "dataflow_write_datasets" {
   member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
+# Sandbox output datasets are named by the engineer at run time, so a
+# dataset-level grant cannot name them. These project-level grants match any
+# dataset whose name ends in one of the state's output dataset names after a
+# prefix, and the tables in it.
+resource "google_project_iam_member" "dataflow_sandbox_datasets" {
+  for_each = (
+    var.narrow_dataflow_roles
+    ? local.dataflow_sandbox_dataset_conditions
+    : {}
+  )
+  project = var.project_id
+  role    = "roles/bigquery.dataEditor"
+  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
+
+  condition {
+    title       = "${var.state_code} sandbox ${each.key}s"
+    description = "Sandbox copies of the ${var.state_code} Dataflow pipelines' output datasets."
+    expression  = "resource.type == \"bigquery.googleapis.com/${title(each.key)}\" && (${each.value})"
+  }
+}
+
 # Automatically add the Dataflow service account to the state's data access
 # group so it has the correct BigQuery row-level access permissions.
 # See https://github.com/Recidiviz/pulse-data/issues/67067

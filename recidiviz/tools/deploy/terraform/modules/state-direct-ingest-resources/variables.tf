@@ -98,4 +98,39 @@ locals {
     "${lower(var.state_code)}_normalized_state",
     "dataflow_metrics",
   ])
+
+  # A sandbox run writes to "<sandbox_prefix>_<dataset>" copies of the ingest,
+  # identity ingest and metrics pipelines' output datasets
+  # (BigQueryAddressOverrides.format_sandbox_dataset), and its metrics pipelines read
+  # back the sandbox normalized_state copy. dataflow_metrics holds every state's
+  # rows, so its sandbox copies are open to every state's account. supplemental_data
+  # is not listed: no account has a grant on the real dataset, and its sandbox copies
+  # can hold one state's rows.
+  dataflow_sandbox_dataset_suffixes = [
+    "_${lower(var.state_code)}_ingest_view_results",
+    "_${lower(var.state_code)}_state",
+    "_${lower(var.state_code)}_normalized_state",
+    "_${lower(var.state_code)}_activity_dropped_identities",
+    "_${lower(var.state_code)}_identity_ingest_view_results",
+    "_${lower(var.state_code)}_identity_fragment",
+    "_${lower(var.state_code)}_identity_cluster",
+    "_${lower(var.state_code)}_identity_rejections",
+    "_${lower(var.state_code)}_identity_service_export",
+    "_${lower(var.state_code)}_identity_overrides",
+    "_dataflow_metrics",
+  ]
+
+  # IAM allows at most 12 logical operators in one condition, so datasets and
+  # tables get separate bindings. Table names come from extract() so that a table
+  # whose own name ends in one of the suffixes does not match.
+  dataflow_sandbox_dataset_conditions = {
+    dataset = join(" || ", [
+      for suffix in local.dataflow_sandbox_dataset_suffixes :
+      "resource.name.endsWith(\"${suffix}\")"
+    ])
+    table = join(" || ", [
+      for suffix in local.dataflow_sandbox_dataset_suffixes :
+      "resource.name.extract(\"/datasets/{dataset}/tables/\").endsWith(\"${suffix}\")"
+    ])
+  }
 }
