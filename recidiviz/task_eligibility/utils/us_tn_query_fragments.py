@@ -33,11 +33,31 @@ from recidiviz.ingest.direct.regions.us_tn.constants import (
 # These are the raw-text supervision levels that correspond with participation in Day
 # Reporting Center (DRC) programs in TN. They're often excluded from various
 # supervision-side opportunities.
-DRC_SUPERVISION_LEVELS_RAW_TEXT = ["1D1", "2D2", "3D3"]
+# TODO(TN-1947): remove the legacy TOMIS 1 codes ("1D1", "2D2", "3D3") once US_TN is
+# fully migrated to MiCase (TOMIS 2.0).
+DRC_SUPERVISION_LEVELS_RAW_TEXT = [
+    "1D1",  # legacy TOMIS 1 code
+    "2D2",  # legacy TOMIS 1 code
+    "3D3",  # legacy TOMIS 1 code
+    "DRC 1",  # MiCase (TOMIS 2.0) code
+    "DRC 2",  # MiCase (TOMIS 2.0) code
+    "DRC 3",  # MiCase (TOMIS 2.0) code
+]
 # These are the raw-text supervision levels that correspond with the Programmed
 # Supervision Unit (PSU) in TN. They're often excluded from various supervision-side
 # opportunities.
-PSU_SUPERVISION_LEVELS_RAW_TEXT = ["6P1", "6P2", "6P3", "6P4"]
+# TODO(TN-1947): remove the legacy TOMIS 1 codes ("6P1"-"6P4") once US_TN is fully
+# migrated to MiCase (TOMIS 2.0).
+PSU_SUPERVISION_LEVELS_RAW_TEXT = [
+    "6P1",  # legacy TOMIS 1 code
+    "6P2",  # legacy TOMIS 1 code
+    "6P3",  # legacy TOMIS 1 code
+    "6P4",  # legacy TOMIS 1 code
+    "SCU PRIMARY",  # MiCase (TOMIS 2.0) code
+    "SCU SECONDARY",  # MiCase (TOMIS 2.0) code
+    "SCU INTERMEDIATE",  # MiCase (TOMIS 2.0) code
+    "SCU TRANSITIONAL",  # MiCase (TOMIS 2.0) code
+]
 
 # These are the raw-text supervision levels that correspond with Suspension of Direct
 # Supervision (SDS) in TN.

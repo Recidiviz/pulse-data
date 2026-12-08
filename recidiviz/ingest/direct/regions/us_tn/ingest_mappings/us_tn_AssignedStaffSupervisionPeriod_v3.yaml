@@ -1,0 +1,321 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in
+# view_AssignedStaffSupervisionPeriod_v3 (MiCase / TOMIS 2.0 source) to the
+# same StatePerson and StateSupervisionPeriod fields as
+# us_tn_AssignedStaffSupervisionPeriod_v2.yaml (TOMIS 1.0).
+manifest_language: 1.0.0
+launch_env:
+  $env: feature__tomis_2_0_enabled
+input_columns:
+  OffenderID: STRING
+  SupervisionType: STRING
+  SupervisionOfficerID: STRING
+  Site: STRING
+  SupervisionLevel: STRING
+  StartDate: DATETIME
+  EndDate: DATETIME
+  AdmissionReason: STRING
+  TerminationReason: STRING
+  SupervisionPeriodSequenceNumber: INTEGER
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OffenderID
+          id_type: $literal("US_TN_DOC")
+    supervision_periods:
+      - StateSupervisionPeriod:
+          external_id:
+            $concat:
+              $values:
+                - OffenderID
+                - SupervisionPeriodSequenceNumber
+          start_date: StartDate
+          termination_date: EndDate
+          # Mirrors legacy's own interstate-compact-vs-in-state check, but
+          # keyed on the new source's supervision_level raw text (the values
+          # that resolve to StateSupervisionLevel.INTERSTATE_COMPACT above)
+          # rather than legacy's own two short TOMIS codes.
+          custodial_authority:
+            $conditional:
+              - $if:
+                  $in:
+                    $value: SupervisionLevel
+                    $options:
+                      - $literal("ISC TRANSFER OUT OF STATE (Legacy TOMIS 1)")
+                      - $literal("Moved Out of State")
+                $then: $literal_enum(StateCustodialAuthority.OTHER_STATE)
+              - $else: $literal_enum(StateCustodialAuthority.SUPERVISION_AUTHORITY)
+          supervision_site: Site
+          supervising_officer_staff_external_id: SupervisionOfficerID
+          supervising_officer_staff_external_id_type:
+            $conditional:
+              - $if:
+                  $not_null: SupervisionOfficerID
+                # Matches view_AssignedStaff_v2.yaml's own AGENT_ID -> id_type
+                # convention, so the same real officer resolves to one
+                # StateStaff identity across both MiCase-sourced views.
+                $then: $literal("US_TN_STAFF_USERID")
+          admission_reason:
+            $enum_mapping:
+              $raw_text: AdmissionReason
+              $mappings:
+                # Matches legacy's own default for a boundary this view can't
+                # otherwise attribute to a specific officer-assignment reason
+                # (episode start, level change, closure) -- see _DEFAULT_REASON
+                # in view_AssignedStaffSupervisionPeriod_v3.py.
+                StateSupervisionPeriodAdmissionReason.TRANSFER_WITHIN_STATE:
+                  - "TRANS"
+                  - "Re-Assignment"
+                  - "New Assignment"
+                  - "Transfer from Another Officer"
+                StateSupervisionPeriodAdmissionReason.INTERNAL_UNKNOWN:
+                  - "Other" # only 7 instances as of this writing
+          # The "<MOVEMENT_CODE>|<reason description>" values below come from
+          # CS_OMS_SUP_CL.MOVEMENT_CODE_ID/MOVEMENT_REASON_ID, resolved via
+          # PM_MOVEMENT_CODES/LOOKUPS in cs_closure_dates -- see that CTE's
+          # comment in view_AssignedStaffSupervisionPeriod_v3.py. This source
+          # only describes why the EPISODE ended, so the view only emits one
+          # of these values on a period whose own end is the real episode
+          # closure; every other closed period (a level or officer change
+          # mid-episode) still gets the plain "TRANS" default below.
+          termination_reason:
+            $enum_mapping:
+              $raw_text: TerminationReason
+              $mappings:
+                # Matches legacy's own default for a boundary this view can't
+                # attribute to a specific discharge/revocation reason (every
+                # mid-episode transition, plus the small fraction of closures
+                # with no CS_OMS_SUP_CL row at all).
+                StateSupervisionPeriodTerminationReason.TRANSFER_WITHIN_STATE:
+                  - "TRANS"
+                StateSupervisionPeriodTerminationReason.EXPIRATION:
+                  - "PRDI|Expiration"
+                  - "PADI|Expiration"
+                  - "PD|Expiration"
+                StateSupervisionPeriodTerminationReason.DISCHARGE:
+                  - "PRDI|Court Ordered"
+                  - "DVDI|Court Ordered"
+                  - "PD|Court Ordered"
+                  - "PADI|Court Ordered"
+                  - "PRDI|Misdemeanor Discharged"
+                  - "PRDI|Termination of Supervision"
+                  - "PD|Termination of Supervision"
+                StateSupervisionPeriodTerminationReason.REVOCATION:
+                  - "PRDI|Misdemeanor Revoked"
+                  - "PRFA|Probation Revoked"
+                  - "PAFA|Parole Revoked"
+                  - "PRDI|Revoked in Absentia"
+                StateSupervisionPeriodTerminationReason.PARDONED:
+                  - "PADI|Pardon"
+                # These come from cs_oos_closure_dates, not CS_OMS_SUP_CL --
+                # a movement code ending in "OJ" ("to Other Jurisdiction") on
+                # PM_INMATE_TRAFFIC_HISTORY, matching legacy's own single
+                # TRANSFER_TO_OTHER_JURISDICTION bucket for its equivalent
+                # ISC-reasoned/OJ-suffixed close_oos_periods signal,
+                # regardless of the specific sub-reason (interstate compact,
+                # detainer, federal, court, medical). Confirmed 2026-12-02:
+                # all 11 distinct MOVEMENT_CODE|reason combos that occur on
+                # an OJ-suffixed movement in the full raw population, not
+                # just the ones currently closing a period.
+                StateSupervisionPeriodTerminationReason.TRANSFER_TO_OTHER_JURISDICTION:
+                  - "PROJ|Interstate Compact"
+                  - "PAOJ|Interstate Compact"
+                  - "FAOJ|Interstate Compact"
+                  - "PROJ|Detainer"
+                  - "PAOJ|Detainer"
+                  - "FAOJ|Detainer"
+                  - "FAOJ|Interstate / Detainer"
+                  - "CCOJ|Detainer"
+                  - "FAOJ|Federal"
+                  - "FAOJ|Out to Court (Other Jurisdiction)"
+                  - "FAOJ|Medical Other Jurisdiction"
+                # TODO(TN-2078): confirm what these TN-specific reasons mean;
+                # "Close Interest" is the second-largest bucket in this table
+                # (worth revisiting -- not a rare edge case).
+                StateSupervisionPeriodTerminationReason.INTERNAL_UNKNOWN:
+                  - "PRDI|Close Interest"
+                  - "PADI|Close Interest"
+                  - "PADI|Close Mandatory Supervision"
+          # Replicates legacy's us_tn_custom_enum_parsers.supervision_type_from_fields
+          # ranking in us_tn_custom_enum_parsers.supervision_type_from_fields_v3 --
+          # see that function's docstring for how the ranking was adapted to
+          # this view's columns (no AssignmentType-equivalent source, "Warrant
+          # on Bond" deliberately excluded from the WARRANT_STATUS override).
+          supervision_type:
+            $enum_mapping:
+              $raw_text:
+                $concat:
+                  $values:
+                    - SupervisionLevel
+                    - SupervisionType
+                  $separator: "|"
+                  $include_nulls: true
+              $custom_parser: us_tn_custom_enum_parsers.supervision_type_from_fields_v3
+          supervision_level:
+            $enum_mapping:
+              $raw_text: SupervisionLevel
+              $mappings:
+                StateSupervisionLevel.EXTERNAL_UNKNOWN:
+                  - "EXTERNAL_UNKNOWN"
+
+                StateSupervisionLevel.LIMITED:
+                  - "IOT"
+                  - "Compliant Reporting"
+
+                StateSupervisionLevel.MINIMUM:
+                  - "Minimum"
+                  - "MINIMUM OFFENDER (Legacy TOMIS 1)"
+                  - "MINIMUM SUPV PROBATION (Legacy TOMIS 1)"
+                  - "MINIMUM SUPV PAROLE (Legacy TOMIS 1)"
+                  - "Low"
+                  - "MISDEMEANOR, MIN SUPV (Legacy TOMIS 1)"
+                  - "MINIMUM INCENTIVE (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.MEDIUM:
+                  - "MEDIUM OFFENDER (Legacy TOMIS 1)"
+                  - "Medium"
+                  - "MEDIUM SUPV PROBATION (Legacy TOMIS 1)"
+                  - "SCU Primary"
+                  - "MEDIUM SUPV PAROLE (Legacy TOMIS 1)"
+                  - "SCU Secondary"
+                  - "SCU Intermediate"
+                  - "Moderate"
+                  - "MISDEMEANOR, MED SUPV (Legacy TOMIS 1)"
+                  - "SCU Transitional"
+                  - "MEDIUM SEX OFFENDER (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF NO GPS - MED (Legacy TOMIS 1)"
+                  - "SEX OFFENDER NO GPS - MED (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF ON GPS - MED (Legacy TOMIS 1)"
+                  - "DRC 3"
+                  - "KNOWN SEX MOT NO GPS - ME (Legacy TOMIS 1)"
+                  - "SEX OFFENDER ON GPS - MED (Legacy TOMIS 1)"
+                  - "MEDIUM INCENTIVE (Legacy TOMIS 1)"
+                  - "VIOL OFFEN NO GPS - MED (Legacy TOMIS 1)"
+                  - "VIOL OFFEN ON GPS - MED (Legacy TOMIS 1)"
+                  - "KNOWN SEX MOT ON GPS - ME (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.HIGH:
+                  - "(Legacy TOMIS 1) 3MA - PENDING SME DESCRIPTION"
+                  - "MAXIMUM OFFENDER (Legacy TOMIS 1)"
+                  - "MAXIMUM SUPV PAROLE (Legacy TOMIS 1)"
+                  - "Warrant on Bond"
+                  - "MAXIMUM SUPV PROBATION (Legacy TOMIS 1)"
+                  - "High"
+                  - "MAXIMUM SEX OFFENDER (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF ON GPS - MAX (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF NO GPS - MAX (Legacy TOMIS 1)"
+                  - "SEX OFFENDER NO GPS - MAX (Legacy TOMIS 1)"
+                  - "SEX OFFENDER ON GPS - MAX (Legacy TOMIS 1)"
+                  - "DRC 2"
+                  - "KNOWN SEX MOT NO GPS - MA (Legacy TOMIS 1)"
+                  - "VIOL OFFEN ON GPS - MAX (Legacy TOMIS 1)"
+                  - "KNOWN SEX MOT ON GPS - MA (Legacy TOMIS 1)"
+                  - "VIOL OFFEN NO GPS - MAX (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.MAXIMUM:
+                  - "SPEC RESTRCT: ENHANCED (Legacy TOMIS 1)"
+                  - "ENHANCED OFFENDER (Legacy TOMIS 1)"
+                  - "ENHANCED SUPERVISION (Legacy TOMIS 1)"
+                  - "DRC 1"
+                  - "ENHANCED SEX OFFENDER (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF ON GPS - ENH (Legacy TOMIS 1)"
+                  - "VIOL SEX OFF NO GPS - ENH (Legacy TOMIS 1)"
+                  - "SEX OFFENDER NO GPS - ENH (Legacy TOMIS 1)"
+                  - "VIOL OFFEN ON GPS - ENH (Legacy TOMIS 1)"
+                  - "SEX OFFENDER ON GPS - ENH (Legacy TOMIS 1)"
+                  - "KNOWN SEX MOT NO GPS - EN (Legacy TOMIS 1)"
+                  - "ENHANCED INCENTIVE (Legacy TOMIS 1)"
+                  - "VIOL OFFEN NO GPS - ENH (Legacy TOMIS 1)"
+                  - "KNOWN SEX MOT ON GPS - EN (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.IN_CUSTODY:
+                  - "In Custody"
+                  - "IN CUST ON TDOC/BOPP SENT (Legacy TOMIS 1)"
+                  - "Detainer"
+                  - "VIOLATOR IN CUSTODY (Legacy TOMIS 1)"
+                  - "IN CUSTODY (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.UNASSIGNED:
+                  - "NO SUPERVISION LVL (ARCV) (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.INTAKE:
+                  - "Intake"
+                  - "INTAKE PROBATION (Legacy TOMIS 1)"
+                  - "INTAKE PAROLE (Legacy TOMIS 1)"
+                  - "INTAKE SEX OFFNDR PROB. (Legacy TOMIS 1)"
+                  - "INTAKE SEX OFFNDR PAROLE (Legacy TOMIS 1)"
+                  - "Low Compliant"
+
+                StateSupervisionLevel.UNSUPERVISED:
+                  - "INACTIVE SUPV PROBATION (Legacy TOMIS 1)"
+                  - "JSS"
+                  - "SDS"
+                  - "INACTIVE SUPV COMM. CORR. (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.INTERSTATE_COMPACT:
+                  - "ISC TRANSFER OUT OF STATE (Legacy TOMIS 1)"
+                  - "Moved Out of State"
+                  - "ICOTS Out" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+
+                StateSupervisionLevel.ABSCONSION:
+                  - "ABSCONDED OFFENDER (Legacy TOMIS 1)"
+                  - "Absconder"
+                  - "ABSCONDER PROBATION (Legacy TOMIS 1)"
+                  - "ABSCONDER PAROLE (Legacy TOMIS 1)"
+                  - "ABSCONDER COMM. CORR. (Legacy TOMIS 1)"
+                  - "Not In Arrest" # new MiCase value, suspected migrated from NIA, meaning "WARRANT FILED; NOT SERVED"
+
+                StateSupervisionLevel.WARRANT:
+                  - "Warrant"
+                  - "WARRANT STATUS OFFENDER (Legacy TOMIS 1)"
+                  - "WARRANT STATUS (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.RESIDENTIAL_PROGRAM:
+                  - "Residential Placement"
+                  - "RESIDENT TREATMT PLACEMNT (Legacy TOMIS 1)"
+                  - "Residential Treatment"
+                  - "RESIDENTIAL (Legacy TOMIS 1)"
+
+                StateSupervisionLevel.FURLOUGH:
+                  - "Medical Furlough"
+
+                StateSupervisionLevel.INTERNAL_UNKNOWN:
+                  - "MISDEMEANOR OFFENDER (Legacy TOMIS 1)"
+                  - "Post Violation" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "DETAINER STATUS OFFENDER (Legacy TOMIS 1)"
+                  - "DISCHARGED (Legacy TOMIS 1)" # no legacy supervision_level precedent found -- TODO(TN-2078)
+                  - "Deported"
+                  - "INTENSIVE PHASE 1 (Legacy TOMIS 1)"
+                  - "INTENSIVE ELECTRONIC 1 (Legacy TOMIS 1)"
+                  - "ELEVATED: PSU PHASE TWO (Legacy TOMIS 1)"
+                  - "INTENSIVE PHASE 2 (Legacy TOMIS 1)"
+                  - "SPEC RESTRCT: SANCTIONED (Legacy TOMIS 1)"
+                  - "INTENSIVE PHASE 3 (Legacy TOMIS 1)"
+                  - "ELEVATED: RESISTIVE (Legacy TOMIS 1)"
+                  - "INTENSIVE ELECTRONIC 2 (Legacy TOMIS 1)"
+                  - "DETAINER PAROLE (Legacy TOMIS 1)"
+                  - "RESTRICTED: PSU PHASE ONE (Legacy TOMIS 1)"
+                  - "INTENSIVE ELECTRONIC 3 (Legacy TOMIS 1)"
+                  - "INTERSTATE TRANSFER OUTST (Legacy TOMIS 1)"
+                  - "PHASE 2 INTENSIVE (Legacy TOMIS 1)"
+                  - "STANDARD: PSU PHASE THREE (Legacy TOMIS 1)"
+                  - "SUSPENDED SUPV PAROLE (Legacy TOMIS 1)"
+                  - "TECHNICAL VIOLATOR (Legacy TOMIS 1)"
+                  - "TEMPORARY STATUS (Legacy TOMIS 1)"
+                  - "ISC TRANSFER IN (Legacy TOMIS 1)"
+                  - "5T1"
+                  - "Refusal to Participate"
+                  - "5T2"
+                  - "Ineligible Intake" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "Ineligible Absconder" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "5T3"
+                  - "STEP 1 (Legacy TOMIS 1)"
+                  - "STEP 2 (Legacy TOMIS 1)"
+                  - "Ineligible Phase 1" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "Ineligible Sex Offender Phase 1" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "Z3B (Legacy TOMIS 1)"
+                  - "Ineligible Sex Offender Intake" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+              # TODO(#27873) consider remapping to PRESENT_WITHOUT_INFO
+              $map_null_to: $literal_enum(StateSupervisionLevel.EXTERNAL_UNKNOWN)

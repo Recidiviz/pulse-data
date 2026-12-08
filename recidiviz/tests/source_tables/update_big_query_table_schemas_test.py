@@ -2450,6 +2450,7 @@ EXPECTED_DATAFLOW_OUTPUT_TABLES = [
     "us_tn_identity_rejections.sentinel_stripped_identity_fragment",
     "us_tn_ingest_view_results.AssignedStaff",
     "us_tn_ingest_view_results.AssignedStaffSupervisionPeriod_v2",
+    "us_tn_ingest_view_results.AssignedStaffSupervisionPeriod_v3",
     "us_tn_ingest_view_results.AssignedStaff_v2",
     "us_tn_ingest_view_results.CAFScoreAssessment",
     "us_tn_ingest_view_results.DisciplinaryIncarcerationIncident",

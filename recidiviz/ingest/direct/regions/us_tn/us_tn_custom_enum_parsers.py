@@ -83,6 +83,45 @@ def supervision_type_from_fields(
     return StateSupervisionPeriodSupervisionType.INTERNAL_UNKNOWN
 
 
+def supervision_type_from_fields_v3(
+    raw_text: str,
+) -> StateSupervisionPeriodSupervisionType:
+    """Parse supervision type based on the same ranking supervision_type_from_fields
+    uses for the TOMIS 1.0 source, adapted for the MiCase-sourced
+    AssignedStaffSupervisionPeriod_v3 view: sup_level is the resolved
+    SupervisionLevel description text (not a short TOMIS code), and there is
+    no AssignmentType-equivalent column to disambiguate an ambiguous sup_type,
+    so sup_type is used as-is once the sup_level overrides below don't apply.
+    """
+    sup_level, sup_type = raw_text.split("|", 1)
+    if sup_level == "Deported":
+        return StateSupervisionPeriodSupervisionType.DEPORTED
+    if sup_level in (
+        "ABSCONDED OFFENDER (Legacy TOMIS 1)",
+        "Absconder",
+        "ABSCONDER PROBATION (Legacy TOMIS 1)",
+        "ABSCONDER PAROLE (Legacy TOMIS 1)",
+        "ABSCONDER COMM. CORR. (Legacy TOMIS 1)",
+        "Not In Arrest",
+    ):
+        return StateSupervisionPeriodSupervisionType.ABSCONSION
+    if sup_level in (
+        "Warrant",
+        "WARRANT STATUS OFFENDER (Legacy TOMIS 1)",
+        "WARRANT STATUS (Legacy TOMIS 1)",
+    ):
+        return StateSupervisionPeriodSupervisionType.WARRANT_STATUS
+    if not sup_type:
+        return StateSupervisionPeriodSupervisionType.EXTERNAL_UNKNOWN
+    if sup_type == "Probation":
+        return StateSupervisionPeriodSupervisionType.PROBATION
+    if sup_type == "Parole":
+        return StateSupervisionPeriodSupervisionType.PAROLE
+    if sup_type == "COMMUNITY_CONFINEMENT_CC_PLACEHOLDER":
+        return StateSupervisionPeriodSupervisionType.COMMUNITY_CONFINEMENT
+    return StateSupervisionPeriodSupervisionType.INTERNAL_UNKNOWN
+
+
 def staff_role_type_from_staff_title(
     raw_text: str,
 ) -> StateStaffRoleType:

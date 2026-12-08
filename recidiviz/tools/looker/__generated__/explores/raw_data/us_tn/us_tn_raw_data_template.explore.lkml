@@ -206,11 +206,32 @@ explore: us_tn_raw_data_template {
     view_label: "us_tn_MEA_PROFILES"
   }
 
+  join: us_tn_CC_EPISODE {
+    sql_on: ${us_tn_CC_EPISODE.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
+    type: full_outer
+    relationship: many_to_many
+    view_label: "us_tn_CC_EPISODE"
+  }
+
+  join: us_tn_CC_INTAKE_ASSIGNMENT {
+    sql_on: ${us_tn_CC_INTAKE_ASSIGNMENT.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
+    type: full_outer
+    relationship: many_to_many
+    view_label: "us_tn_CC_INTAKE_ASSIGNMENT"
+  }
+
   join: us_tn_CS_EPISODE {
     sql_on: ${us_tn_CS_EPISODE.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
     type: full_outer
     relationship: many_to_many
     view_label: "us_tn_CS_EPISODE"
+  }
+
+  join: us_tn_CS_INTAKE_ASSIGNMENT {
+    sql_on: ${us_tn_CS_INTAKE_ASSIGNMENT.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
+    type: full_outer
+    relationship: many_to_many
+    view_label: "us_tn_CS_INTAKE_ASSIGNMENT"
   }
 
   join: us_tn_IN_EPISODE {

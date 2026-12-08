@@ -1430,6 +1430,81 @@
     width: 24
     height: 6
 
+  - name: CC_EPISODE
+    title: CC_EPISODE
+    explore: us_tn_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_tn_CC_EPISODE.primary_key,
+      us_tn_CC_EPISODE.CC_ID,
+      us_tn_CC_EPISODE.CC_NUMBER,
+      us_tn_CC_EPISODE.PERSON_ID,
+      us_tn_CC_EPISODE.DOC_ID,
+      us_tn_CC_EPISODE.STATUS_ID,
+      us_tn_CC_EPISODE.CC_START_DATE__raw,
+      us_tn_CC_EPISODE.CC_END_DATE__raw,
+      us_tn_CC_EPISODE.CHANGE_ID,
+      us_tn_CC_EPISODE.CREATE_USERID,
+      us_tn_CC_EPISODE.CREATE_DTM__raw,
+      us_tn_CC_EPISODE.UPDT_USERID,
+      us_tn_CC_EPISODE.UPDT_DTM__raw,
+      us_tn_CC_EPISODE.ACTIVE_FLAG,
+      us_tn_CC_EPISODE.OFFENDER_TYPE_ID,
+      us_tn_CC_EPISODE.RELEASE_DATE__raw,
+      us_tn_CC_EPISODE.RISK_LEVEL_ID,
+      us_tn_CC_EPISODE.SUPERVISION_LEVEL_ID,
+      us_tn_CC_EPISODE.file_id,
+      us_tn_CC_EPISODE.is_deleted]
+    sorts: [us_tn_CC_EPISODE.CC_START_DATE__raw]
+    note_display: hover
+    note_text: "Community corrections (CC) episode table, keyed on CC_ID, conceptually parallel to the already-documented CS_EPISODE (the community supervision/DPP episode table) but structurally distinct — it carries its own start/end date pair and offender-type/risk-level lookups rather than CS_EPISODE's interview/review workflow columns.  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities (144,078 sample rows, the full initial dump): STATUS_ID takes exactly 2 values, 455551 (139,214 rows) and 455550 (4,864 rows); 455551's row count matches CC_END_DATE's populated count exactly, suggesting 455551 means \"closed\" and 455550 means \"active/open.\" The only 2 rows with a populated RELEASE_DATE, SUPERVISION_LEVEL_ID, and CHANGE_ID are both STATUS_ID 455550 rows with a CREATE_DTM of 2026-09-04 and RELEASE_DATE identical to CC_START_DATE — these look like anomalous or test records rather than representative data. OFFENDER_TYPE_ID and RISK_LEVEL_ID are empty on every row. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
+    listen: 
+      View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
+      US_TN_DOC: us_tn_OffenderName.OffenderID
+      US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
+    row: 174
+    col: 0
+    width: 24
+    height: 6
+
+  - name: CC_INTAKE_ASSIGNMENT
+    title: CC_INTAKE_ASSIGNMENT
+    explore: us_tn_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_tn_CC_INTAKE_ASSIGNMENT.primary_key,
+      us_tn_CC_INTAKE_ASSIGNMENT.INTAKE_ASSIGNMENT_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.AGENT_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.CC_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.PERSON_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.DOC_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.CC_SITE_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.ASSIGNED_FROM__raw,
+      us_tn_CC_INTAKE_ASSIGNMENT.ASSIGNED_TO__raw,
+      us_tn_CC_INTAKE_ASSIGNMENT.BEGIN_REASON_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.REASSIGNMENT_PERIOD_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.CHANGE_ID,
+      us_tn_CC_INTAKE_ASSIGNMENT.CREATE_USERID,
+      us_tn_CC_INTAKE_ASSIGNMENT.CREATE_DTM__raw,
+      us_tn_CC_INTAKE_ASSIGNMENT.UPDT_USERID,
+      us_tn_CC_INTAKE_ASSIGNMENT.UPDT_DTM__raw,
+      us_tn_CC_INTAKE_ASSIGNMENT.ACTIVE_FLAG,
+      us_tn_CC_INTAKE_ASSIGNMENT.file_id,
+      us_tn_CC_INTAKE_ASSIGNMENT.is_deleted]
+    sorts: [us_tn_CC_INTAKE_ASSIGNMENT.ASSIGNED_FROM__raw]
+    note_display: hover
+    note_text: "Assignment of a person's community corrections (CC) intake episode to an agent, tracking who is assigned to the case and over what date range — the CC_* analog of the already-documented CS_INTAKE_ASSIGNMENT (the community supervision/DPP analog), whose inferred column descriptions are reused here for the matching columns.  File description is Claude inference/placeholder, cross-referenced against CS_INTAKE_ASSIGNMENT (itself unconfirmed). TODO(TN-2078): confirm and expand.  Irregularities (2,650,871 sample rows, the full initial dump): all but 6 rows look like migration-generated placeholder data — CREATE_USERID and UPDT_USERID are the literal value \"2\" and CHANGE_ID is the literal value \"1\" on 2,650,865-2,650,868 of 2,650,871 rows. The remaining 6 rows are 3 matched pairs that together show a genuine reassignment workflow: for CC_ID values 108630, 25037, and 85622, one row has ACTIVE_FLAG \"N\" with a populated ASSIGNED_TO closing out an old assignment, and a second row (the only 3 rows with AGENT_ID, CC_SITE_ID, and BEGIN_REASON_ID populated) opens a new assignment at the same timestamp with a real CREATE_USERID/UPDT_USERID (46500, 47978, or 1558772) instead of the placeholder \"2\" — this pair is the clearest evidence in this batch for what a genuine (non-migration) row looks like. REASSIGNMENT_PERIOD_ID is empty on every row, matching the same finding on CS_INTAKE_ASSIGNMENT.REASSIGNMENT_PERIOD_ID. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
+    listen: 
+      View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
+      US_TN_DOC: us_tn_OffenderName.OffenderID
+      US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
+    row: 180
+    col: 0
+    width: 24
+    height: 6
+
   - name: CS_EPISODE
     title: CS_EPISODE
     explore: us_tn_raw_data
@@ -1472,13 +1547,50 @@
       us_tn_CS_EPISODE.is_deleted]
     sorts: [us_tn_CS_EPISODE.INTERVIEW_DATE__raw]
     note_display: hover
-    note_text: "Community supervision (\"DPP\" — Diversion/Probation/Parole) episode table, keyed on DPP_ID. Many other MiCase tables (IN_EPISODE, V4P_SUBJECT_ATTRIBUTE, V4P_RNA_ASSESSMENT, the CS_OMS_* family, PM_MOVEMENT_CODES, PM_INMATE_TRAFFIC_HISTORY added in this same batch, and others) reference DPP_ID as a foreign key to this table, which previously had no raw data config anywhere in this repo.  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities: only 1 sample row was available, and this file — like the other 5 new file tags in this same batch — has only ever been observed as a small incremental daily diff (first delivered 2026-09-02) rather than a full initial dump. Column population and PK uniqueness could not be meaningfully evaluated against a single row; DPP_ID is used as the primary key based on the strong external convention of every other table referencing it as CS_EPISODE's key, not on uniqueness verification here. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
+    note_text: "Community supervision (\"DPP\" — Diversion/Probation/Parole) episode table, keyed on DPP_ID. Many other MiCase tables (IN_EPISODE, V4P_SUBJECT_ATTRIBUTE, V4P_RNA_ASSESSMENT, the CS_OMS_* family, PM_MOVEMENT_CODES, PM_INMATE_TRAFFIC_HISTORY added in this same batch, and others) reference DPP_ID as a foreign key to this table, which previously had no raw data config anywhere in this repo.  One row per DPP_ID, holding only the episode's CURRENT state -- confirmed via full population query (991,075 rows = 991,075 distinct DPP_ID), 2026-11-23. Prior supervision-level values live only in CS_OMS_SUP_LEVEL_HIST, never duplicated here; see that table's file_description for the chaining mechanism and its own date-reliability caveats.  SUPERVISION_LEVEL_STARTDATE does NOT track the current level's own start despite its name -- 99.9% of rows (990,150/991,068) have it exactly equal to this row's own CREATE_DTM, i.e. it is effectively \"episode creation date\" and does not move when CS_OMS_SUP_LEVEL_HIST records a later level change. SUPERVISION_LEVEL_ENDDATE tracks episode CLOSURE, not the current level's own end: populated on 100% of CLOSE-status rows (917,947/917,947) versus 0.01% of ACTIVE-status rows (7/73,128), and always at or after the episode's last CS_OMS_SUP_LEVEL_HIST change event (95.9% strictly after, 4.0% same day). Build level-change timelines from CS_OMS_SUP_LEVEL_HIST.CREATE_DTM, not these two columns. Confirmed 2026-11-23.  Irregularities: CASE_TYPE, INTERVIEW_DATE, REVIEWER_ID, TRACKING_NUMBER, INTERVIEW_STATUS_ID, DATE_COMPLETED, DATE_RECEIVED, and LAST_CONTACT_DATE are entirely empty across all 991,075 rows (confirmed at full population scale, not just the original single-sample-row observation) -- MiCase does not appear to populate these for TN. ACTIVE_FLAG is \"Y\" on every row and is not useful for filtering. COURT_FIRST_NAME/COURT_LAST_NAME are sparsely populated (325/991,075, 0.03%), COURT_MIDDLE_NAME on 105, COURT_SUFFIX on 3; COURT_TITLE and COURT_DATE_OF_BIRTH remain fully empty. STATUS_ID resolves via LOOKUPS to exactly two values: 8333/CLS/\"CLOSE\" (917,947 rows) and 8332/ACT/\"ACTIVE\" (73,128 rows).  TODO(TN-2078): confirm and expand remaining unconfirmed fields (DPP_ID, DPP_NUMBER, CHANGE_ID, RELEASE_TYPE_ID, EPISODE_TYPE_ID, the user-id columns, CASE_TYPE and the other empty columns above, the ECC_* fields, the COURT_* fields). This is an initial MiCase transfer and may still be truncated, incomplete, or wrong."
     listen: 
       View Type: us_tn_OffenderName.view_type
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 174
+    row: 186
+    col: 0
+    width: 24
+    height: 6
+
+  - name: CS_INTAKE_ASSIGNMENT
+    title: CS_INTAKE_ASSIGNMENT
+    explore: us_tn_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_tn_CS_INTAKE_ASSIGNMENT.primary_key,
+      us_tn_CS_INTAKE_ASSIGNMENT.INTAKE_ASSIGNMENT_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.AGENT_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.DPP_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.ASSIGNED_FROM__raw,
+      us_tn_CS_INTAKE_ASSIGNMENT.ASSIGNED_TO__raw,
+      us_tn_CS_INTAKE_ASSIGNMENT.REASSIGNMENT_PERIOD_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.CHANGE_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.OFFICE_LOCATION_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.CREATE_USERID,
+      us_tn_CS_INTAKE_ASSIGNMENT.CREATE_DTM__raw,
+      us_tn_CS_INTAKE_ASSIGNMENT.UPDT_DTM__raw,
+      us_tn_CS_INTAKE_ASSIGNMENT.UPDT_USERID,
+      us_tn_CS_INTAKE_ASSIGNMENT.ACTIVE_FLAG,
+      us_tn_CS_INTAKE_ASSIGNMENT.DOC_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.PERSON_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.BEGIN_REASON_ID,
+      us_tn_CS_INTAKE_ASSIGNMENT.file_id,
+      us_tn_CS_INTAKE_ASSIGNMENT.is_deleted]
+    sorts: [us_tn_CS_INTAKE_ASSIGNMENT.ASSIGNED_FROM__raw]
+    note_display: hover
+    note_text: "Assignment of a person's DPP (probation/parole) intake episode to a supervision agent, tracking who is assigned to the case and over what date range.  File description is Claude inference/placeholder. TODO(TN-2078): confirm and expand.  Irregularities (75,285 sample rows): ASSIGNED_TO and REASSIGNMENT_PERIOD_ID are empty on every row; BEGIN_REASON_ID and CHANGE_ID are populated on only 2 rows each; ACTIVE_FLAG is \"Y\" on every row. OFFICE_LOCATION_ID (FK to CS_OFFICE_LOCATION) references a table with no raw data config anywhere in this repo. This is an initial MiCase transfer and may be truncated, incomplete, or wrong."
+    listen: 
+      View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
+      US_TN_DOC: us_tn_OffenderName.OffenderID
+      US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
+    row: 192
     col: 0
     width: 24
     height: 6
@@ -1549,7 +1661,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 180
+    row: 198
     col: 0
     width: 24
     height: 6
@@ -1600,7 +1712,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 186
+    row: 204
     col: 0
     width: 24
     height: 6
@@ -1656,7 +1768,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 192
+    row: 210
     col: 0
     width: 24
     height: 6

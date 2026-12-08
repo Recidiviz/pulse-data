@@ -35,8 +35,12 @@ _QUERY_TEMPLATE = """
     FROM `{project_id}.{sessions_dataset}.supervision_level_raw_text_sessions_materialized`
     WHERE state_code = 'US_TN' 
         AND supervision_level = 'LIMITED'
-        -- restrict to sessions with the raw-text level for the 2025 policy
-        AND supervision_level_raw_text = '8TR'
+        -- restrict to sessions with the raw-text level for the 2025 policy.
+        -- "8TR" is the legacy TOMIS 1 code; "IOT" is the MiCase (TOMIS 2.0) code for
+        -- the same level.
+        -- TODO(TN-1947): remove the "8TR" legacy TOMIS 1 code once US_TN is fully
+        -- migrated to MiCase.
+        AND supervision_level_raw_text IN ('8TR', 'IOT')
         /* Filter out CR supervision-level session starts that are coming immediately
         after an existing CR session. This is done to handle cases in which a person has
         back-to-back sessions at 'LIMITED' supervision, which can happen when the raw-

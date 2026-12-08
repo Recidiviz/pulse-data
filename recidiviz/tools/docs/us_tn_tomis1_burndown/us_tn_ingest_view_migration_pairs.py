@@ -31,7 +31,7 @@ does not prescribe which; that judgment call belongs to whoever adds the view.
 US_TN_INGEST_VIEW_MIGRATION_PAIRS: dict[str, list[str] | None] = {
     "ProgramAssignment": None,
     "AssignedStaff": ["AssignedStaff_v2"],
-    "AssignedStaffSupervisionPeriod_v2": None,
+    "AssignedStaffSupervisionPeriod_v2": ["AssignedStaffSupervisionPeriod_v3"],
     "CAFScoreAssessment": None,
     "DisciplinaryIncarcerationIncident": ["DisciplinaryIncarcerationIncident_v2"],
     "InferredViolations": ["InferredViolations_v2"],
