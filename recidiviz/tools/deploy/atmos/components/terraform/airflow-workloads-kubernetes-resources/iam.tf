@@ -36,6 +36,8 @@ locals {
     "roles/logging.logWriter",
     # The EOMIS writeback entrypoint lists Cloud Run job executions.
     "roles/run.viewer",
+    # ReportAirflowEnvironmentAgeEntrypoint lists Composer environments.
+    "roles/composer.user",
   ]
 }
 
