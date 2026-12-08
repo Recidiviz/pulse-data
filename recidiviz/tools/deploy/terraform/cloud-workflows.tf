@@ -86,11 +86,18 @@ resource "google_workflows_workflow" "tennessee_transfer_caf_scores_to_ingest" {
   region          = var.us_central_region
   service_account = google_service_account.cloud_workflows.id
   call_log_level  = "LOG_ALL_CALLS"
-  user_env_vars = {
-    DB_INSTANCE_NAME = module.persistence_database_cmek.instance_name
-    # We redirect the output to a dedicated bucket in staging so we don't affect actual ingested data
-    # but can still test that this flow works and monitor its output when needed
-    OUTPUT_BUCKET_NAME = var.project_id == "recidiviz-123" ? module.state_direct_ingest_buckets_and_accounts["US_TN"].primary_ingest_bucket_name : module.us-tn-persistence-redirect[0].name
-  }
+  user_env_vars = merge(
+    {
+      DB_INSTANCE_NAME = module.persistence_database_cmek.instance_name
+      # We redirect the output to a dedicated bucket in staging so we don't affect actual ingested data
+      # but can still test that this flow works and monitor its output when needed
+      OUTPUT_BUCKET_NAME = var.project_id == "recidiviz-123" ? module.state_direct_ingest_buckets_and_accounts["US_TN"].primary_ingest_bucket_name : module.us-tn-persistence-redirect[0].name
+    },
+    # Prod also exports a copy to staging's US_TN ingest bucket, so staging ingests the
+    # same forms as prod. Staging's apply grants the write, in cloud-storage.tf.
+    var.project_id == "recidiviz-123" ? {
+      STAGING_OUTPUT_BUCKET_NAME = "recidiviz-staging-direct-ingest-state-us-tn"
+    } : {},
+  )
   source_contents = file("${local.cloud_workflows_repo_path}/tennessee_transfer_caf_data_to_ingest.yaml")
 }

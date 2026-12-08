@@ -792,6 +792,32 @@ module "us-tn-persistence-redirect" {
   data_classification = "restricted"
 }
 
+locals {
+  # Cloud SQL writes an export as the instance's own service agent. This is
+  # prod-persistence-data-cmek's (module.persistence_database_cmek in recidiviz-123),
+  # read from `gcloud sql instances describe prod-persistence-data-cmek --project
+  # recidiviz-123`. Staging's apply can't read prod's module outputs, so update this
+  # if that instance is recreated.
+  us_tn_prod_persistence_sql_service_agent = "p688733534196-u7kmdj@gcp-sa-cloud-sql.iam.gserviceaccount.com"
+  # Must match file_name in cloud_workflows/tennessee_transfer_caf_data_to_ingest.yaml.
+  us_tn_caf_export_object = "front_end_classification_scores.csv"
+}
+
+# Prod's nightly tennessee-transfer-caf-scores-to-ingest workflow also exports its
+# file to staging's US_TN ingest bucket, which moves it on arrival.
+resource "google_storage_bucket_iam_member" "us-tn-prod-caf-export-staging-writer" {
+  count = var.project_id == "recidiviz-staging" ? 1 : 0
+
+  bucket = module.state_direct_ingest_buckets_and_accounts["US_TN"].primary_ingest_bucket_name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${local.us_tn_prod_persistence_sql_service_agent}"
+  # Limits the grant to the export's one object, so it can't add other US_TN raw files.
+  condition {
+    title      = "CAF export object only"
+    expression = "resource.name == \"projects/_/buckets/${module.state_direct_ingest_buckets_and_accounts["US_TN"].primary_ingest_bucket_name}/objects/${local.us_tn_caf_export_object}\""
+  }
+}
+
 # Staging target for the dashboards' nightly US_MI Classification export, so
 # staging never adds files to real ingest. Production exports to the US_MI
 # ingest bucket instead.

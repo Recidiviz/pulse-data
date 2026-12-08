@@ -22,9 +22,11 @@ at the file's upload datetime. A SELECT that disagrees with the config by one
 column shifts every later value into the wrong column without raising an error.
 """
 import datetime
+import os
 import re
 import unittest
 
+import recidiviz.tools.deploy as deploy_pkg
 from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.raw_data.raw_file_configs import (
     DirectIngestRawFileConfig,
@@ -36,6 +38,25 @@ _WORKFLOW_PATH = "recidiviz/cloud_workflows/tennessee_transfer_caf_data_to_inges
 _FILE_TAG = "front_end_classification_scores"
 _SELECT_CLAUSE_REGEX = re.compile(r"SELECT (.*?) FROM us_tn_caf_edits", re.DOTALL)
 _QUOTED_COLUMN_REGEX = re.compile(r'"([^"]+)"')
+
+_TERRAFORM_DIR = os.path.join(os.path.dirname(deploy_pkg.__file__), "terraform")
+_WORKFLOWS_TF_PATH = os.path.join(_TERRAFORM_DIR, "cloud-workflows.tf")
+_STORAGE_TF_PATH = os.path.join(_TERRAFORM_DIR, "cloud-storage.tf")
+_WORKFLOW_FILE_NAME_REGEX = re.compile(r'- file_name: "([^"]+)"')
+_WORKFLOW_STAGING_ENV_VAR_REGEX = re.compile(r'sys\.get_env\("([A-Z_]+)", ""\)')
+_PROD_ONLY_ENV_VAR_REGEX = re.compile(
+    r'var\.project_id == "recidiviz-123" \? \{\s*([A-Z_]+) = "([^"]+)"'
+)
+_STAGING_GRANT_OBJECT_REGEX = re.compile(r'us_tn_caf_export_object = "([^"]+)"')
+
+
+def _search_file(path: str, regex: re.Pattern[str]) -> tuple[str, ...]:
+    """Returns the capture groups of regex's first match in the file at path."""
+    with open(path, encoding="utf-8") as f:
+        match = regex.search(f.read())
+    if match is None:
+        raise ValueError(f"Found no match for [{regex.pattern}] in [{path}].")
+    return match.groups()
 
 
 def _selected_columns() -> list[str]:
@@ -107,4 +128,34 @@ class TestTennesseeTransferCafDataToIngest(unittest.TestCase):
 
         self.assertEqual(
             ["state_code"], sorted(model_columns - set(_selected_columns()))
+        )
+
+
+class TestTennesseeTransferCafDataToStaging(unittest.TestCase):
+    """Tests that prod's copy of the export reaches staging. Both ways this breaks are
+    silent: the staging step is skipped, or staging denies the write."""
+
+    def test_workflow_reads_the_env_var_prod_sets(self) -> None:
+        # The workflow skips the staging copy when this variable is unset.
+        self.assertEqual(
+            ("STAGING_OUTPUT_BUCKET_NAME",),
+            _search_file(_WORKFLOW_PATH, _WORKFLOW_STAGING_ENV_VAR_REGEX),
+        )
+        self.assertEqual(
+            (
+                "STAGING_OUTPUT_BUCKET_NAME",
+                "recidiviz-staging-direct-ingest-state-us-tn",
+            ),
+            _search_file(_WORKFLOWS_TF_PATH, _PROD_ONLY_ENV_VAR_REGEX),
+        )
+
+    def test_exported_object_is_the_one_staging_grants(self) -> None:
+        # Staging's grant covers this one object name.
+        self.assertEqual(
+            ("front_end_classification_scores.csv",),
+            _search_file(_WORKFLOW_PATH, _WORKFLOW_FILE_NAME_REGEX),
+        )
+        self.assertEqual(
+            ("front_end_classification_scores.csv",),
+            _search_file(_STORAGE_TF_PATH, _STAGING_GRANT_OBJECT_REGEX),
         )

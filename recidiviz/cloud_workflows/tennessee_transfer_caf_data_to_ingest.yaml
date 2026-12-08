@@ -6,7 +6,12 @@ main:
           - project: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
           - instance: ${sys.get_env("DB_INSTANCE_NAME")}
           - database_name: "postgres"
-          - file_uri: '${"gs://" + sys.get_env("OUTPUT_BUCKET_NAME") + "/front_end_classification_scores.csv" }'
+          - file_name: "front_end_classification_scores.csv"
+          # Set only in prod, which also sends staging a copy of its export, since
+          # staging's own database holds test forms.
+          - staging_output_bucket_name: ${sys.get_env("STAGING_OUTPUT_BUCKET_NAME", "")}
+          - export_query: >-
+              SELECT "OFFENDERID", "ClassificationType", "ClassificationFormType", "LastClassificationDate", "AssessmentDate", "TrusteeFlag", "Question1", "Question1_notes", "Question2", "Question2_notes", "Question3", "Question3_notes", "Question4", "Question4_notes", "Question5", "Question5_notes", "Question6", "Question6_notes", "Question7", "Question7_notes", "DateOfApprovalAndEntry_CAF", "Trustee_Question1", "Trustee_Question2", "Trustee_Question3", "Trustee_Question4", "Trustee_Question5", "Trustee_Question6", "Trustee_Question7", "Trustee_Question8", "Trustee_Question9", "Trustee_Question10", "Trustee_Question11", "Trustee_Question12", "Trustee_Question13", "DateOfApprovalAndEntry_Trustee", "OverallScore", "ScoredCustodyLevel", "CounselorRecommendedOverride", "CounselorRecommendedCustodyLevel", "FinalOverrideCode", "FinalCustodyLevel", "TrusteeApprovedOrDenied", "TrusteeEligible", "TrusteeDenialReasons", "Warden_TrusteeSignaturesAcquired", "Warden_TrusteeSignaturesAcquiredDate", "ContractMonitor_TrusteeSignaturesAcquired", "ContractMonitor_TrusteeSignaturesAcquiredDate", "AC_TrusteeSignaturesAcquired", "AC_TrusteeSignaturesAcquiredDate", "ChiefCounselorFinalizingForm", "TrusteeChecklistComplete", "DateOfFinalApprovalAndEntry", "LastModifiedBy", "LastModifiedDate", "UpdatedFields", "SummaryTrusteeEverConvictedOfFirstDegreeMurder", "SummaryTrusteeServingLifeSentence", "SummaryTrusteeMoreThan10YearRemaining", "SummaryTrusteeAllNoTrusteeCompleted", "TrusteeFormVersion", "Trustee_Has10YearsOrLessRemaining", "Trustee_NotConvictedOfFirstDegreeMurder", "Trustee_NotServingForSexualOffense", "Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody", "Trustee_NotOnClinicalAlertStatus", "Trustee_NotOnLevelOfCare3Or4Or5", "Trustee_NoViolentFelonyConvictionPast5YearsIncarceration", "Trustee_NoEscapeFromMediumCloseMaxPast10Years", "Trustee_NoEscapeFromLowTrusteePast5Years", "Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years", "Trustee_NoDetainersOrWarrants", "Trustee_NoPendingFelonyCharges", "Trustee_NoPendingImmigrationActions", "Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo", "Trustee_NotScoredHighForViolence", "Trustee_Has7YearsOrLessRemaining", "TrusteeOutcome", "TrusteeAnnexOutcome", "TrusteeDenialNotes", "TrusteeNotesForWarden", "Warden_TrusteeApproved", "Warden_AnnexApproved", "ContractMonitor_TrusteeApproved", "AC_TrusteeApproved" FROM us_tn_caf_edits WHERE "LastModifiedDate" > NOW() - INTERVAL '3 DAY';
     - export_cloud_sql_to_csv:
         call: googleapis.sqladmin.v1beta4.instances.export
         args:
@@ -15,11 +20,28 @@ main:
           body:
             exportContext:
               fileType: "CSV"
-              uri: ${file_uri}
+              uri: '${"gs://" + sys.get_env("OUTPUT_BUCKET_NAME") + "/" + file_name}'
               databases: ${database_name}
               csvExportOptions:
-                selectQuery: >-
-                  SELECT "OFFENDERID", "ClassificationType", "ClassificationFormType", "LastClassificationDate", "AssessmentDate", "TrusteeFlag", "Question1", "Question1_notes", "Question2", "Question2_notes", "Question3", "Question3_notes", "Question4", "Question4_notes", "Question5", "Question5_notes", "Question6", "Question6_notes", "Question7", "Question7_notes", "DateOfApprovalAndEntry_CAF", "Trustee_Question1", "Trustee_Question2", "Trustee_Question3", "Trustee_Question4", "Trustee_Question5", "Trustee_Question6", "Trustee_Question7", "Trustee_Question8", "Trustee_Question9", "Trustee_Question10", "Trustee_Question11", "Trustee_Question12", "Trustee_Question13", "DateOfApprovalAndEntry_Trustee", "OverallScore", "ScoredCustodyLevel", "CounselorRecommendedOverride", "CounselorRecommendedCustodyLevel", "FinalOverrideCode", "FinalCustodyLevel", "TrusteeApprovedOrDenied", "TrusteeEligible", "TrusteeDenialReasons", "Warden_TrusteeSignaturesAcquired", "Warden_TrusteeSignaturesAcquiredDate", "ContractMonitor_TrusteeSignaturesAcquired", "ContractMonitor_TrusteeSignaturesAcquiredDate", "AC_TrusteeSignaturesAcquired", "AC_TrusteeSignaturesAcquiredDate", "ChiefCounselorFinalizingForm", "TrusteeChecklistComplete", "DateOfFinalApprovalAndEntry", "LastModifiedBy", "LastModifiedDate", "UpdatedFields", "SummaryTrusteeEverConvictedOfFirstDegreeMurder", "SummaryTrusteeServingLifeSentence", "SummaryTrusteeMoreThan10YearRemaining", "SummaryTrusteeAllNoTrusteeCompleted", "TrusteeFormVersion", "Trustee_Has10YearsOrLessRemaining", "Trustee_NotConvictedOfFirstDegreeMurder", "Trustee_NotServingForSexualOffense", "Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody", "Trustee_NotOnClinicalAlertStatus", "Trustee_NotOnLevelOfCare3Or4Or5", "Trustee_NoViolentFelonyConvictionPast5YearsIncarceration", "Trustee_NoEscapeFromMediumCloseMaxPast10Years", "Trustee_NoEscapeFromLowTrusteePast5Years", "Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years", "Trustee_NoDetainersOrWarrants", "Trustee_NoPendingFelonyCharges", "Trustee_NoPendingImmigrationActions", "Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo", "Trustee_NotScoredHighForViolence", "Trustee_Has7YearsOrLessRemaining", "TrusteeOutcome", "TrusteeAnnexOutcome", "TrusteeDenialNotes", "TrusteeNotesForWarden", "Warden_TrusteeApproved", "Warden_AnnexApproved", "ContractMonitor_TrusteeApproved", "AC_TrusteeApproved" FROM us_tn_caf_edits WHERE "LastModifiedDate" > NOW() - INTERVAL '3 DAY';
+                selectQuery: ${export_query}
         result: exportResponse
+    - check_for_staging_copy:
+        switch:
+          - condition: ${staging_output_bucket_name == ""}
+            return: ${exportResponse}
+    # Runs after the prod export, so a failure here leaves prod's file in place.
+    - export_cloud_sql_to_staging_csv:
+        call: googleapis.sqladmin.v1beta4.instances.export
+        args:
+          project: ${project}
+          instance: ${instance}
+          body:
+            exportContext:
+              fileType: "CSV"
+              uri: '${"gs://" + staging_output_bucket_name + "/" + file_name}'
+              databases: ${database_name}
+              csvExportOptions:
+                selectQuery: ${export_query}
+        result: stagingExportResponse
     - finish:
         return: ${exportResponse}
