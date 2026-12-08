@@ -116,7 +116,7 @@ jobs:
 
   bigquery-view-graph-validation:
     name: BigQuery View Graph Validation
-    runs-on: runs-on=${{github.run_id}}/runner=x64/cpu=4
+    runs-on: runs-on=${{github.run_id}}/runner=x64/cpu=4/ram=16
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@ab7a9404c0f3da075243ca237b5fac12c98deaa5 # v2.19.3
