@@ -191,6 +191,20 @@ class TestLoadStateConditions(unittest.TestCase):
                         ArizonaOffenseCategory.CLASS_3,
                     ],
                 ),
+                "attachment_d_85_pct": FieldCondition(
+                    field="statute",
+                    operator=ConditionOperator.IN,
+                    value=[
+                        "13-1103",
+                        "13-1104",
+                        "13-1105",
+                        "13-1206",
+                        "13-1207",
+                        "13-1406",
+                        "13-1406.01",
+                        "13-1904",
+                    ],
+                ),
             },
             load_state_conditions(StateCode.US_AZ),
         )

@@ -17,3 +17,23 @@ flat_time:
 # input layer carries it.
 two_thirds_parole:
   offense_category: { in: [CLASS_2, CLASS_3] }
+
+# An offense that Department Order 1002, Attachment D, keeps in prison until
+# 85% of the term is served: first and second degree murder, manslaughter,
+# sexual assault, sexual assault of a spouse, armed robbery, and dangerous or
+# riot-inciting assault by a prisoner. The order is policy, not statute, so
+# preparatory offenses and enhancements do not take an offense off the list.
+# TODO(OBT-56088): ACIS marks these sentences with a violent crime flag, which
+# the macro reads instead of the statute. Read the flag once the input layer
+# carries it.
+attachment_d_85_pct:
+  statute:
+    in:
+      - "13-1103"
+      - "13-1104"
+      - "13-1105"
+      - "13-1206"
+      - "13-1207"
+      - "13-1406"
+      - "13-1406.01"
+      - "13-1904"

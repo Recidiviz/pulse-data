@@ -14,7 +14,7 @@ use_calendar_term_conversion: true
 # The days in 1 through 12 months as the Time Comp Handbook's table gives
 # them. Terms still convert by the calendar; the table turns the leftover
 # months into days when the term is divided for the community supervision
-# term.
+# term, and counts the term for the 85% date as the 85% chart does.
 months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
 
 # Release credits accrue on every day served, jail credit included, so a term
@@ -83,6 +83,20 @@ projected_dates:
       Sentence Expiration Date (SED): the full term counted from the SBD.
     formula: sentence_begin_date + unadjusted_max_days
 
+  eighty_five_percent_date:
+    description: >-
+      85% date: the SBD plus 85% of the term, with the term counted as the
+      85% chart counts it, 365-day years plus the months table, and a half
+      day rounded up as the chart and the Lesson 8 answer keys round.
+      Department Order 1002, Attachment D, keeps a person with one of its
+      offenses in prison until this date, so it is their earliest temporary
+      release.
+    when:
+      is_temporary_release_eligible: true
+      sentence_condition_key:
+        condition: attachment_d_85_pct
+    formula: sentence_begin_date + floor(unadjusted_max_days_by_table * 0.85 + 0.5)
+
   earned_release_credit_date_without_temporary_release:
     description: >-
       Earned Release Credit Date (ERCD) when the person is not released early
@@ -96,10 +110,16 @@ projected_dates:
       credit before the ERCD, to community supervision when the court imposed
       it and to absolute discharge when the court waived it. Release credits
       stop at release, so this date is 90 times 6/7, or 77 days, before the
-      ERCD computed without temporary release.
+      ERCD computed without temporary release. An Attachment D offense is
+      held to its 85% date when that comes later.
     when:
       is_temporary_release_eligible: true
     formula: earned_release_credit_date_without_temporary_release - 77
+    floor:
+      date: eighty_five_percent_date
+      when:
+        sentence_condition_key:
+          condition: attachment_d_85_pct
     release_day_shift: NEXT_WORKDAY
 
   # TODO(OBT-56088): Whether community supervision follows the prison term is a
@@ -117,20 +137,37 @@ projected_dates:
     formula: temporary_release_date
     release_day_shift: NEXT_WORKDAY
 
+  # The rule for a person not eligible for temporary release comes first, so
+  # the 85% rule reads the temporary release and 85% dates only when they
+  # exist.
   earned_release_credit_date:
-    - name: earned_release_credit_date_after_temporary_release
-      description: >-
-        Earned Release Credit Date (ERCD) with temporary release: 90 days after
-        the TR date.
-      when:
-        is_temporary_release_eligible: true
-      formula: temporary_release_date + 90
     - name: earned_release_credit_date_served_in_prison
       description: >-
         Earned Release Credit Date (ERCD) for a person not eligible for
         temporary release, who serves to the ERCD computed without it.
+      when:
+        is_temporary_release_eligible: false
       formula: earned_release_credit_date_without_temporary_release
       release_day_shift: PREVIOUS_WORKDAY
+    - name: earned_release_credit_date_at_eighty_five_percent
+      description: >-
+        Earned Release Credit Date (ERCD) for an Attachment D offense released
+        on its 85% date, which floats with that date: the SED less the release
+        credits earned up to the 85% date, one for every six days served. The
+        days from the 85% date to this date, fewer than the usual 90, are the
+        temporary release. When the 85% date comes before the usual TR date,
+        the usual rule below applies instead.
+      when:
+        sentence_condition_key:
+          condition: attachment_d_85_pct
+        temporary_release_date:
+          equals: eighty_five_percent_date
+      formula: sentence_expiration_date - floor((eighty_five_percent_date - sentence_begin_date) / 6 + 0.5)
+    - name: earned_release_credit_date_after_temporary_release
+      description: >-
+        Earned Release Credit Date (ERCD) with temporary release: 90 days after
+        the TR date.
+      formula: temporary_release_date + 90
 
   absolute_discharge_date:
     description: >-
