@@ -9,6 +9,7 @@ input_columns:
   ClassificationTypeDesc: STRING
   ScoreSheetTypeId: STRING
   AssessmentDate: STRING
+  DecisionDate: STRING
   score: STRING
   section_one_score: STRING
   section_two_score: STRING
@@ -28,14 +29,14 @@ output:
       - StateAssessment:
           external_id: ClassificationId
           assessment_date: AssessmentDate
-          # IX records no approval step; a completed RSLS took effect on its
-          # AssessmentDate.
+          # A completed RSLS takes effect when its security level record is
+          # approved.
           assessment_decision:
             $conditional:
               - $if:
                   $not_null: AssessmentDate
                 $then: $literal_enum(StateAssessmentDecision.APPROVED)
-          assessment_decision_date: AssessmentDate
+          assessment_decision_date: DecisionDate
           conducting_staff_external_id: AdministrativeDutyOfficerId
           conducting_staff_external_id_type:
             $conditional:
@@ -89,7 +90,7 @@ output:
           assessment_override_level:
             $conditional:
               - $if:
-                  $not_null: OverrideReason
+                  $not_null: OverrideSecurityLevel
                 $then:
                   $enum_mapping:
                     $raw_text: OverrideSecurityLevel

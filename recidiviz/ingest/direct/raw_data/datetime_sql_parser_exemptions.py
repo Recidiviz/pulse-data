@@ -70,6 +70,7 @@ DATETIME_PARSER_EXEMPTIONS_FILES_REFERENCED_IN_INGEST_VIEWS_AND_DOWNSTREAM_VIEWS
         "bop_BOPHearingType": ["InsertDate", "UpdateDate"],
         "bop_BOPVoteResult": ["InsertDate", "UpdateDate"],
         "bop_BOPVoteValue": ["InsertDate", "UpdateDate"],
+        "clsf_OffenderSecurityLevelAct": ["InsertDate", "UpdateDate"],
         "com_Transfer": [
             "ApprovedDate",
             "CancellationDate",
@@ -874,7 +875,6 @@ DATETIME_PARSER_EXEMPTIONS_FILES_REFERENCED_IN_DOWNSTREAM_VIEWS_ONLY: dict[
         "ParoleHousing": ["ADDREFFECTIVEDATE", "ADDRENDDATE"],
     },
     StateCode.US_IX: {
-        "clsf_OffenderSecurityLevelAct": ["InsertDate", "UpdateDate"],
         "com_PSIReport": [
             "ApprovedDate",
             "AssignedDate",
