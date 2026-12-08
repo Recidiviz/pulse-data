@@ -33,6 +33,7 @@ from recidiviz.sentence_calculator.models.conditions import (
     AllOf,
     AnyOf,
     ConditionOperator,
+    DateReference,
     FieldCondition,
 )
 from recidiviz.sentence_calculator.models.inputs import Person, TermType
@@ -1262,6 +1263,69 @@ term_multipliers:
             schema["$defs"]["credit_rate"]["properties"]["unit"]["enum"],
         )
 
+    def test_parse_projected_date_condition_comparing_dates(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_date_condition.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertEqual(
+            ProjectedDateCondition(
+                values_condition=FieldCondition(
+                    field="max_ped",
+                    operator=ConditionOperator.BEFORE,
+                    value=DateReference(name="expiration_date", days_offset=-365),
+                ),
+                sentence_condition=None,
+            ),
+            regime.projected_dates["release_date"][0].when,
+        )
+        self.assertEqual([], regime.person_condition_field_names)
+        self.assertEqual(
+            ["expiration_date", "release_date"],
+            regime.projected_date_evaluation_order,
+        )
+
+    def test_parse_projected_date_condition_comparing_an_unknown_date(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[release_date\] entry "
+            r"\[early_release\]\. The condition on field \[max_ped\] compares against "
+            r"\[parole_date\], which is not a date conditions here can compare "
+            r"against\. Dates they can compare against: "
+            r"\['aggregate_with_latest_ped_start_date', 'expiration_date', 'max_ped', "
+            r"'release_date'\]\.$",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_date_condition_unknown.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
+                shared_conditions={},
+            )
+
+    def test_parse_malformed_date_comparison_fails_schema(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"'before': 'expiration_date minus 365'.* is not valid under any of "
+            r"the given schemas",
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_date_condition_malformed.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
+                shared_conditions={},
+            )
+
 
 class TestLawRegimeValidation(unittest.TestCase):
     """Tests for the cross-field validation in LawRegime.__attrs_post_init__."""
@@ -1661,9 +1725,9 @@ class TestLawRegimeValidation(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             r"^Law regime \[TEST_REGIME\] has projected dates that depend on each "
-            r"other in a cycle, where each date's formula or floor uses the next: "
-            r"\[release_date -> release_date\]\. Change the "
-            r"formulas or floors so no date depends on itself\.$",
+            r"other in a cycle, where each date's formula, floor, or conditions use "
+            r"the next: \[release_date -> release_date\]\. Change the formulas, "
+            r"floors, or conditions so no date depends on itself\.$",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -1680,13 +1744,50 @@ class TestLawRegimeValidation(unittest.TestCase):
                 },
             )
 
+    def test_condition_on_own_date(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Law regime \[TEST_REGIME\] has projected dates that depend on each "
+            r"other in a cycle, where each date's formula, floor, or conditions use "
+            r"the next: \[release_date -> release_date\]\. Change the formulas, "
+            r"floors, or conditions so no date depends on itself\.$",
+        ):
+            _law_regime(
+                term_multipliers=[],
+                credit_rates=[],
+                credit_caps=[],
+                projected_dates={
+                    "release_date": [
+                        DateFormulaRule(
+                            name="release_date",
+                            description="Release once the adjusted max term is served",
+                            when=ProjectedDateCondition(
+                                values_condition=FieldCondition(
+                                    field="max_ped",
+                                    operator=ConditionOperator.BEFORE,
+                                    value=DateReference(
+                                        name="release_date", days_offset=0
+                                    ),
+                                ),
+                                sentence_condition=None,
+                            ),
+                            formula="earliest_start_date + adjusted_max_days",
+                            floor=None,
+                            release_day_shift=ReleaseDayShiftDirection.NONE,
+                            statute=None,
+                        )
+                    ]
+                },
+            )
+
     def test_formulas_in_a_cycle(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
             r"^Law regime \[TEST_REGIME\] has projected dates that depend on each "
-            r"other in a cycle, where each date's formula or floor uses the next: "
-            r"\[release_date -> parole_eligibility_date -> release_date\]\. Change "
-            r"the formulas or floors so no date depends on itself\.$",
+            r"other in a cycle, where each date's formula, floor, or conditions use "
+            r"the next: \[release_date -> parole_eligibility_date -> release_date\]\. "
+            r"Change the formulas, floors, or conditions so no date depends on "
+            r"itself\.$",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -1714,9 +1815,10 @@ class TestLawRegimeValidation(unittest.TestCase):
         with self.assertRaisesRegex(
             ValueError,
             r"^Law regime \[TEST_REGIME\] has projected dates that depend on each "
-            r"other in a cycle, where each date's formula or floor uses the next: "
-            r"\[release_date -> parole_eligibility_date -> release_date\]\. Change "
-            r"the formulas or floors so no date depends on itself\.$",
+            r"other in a cycle, where each date's formula, floor, or conditions use "
+            r"the next: \[release_date -> parole_eligibility_date -> release_date\]\. "
+            r"Change the formulas, floors, or conditions so no date depends on "
+            r"itself\.$",
         ):
             _law_regime(
                 term_multipliers=[],
@@ -1867,6 +1969,56 @@ class TestPersonConditionFieldNames(unittest.TestCase):
             regime.person_condition_field_names,
         )
         self.assertEqual(["offense_group"], regime.sentence_condition_field_names)
+
+    def test_compared_projected_dates_are_left_out(self) -> None:
+        regime = _law_regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            projected_dates={
+                "expiration_date": [
+                    _date_rule(
+                        name="expiration_date",
+                        formula="earliest_start_date + adjusted_max_days",
+                        floor=None,
+                    )
+                ],
+                "release_date": [
+                    DateFormulaRule(
+                        name="release_date",
+                        description="Release 90 days early for an eligible person "
+                        "whose parole eligibility comes a year before expiration",
+                        when=ProjectedDateCondition(
+                            values_condition=AllOf(
+                                conditions=[
+                                    FieldCondition(
+                                        field="max_ped",
+                                        operator=ConditionOperator.BEFORE,
+                                        value=DateReference(
+                                            name="expiration_date", days_offset=-365
+                                        ),
+                                    ),
+                                    FieldCondition(
+                                        field="is_temporary_release_eligible",
+                                        operator=ConditionOperator.EQUALS,
+                                        value=True,
+                                    ),
+                                ]
+                            ),
+                            sentence_condition=None,
+                        ),
+                        formula="expiration_date - 90",
+                        floor=None,
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
+                        statute=None,
+                    )
+                ],
+            },
+        )
+
+        self.assertEqual(
+            ["is_temporary_release_eligible"], regime.person_condition_field_names
+        )
 
 
 class TestSentenceConditionFieldNames(unittest.TestCase):
@@ -2095,6 +2247,48 @@ class TestProjectedDateEvaluationOrder(unittest.TestCase):
 
         self.assertEqual(
             ["parole_eligibility_date", "release_date", "mandatory_release_date"],
+            regime.projected_date_evaluation_order,
+        )
+
+    def test_dates_come_after_the_dates_their_conditions_compare(self) -> None:
+        regime = _law_regime(
+            term_multipliers=[],
+            credit_rates=[],
+            credit_caps=[],
+            projected_dates={
+                "release_date": [
+                    DateFormulaRule(
+                        name="release_date",
+                        description="Release 90 days early when parole eligibility "
+                        "comes a year before expiration",
+                        when=ProjectedDateCondition(
+                            values_condition=FieldCondition(
+                                field="max_ped",
+                                operator=ConditionOperator.BEFORE,
+                                value=DateReference(
+                                    name="expiration_date", days_offset=-365
+                                ),
+                            ),
+                            sentence_condition=None,
+                        ),
+                        formula="earliest_start_date + adjusted_max_days - 90",
+                        floor=None,
+                        release_day_shift=ReleaseDayShiftDirection.NONE,
+                        statute=None,
+                    )
+                ],
+                "expiration_date": [
+                    _date_rule(
+                        name="expiration_date",
+                        formula="earliest_start_date + unadjusted_max_days",
+                        floor=None,
+                    )
+                ],
+            },
+        )
+
+        self.assertEqual(
+            ["expiration_date", "release_date"],
             regime.projected_date_evaluation_order,
         )
 

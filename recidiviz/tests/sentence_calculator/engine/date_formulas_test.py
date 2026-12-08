@@ -30,6 +30,7 @@ from recidiviz.sentence_calculator.engine.date_formulas import (
 from recidiviz.sentence_calculator.models.conditions import (
     AllOf,
     ConditionOperator,
+    DateReference,
     FieldCondition,
 )
 from recidiviz.sentence_calculator.models.inputs import (
@@ -870,6 +871,175 @@ class TestEvaluateDateFormulas(unittest.TestCase):
         )["release_date"]
 
         self.assertEqual("default_release_date", release_date.rule_name)
+
+    def test_condition_comparing_two_dates_picks_the_rule(self) -> None:
+        """The expiration date is 2028-04-01 and max_ped is 2026-04-19, which is
+        before the expiration date less 700 days but not less 720."""
+
+        def regime_with_offset(days_before_expiration: int) -> LawRegime:
+            # release_date is listed before the date its condition compares.
+            return _regime(
+                {
+                    "release_date": [
+                        _date_rule(
+                            name="early_release",
+                            when=ProjectedDateCondition(
+                                values_condition=FieldCondition(
+                                    field="max_ped",
+                                    operator=ConditionOperator.BEFORE,
+                                    value=DateReference(
+                                        name="projected_expiration_date",
+                                        days_offset=-days_before_expiration,
+                                    ),
+                                ),
+                                sentence_condition=None,
+                            ),
+                            formula="projected_expiration_date - 90",
+                            floor=None,
+                        ),
+                        _date_rule(
+                            name="release_at_expiration",
+                            when=None,
+                            formula="projected_expiration_date",
+                            floor=None,
+                        ),
+                    ],
+                    "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                }
+            )
+
+        context = _context(
+            unadjusted_max_days=1094,
+            unadjusted_max_years=2,
+            sentences=[_VIOLENT_SENTENCE],
+        )
+
+        early = evaluate_date_formulas(regime=regime_with_offset(700), context=context)
+        at_expiration = evaluate_date_formulas(
+            regime=regime_with_offset(720), context=context
+        )
+
+        self.assertEqual(date(2028, 1, 2), early["release_date"].value)
+        self.assertEqual(date(2028, 4, 1), at_expiration["release_date"].value)
+
+    def test_condition_on_a_computed_date(self) -> None:
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "release_date": [
+                    _date_rule(
+                        name="release_date",
+                        when=ProjectedDateCondition(
+                            values_condition=FieldCondition(
+                                field="projected_expiration_date",
+                                operator=ConditionOperator.AFTER,
+                                value=date(2028, 3, 31),
+                            ),
+                            sentence_condition=None,
+                        ),
+                        formula="projected_expiration_date - 90",
+                        floor=None,
+                    )
+                ],
+            }
+        )
+
+        dates = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1094,
+                unadjusted_max_years=2,
+                sentences=[_VIOLENT_SENTENCE],
+            ),
+        )
+
+        self.assertEqual(date(2028, 1, 2), dates["release_date"].value)
+
+    def test_floor_condition_comparing_dates(self) -> None:
+        """The floor on mandatory parole release (2027-04-01) applies because
+        max_ped is before the expiration date less 700 days."""
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "mandatory_parole_release_date": _MANDATORY_PAROLE_RELEASE_DATE_RULES,
+                "release_date": [
+                    _date_rule(
+                        name="release_date",
+                        when=None,
+                        formula="projected_expiration_date - 500",
+                        floor=DateFloor(
+                            date="mandatory_parole_release_date",
+                            when=ProjectedDateCondition(
+                                values_condition=FieldCondition(
+                                    field="max_ped",
+                                    operator=ConditionOperator.BEFORE,
+                                    value=DateReference(
+                                        name="projected_expiration_date",
+                                        days_offset=-700,
+                                    ),
+                                ),
+                                sentence_condition=None,
+                            ),
+                        ),
+                    )
+                ],
+            }
+        )
+
+        dates = evaluate_date_formulas(
+            regime=regime,
+            context=_context(
+                unadjusted_max_days=1826,
+                unadjusted_max_years=5,
+                sentences=[_VIOLENT_SENTENCE],
+            ),
+        )
+
+        self.assertEqual(date(2027, 4, 1), dates["release_date"].value)
+
+    def test_condition_comparing_a_left_out_date_raises(self) -> None:
+        regime = _regime(
+            {
+                "projected_expiration_date": _PROJECTED_EXPIRATION_DATE_RULES,
+                "mandatory_parole_release_date": _MANDATORY_PAROLE_RELEASE_DATE_RULES,
+                "release_date": [
+                    _date_rule(
+                        name="release_date",
+                        when=ProjectedDateCondition(
+                            values_condition=FieldCondition(
+                                field="max_ped",
+                                operator=ConditionOperator.BEFORE,
+                                value=DateReference(
+                                    name="mandatory_parole_release_date",
+                                    days_offset=0,
+                                ),
+                            ),
+                            sentence_condition=None,
+                        ),
+                        formula="projected_expiration_date - 90",
+                        floor=None,
+                    )
+                ],
+            }
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The conditions in projected date \[release_date\] entry "
+            r"\[release_date\] compare \['mandatory_parole_release_date'\], but "
+            r"those dates were left out because none of their rules' conditions hold "
+            r"for this calculation\. A condition can only compare a date that every "
+            r"calculation under this regime produces; give those dates a rule that "
+            r"always applies, or stop comparing them\.$",
+        ):
+            evaluate_date_formulas(
+                regime=regime,
+                context=_context(
+                    unadjusted_max_days=1094,
+                    unadjusted_max_years=2,
+                    sentences=[_VIOLENT_SENTENCE],
+                ),
+            )
 
 
 if __name__ == "__main__":

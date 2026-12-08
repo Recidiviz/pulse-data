@@ -25,7 +25,7 @@ projected date; dates are evaluated so that every date is computed before the
 formulas and floors that use it. A formula or floor that uses a date whose
 conditions don't hold raises, since that date has no value for the calculation.
 A rule's conditions may also compare the fields of the person on the context,
-which formulas can't use.
+which formulas can't use, and the projected dates computed before it, by name.
 
 A LIFE, LWO, or DEATH sentence leaves some of the context's values undefined,
 such as adjusted_max_days for a sentence that never ends. A date whose rule
@@ -245,6 +245,8 @@ def evaluate_date_formulas(
             if _condition_holds(
                 rule.when,
                 context=context,
+                calculated_dates=calculated_dates,
+                skipped_date_names=skipped_date_names,
                 location=_rule_location(date_name=date_name, rule=rule),
             ):
                 matching_rule = rule
@@ -275,6 +277,7 @@ def evaluate_date_formulas(
             rule=matching_rule,
             context=context,
             variables=variables,
+            calculated_dates=calculated_dates,
             skipped_date_names=skipped_date_names,
         )
         calculated_dates[date_name] = tracked_date
@@ -308,19 +311,47 @@ def _condition_holds(
     condition: ProjectedDateCondition | None,
     *,
     context: DateCalculationContext,
+    calculated_dates: dict[str, TrackedValue[date]],
+    skipped_date_names: set[str],
     location: str,
 ) -> bool:
     """Returns whether the condition holds for the calculation, which it always does
-    when 'condition' is None. location names where the condition appears for use in
-    error messages."""
+    when 'condition' is None. A condition on values can compare the projected
+    dates computed so far, and raises if it compares one that was left out.
+
+    Args:
+        condition: The condition to check, or None.
+        context: The calculation's values, person, and controlling path sentences.
+        calculated_dates: The projected dates computed so far, keyed by name.
+        skipped_date_names: Projected dates left out of this calculation because
+            none of their rules' conditions held.
+        location: Where the condition appears, for error messages.
+    """
     if condition is None:
         return True
-    if condition.values_condition is not None and not _projected_date_conditions_hold(
-        location=location,
-        condition=condition.values_condition,
-        condition_values=context.condition_values(),
-    ):
-        return False
+    if condition.values_condition is not None:
+        compared_skipped_date_names = skipped_date_names & set(
+            condition_field_names(condition.values_condition)
+        )
+        if compared_skipped_date_names:
+            raise ValueError(
+                f"The conditions in {location} compare "
+                f"{sorted(compared_skipped_date_names)}, but those dates were left "
+                f"out because none of their rules' conditions hold for this "
+                f"calculation. A condition can only compare a date that every "
+                f"calculation under this regime produces; give those dates a rule "
+                f"that always applies, or stop comparing them."
+            )
+        condition_values: dict[str, int | float | bool | date] = {
+            **context.condition_values(),
+            **{name: tracked.value for name, tracked in calculated_dates.items()},
+        }
+        if not _projected_date_conditions_hold(
+            location=location,
+            condition=condition.values_condition,
+            condition_values=condition_values,
+        ):
+            return False
     if condition.sentence_condition is None:
         return True
     return any(
@@ -337,6 +368,7 @@ def _evaluate_rule(
     rule: DateFormulaRule,
     context: DateCalculationContext,
     variables: dict[str, TrackedValue[int | float | date]],
+    calculated_dates: dict[str, TrackedValue[date]],
     skipped_date_names: set[str],
 ) -> TrackedValue[date]:
     """Returns the date 'rule' computes for date_name. This is the date given
@@ -353,13 +385,19 @@ def _evaluate_rule(
         context: The calculation's values and controlling path sentences.
         variables: The values and already computed projected dates the formula
             and floor can use.
+        calculated_dates: The already computed projected dates, keyed by name,
+            which the floor's conditions can compare.
         skipped_date_names: Projected dates left out of this calculation because
             none of their rules' conditions held.
     """
     floor = rule.floor
     location = _rule_location(date_name=date_name, rule=rule)
     if floor is None or not _condition_holds(
-        floor.when, context=context, location=f"the floor of {location}"
+        floor.when,
+        context=context,
+        calculated_dates=calculated_dates,
+        skipped_date_names=skipped_date_names,
+        location=f"the floor of {location}",
     ):
         return evaluate_date_expression(
             expression=rule.formula,

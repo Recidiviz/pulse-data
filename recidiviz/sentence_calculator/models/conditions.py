@@ -58,6 +58,16 @@ can't take fails when the file loads. So does a condition on a start date, which
 for a consecutive sentence is computed and changes as the earlier sentences'
 terms do.
 
+A condition that orders a date (before, on_or_before, after, or on_or_after)
+can compare it against another date value instead of a fixed date, moved by
+an offset in days, e.g.
+
+    when:
+      eighty_five_percent_date: { before: earned_release_credit_date - 90 }
+
+The parser is told which date values a condition can name this way, and
+conditions on sentence fields can't name any.
+
 A condition raises on a sentence with no value for its field, whatever the
 operator, so offense_id: { not_in: [1576] } can't silently match a sentence with
 an unknown offense ID. The calculator checks that every sentence has a value for
@@ -73,6 +83,7 @@ silently dropped. The law regime loader does this.
 """
 
 import datetime
+import re
 import types
 import typing
 from collections.abc import Callable, Iterable, Mapping
@@ -109,10 +120,29 @@ _NULLABLE_FIELDS_CONDITIONS_CAN_COMPARE = frozenset({"sentence_type"})
 # The types a field must have for conditions to compare against it.
 _COMPARABLE_FIELD_TYPES: tuple[type, ...] = (bool, int, float, str, datetime.date)
 
+# A date value a condition names in place of a fixed date: a name, then
+# optionally a plus or minus sign and a whole number of days, e.g.
+# earned_release_credit_date - 90.
+_DATE_REFERENCE_REGEX = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\s*([+-])\s*(\d+))?$")
+
+
+@attr.define(frozen=True, kw_only=True)
+class DateReference:
+    """A date value a condition compares a field against by name instead of as
+    a fixed date, moved by an offset in days, e.g. earned_release_credit_date - 90."""
+
+    name: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """Name of the date value, e.g. earned_release_credit_date."""
+
+    days_offset: int = attr.ib(validator=attr_validators.is_int)
+    """Days added to the named date. Negative moves it earlier."""
+
+
 # A value a condition compares a field's value against. Will have the type of the field
-# or tuple[field_type]. The types match _COMPARABLE_FIELD_TYPES plus enums.
+# or tuple[field_type], or be a DateReference on a date field. The types match
+# _COMPARABLE_FIELD_TYPES plus enums.
 ConditionScalar = bool | int | float | str | datetime.date | Enum
-ConditionValue = ConditionScalar | tuple[ConditionScalar, ...]
+ConditionValue = ConditionScalar | DateReference | tuple[ConditionScalar, ...]
 _CONDITION_SCALAR_TYPES: tuple[type, ...] = (*_COMPARABLE_FIELD_TYPES, Enum)
 
 
@@ -166,12 +196,14 @@ def _tuple_if_list(value: Any) -> Any:
 
 def _is_condition_value(instance: Any, attribute: attr.Attribute, value: Any) -> None:
     """Validator that ensures the field holds a ConditionValue."""
+    if isinstance(value, DateReference):
+        return
     items = value if isinstance(value, tuple) else (value,)
     if not all(isinstance(item, _CONDITION_SCALAR_TYPES) for item in items):
         raise TypeError(
             f"Field [{attribute.name}] on [{type(instance).__name__}] must be a "
-            f"bool, int, float, str, date, or enum, or a tuple of them. Found "
-            f"[{value!r}]."
+            f"bool, int, float, str, date, or enum, a tuple of them, or a "
+            f"DateReference. Found [{value!r}]."
         )
 
 
@@ -191,8 +223,10 @@ class FieldCondition:
         converter=_tuple_if_list, validator=_is_condition_value
     )
     """The value to compare against, already in the field's type: a tuple for IN
-    and NOT_IN, a two-element tuple of dates for BETWEEN_INCLUSIVE, and a single
-    value otherwise. A list is converted to a tuple for hashability."""
+    and NOT_IN, a two-element tuple of dates for BETWEEN_INCLUSIVE, a
+    DateReference for a date operator that compares against another date
+    value, and a single value otherwise. A list is converted to a tuple for
+    hashability."""
 
     def __attrs_post_init__(self) -> None:
         if self.operator in _MEMBERSHIP_OPERATORS and not (
@@ -211,44 +245,70 @@ class FieldCondition:
                 f"[{self.operator.value}], which requires a two-element tuple. Found "
                 f"[{self.value!r}]."
             )
+        if (
+            isinstance(self.value, DateReference)
+            and self.operator not in _DATE_OPERATORS
+        ):
+            raise ValueError(
+                f"Condition on field [{self.field}] uses operator "
+                f"[{self.operator.value}] with a date reference, but only before, "
+                f"on_or_before, after, and on_or_after can compare against another "
+                f"date."
+            )
 
     def is_met(self, get_value: Callable[[str], Any]) -> bool:
         """Returns whether the value get_value returns for this condition's field
-        satisfies the condition, raising if the field has no value."""
+        satisfies the condition, raising if the field, or the date value the
+        condition compares against by name, has no value."""
         field_value = get_value(self.field)
         if field_value is None:
             raise ValueError(
                 f"Condition compares field [{self.field}] with operator "
                 f"[{self.operator.value}], but the field has no value."
             )
+        value = self._comparison_value(get_value)
         if self.operator is ConditionOperator.EQUALS:
-            return field_value == self.value
+            return field_value == value
         if self.operator is ConditionOperator.NOT_EQUALS:
-            return field_value != self.value
+            return field_value != value
         if self.operator is ConditionOperator.GREATER_THAN:
-            return field_value > self.value
+            return field_value > value
         if self.operator is ConditionOperator.GREATER_THAN_OR_EQUAL:
-            return field_value >= self.value
+            return field_value >= value
         if self.operator is ConditionOperator.LESS_THAN:
-            return field_value < self.value
+            return field_value < value
         if self.operator is ConditionOperator.LESS_THAN_OR_EQUAL:
-            return field_value <= self.value
+            return field_value <= value
         if self.operator is ConditionOperator.IN:
-            return field_value in assert_type(self.value, tuple)
+            return field_value in assert_type(value, tuple)
         if self.operator is ConditionOperator.NOT_IN:
-            return field_value not in assert_type(self.value, tuple)
+            return field_value not in assert_type(value, tuple)
         if self.operator is ConditionOperator.BEFORE:
-            return field_value < self.value
+            return field_value < value
         if self.operator is ConditionOperator.ON_OR_BEFORE:
-            return field_value <= self.value
+            return field_value <= value
         if self.operator is ConditionOperator.AFTER:
-            return field_value > self.value
+            return field_value > value
         if self.operator is ConditionOperator.ON_OR_AFTER:
-            return field_value >= self.value
+            return field_value >= value
         if self.operator is ConditionOperator.BETWEEN_INCLUSIVE:
-            start, end = assert_type(self.value, tuple)
+            start, end = assert_type(value, tuple)
             return start <= field_value <= end
         raise ValueError(f"Unexpected condition operator: [{self.operator}]")
+
+    def _comparison_value(self, get_value: Callable[[str], Any]) -> Any:
+        """Returns the value to compare the field against: the condition's own
+        value, or for a DateReference the date get_value returns for its name
+        plus its offset, raising if that date has no value."""
+        if not isinstance(self.value, DateReference):
+            return self.value
+        referenced_date = get_value(self.value.name)
+        if referenced_date is None:
+            raise ValueError(
+                f"Condition compares field [{self.field}] against "
+                f"[{self.value.name}], but [{self.value.name}] has no value."
+            )
+        return referenced_date + datetime.timedelta(days=self.value.days_offset)
 
 
 def _condition_tuple(conditions: Iterable["Condition"]) -> tuple["Condition", ...]:
@@ -295,8 +355,11 @@ Condition = FieldCondition | AllOf | AnyOf
 
 def condition_field_names(condition: Condition) -> list[str]:
     """Returns the names of the fields condition reads, in the order they first
-    appear in it."""
+    appear in it. A date value a condition compares against by name is a field
+    it reads."""
     if isinstance(condition, FieldCondition):
+        if isinstance(condition.value, DateReference):
+            return list(dict.fromkeys([condition.field, condition.value.name]))
         return [condition.field]
     return list(
         dict.fromkeys(
@@ -408,6 +471,7 @@ class ConditionParser:
         field_types: Mapping[str, type],
         nullable_field_names: frozenset[str],
         named_conditions: Mapping[str, Condition] | None,
+        date_reference_names: frozenset[str],
     ) -> None:
         """
         Args:
@@ -419,6 +483,11 @@ class ConditionParser:
             named_conditions: The conditions a 'when' mapping can refer to with
                 condition: <name>, or None if these conditions can't refer to
                 named conditions.
+            date_reference_names: The date fields in field_types a condition
+                that orders a date can compare against by name, with an
+                optional offset in days, instead of against a fixed date.
+                Start dates are left out even if listed. Empty if every date
+                a condition compares against must be fixed.
         """
         self._uncomparable_nullable_field_names = (
             nullable_field_names - _NULLABLE_FIELDS_CONDITIONS_CAN_COMPARE
@@ -430,6 +499,29 @@ class ConditionParser:
             and field not in self._uncomparable_nullable_field_names
         }
         self._named_conditions = named_conditions
+        self._date_reference_names = frozenset(
+            name for name in date_reference_names if name not in _START_DATE_FIELDS
+        )
+        undated_reference_names = sorted(
+            name
+            for name in self._date_reference_names
+            if name not in self._field_types
+            or not issubclass(self._field_types[name], datetime.date)
+        )
+        if undated_reference_names:
+            raise ValueError(
+                f"Date reference names {undated_reference_names} are not date "
+                f"fields the conditions can compare. Date fields: "
+                f"{sorted(self._date_field_names)}."
+            )
+
+    @property
+    def _date_field_names(self) -> list[str]:
+        return [
+            name
+            for name, field_type in self._field_types.items()
+            if issubclass(field_type, datetime.date)
+        ]
 
     def parse(self, when_dict: YAMLDict, *, location: str) -> Condition:
         """Returns the condition when_dict defines, the mapping under a rule's when
@@ -553,7 +645,12 @@ class ConditionParser:
             raw_value = raw_yaml_value
 
         def parse_value(value: Any) -> Any:
-            return _parse_value(value=value, field=field, field_type=field_type)
+            return _parse_value(
+                value=value,
+                field=field,
+                field_type=field_type,
+                date_reference_names=frozenset(),
+            )
 
         if operator in _MEMBERSHIP_OPERATORS:
             if not isinstance(raw_value, list) or not raw_value:
@@ -582,7 +679,15 @@ class ConditionParser:
                     )
                 value = [start, end]
             else:
-                value = parse_value(raw_value)
+                # A date operator can compare against another date by name.
+                # _check_ordered_field already matched the operator to the
+                # field's type, so a numeric operator never sees the names.
+                value = _parse_value(
+                    value=raw_value,
+                    field=field,
+                    field_type=field_type,
+                    date_reference_names=self._date_reference_names,
+                )
         else:
             value = parse_value(raw_value)
         return FieldCondition(field=field, operator=operator, value=value)
@@ -605,8 +710,13 @@ class ConditionParser:
             )
 
 
-def _parse_value(*, value: Any, field: str, field_type: type) -> Any:
-    """Returns value converted to field_type if possible, raises if not."""
+def _parse_value(
+    *, value: Any, field: str, field_type: type, date_reference_names: frozenset[str]
+) -> Any:
+    """Returns value converted to field_type if possible, raises if not. For a
+    date field, a string that is not an ISO date is parsed as a DateReference
+    when date_reference_names is non-empty, which holds the names it may
+    use."""
     if issubclass(field_type, Enum):
         try:
             return field_type(value)
@@ -627,19 +737,24 @@ def _parse_value(*, value: Any, field: str, field_type: type) -> Any:
         if isinstance(value, datetime.date):
             return value
         if isinstance(value, str):
-            try:
-                return datetime.date.fromisoformat(value)
-            except ValueError as e:
-                if (datetime_value := _parse_iso_datetime(value)) is not None:
-                    raise _date_with_time_error(
-                        field=field,
-                        written_value=value,
-                        date_value=datetime_value.date(),
-                    ) from e
-                raise ValueError(
-                    f"The condition on field [{field}] has value "
-                    f"[{value}], which is not an ISO date."
-                ) from e
+            if (date_value := _parse_iso_date(value)) is not None:
+                return date_value
+            if (datetime_value := _parse_iso_datetime(value)) is not None:
+                raise _date_with_time_error(
+                    field=field,
+                    written_value=value,
+                    date_value=datetime_value.date(),
+                )
+            if date_reference_names:
+                return _parse_date_reference(
+                    value=value,
+                    field=field,
+                    date_reference_names=date_reference_names,
+                )
+            raise ValueError(
+                f"The condition on field [{field}] has value "
+                f"[{value}], which is not an ISO date."
+            )
     elif field_type is bool:
         if isinstance(value, bool):
             return value
@@ -658,6 +773,45 @@ def _parse_value(*, value: Any, field: str, field_type: type) -> Any:
         f"The condition on field [{field}] has value [{value!r}], "
         f"but the field is a [{field_type.__name__}]."
     )
+
+
+def _parse_iso_date(value: str) -> datetime.date | None:
+    """Returns value parsed as an ISO date, or None if it isn't one."""
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        # fromisoformat raises ValueError only for a string that isn't an ISO
+        # date, which the caller then reads as a date reference or reports.
+        return None
+
+
+def _parse_date_reference(
+    *, value: str, field: str, date_reference_names: frozenset[str]
+) -> DateReference:
+    """Returns the DateReference value writes, e.g. earned_release_credit_date - 90,
+    raising if value is not a name with an optional offset in days, names the
+    field itself, or names a date not in date_reference_names."""
+    match = _DATE_REFERENCE_REGEX.match(value)
+    if match is None:
+        raise ValueError(
+            f"The condition on field [{field}] has value [{value}], which is "
+            f"neither an ISO date nor the name of a date it can compare against, "
+            f"optionally followed by an offset in days such as [- 90]. Dates it "
+            f"can compare against: {sorted(date_reference_names)}."
+        )
+    name, sign, days = match.groups()
+    if name == field:
+        raise ValueError(
+            f"The condition on field [{field}] compares the field against itself."
+        )
+    if name not in date_reference_names:
+        raise ValueError(
+            f"The condition on field [{field}] compares against [{name}], which "
+            f"is not a date conditions here can compare against. Dates they can "
+            f"compare against: {sorted(date_reference_names)}."
+        )
+    days_offset = 0 if days is None else int(days) * (-1 if sign == "-" else 1)
+    return DateReference(name=name, days_offset=days_offset)
 
 
 def _parse_iso_datetime(value: str) -> datetime.datetime | None:
@@ -743,6 +897,7 @@ class _NamedConditions(Mapping[str, Condition]):
             field_types=field_types,
             nullable_field_names=nullable_field_names,
             named_conditions=self,
+            date_reference_names=frozenset(),
         )
 
     def __getitem__(self, name: str) -> Condition:

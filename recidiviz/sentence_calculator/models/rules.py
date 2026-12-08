@@ -139,11 +139,19 @@ PROJECTED_DATE_VALUE_TYPES: dict[str, type] = {
 }
 
 
-def values_condition_field_types(person_class: type[Person]) -> dict[str, type]:
+def values_condition_field_types(
+    person_class: type[Person], *, projected_date_names: frozenset[str]
+) -> dict[str, type]:
     """Returns the type of each value a projected date's conditions can compare,
-    keyed by name: the calculation values in PROJECTED_DATE_VALUE_TYPES and the
-    fields of person_class. A field of person_class named like a calculation
-    value raises, since a condition could not tell the two apart."""
+    keyed by name: the calculation values in PROJECTED_DATE_VALUE_TYPES, the
+    regime's projected dates, and the fields of person_class. A field of
+    person_class named like a calculation value or a projected date raises,
+    since a condition could not tell the two apart.
+
+    Args:
+        person_class: The Person subclass whose fields conditions can compare.
+        projected_date_names: The names of the regime's projected dates.
+    """
     person_field_types = person_condition_field_types(person_class)
     clashing_names = sorted(set(person_field_types) & set(PROJECTED_DATE_VALUE_TYPES))
     if clashing_names:
@@ -151,7 +159,17 @@ def values_condition_field_types(person_class: type[Person]) -> dict[str, type]:
             f"Fields {clashing_names} of [{person_class.__name__}] are named like "
             f"calculation values. Rename them."
         )
-    return {**PROJECTED_DATE_VALUE_TYPES, **person_field_types}
+    clashing_date_names = sorted(set(person_field_types) & projected_date_names)
+    if clashing_date_names:
+        raise ValueError(
+            f"Fields {clashing_date_names} of [{person_class.__name__}] are named "
+            f"like the regime's projected dates. Rename them."
+        )
+    return {
+        **{name: datetime.date for name in projected_date_names},
+        **PROJECTED_DATE_VALUE_TYPES,
+        **person_field_types,
+    }
 
 
 # The functions a rule expression can call to write a calendar duration, e.g.
@@ -1138,6 +1156,22 @@ class DateFormulaRule:
     statute: str | None = attr.ib(validator=attr_validators.is_opt_str)
     """Citation for the law the rule encodes, if any."""
 
+    @property
+    def condition_value_names(self) -> frozenset[str]:
+        """Returns the names of the values the rule's conditions and its floor's
+        conditions read, including the dates they compare against by name.
+        Conditions on sentence fields are left out."""
+        conditions = [
+            self.when,
+            self.floor.when if self.floor is not None else None,
+        ]
+        return frozenset(
+            name
+            for condition in conditions
+            if condition is not None and condition.values_condition is not None
+            for name in condition_field_names(condition.values_condition)
+        )
+
     @classmethod
     def from_yaml_dict(
         cls,
@@ -1381,7 +1415,8 @@ class LawRegime:
     def person_condition_field_names(self) -> list[str]:
         """Returns the names of the person fields the regime's projected date
         conditions read, sorted, e.g. ["is_temporary_release_eligible"]. The
-        calculation values those conditions can also compare are left out."""
+        calculation values and projected dates those conditions can also
+        compare are left out."""
         return sorted(
             {
                 field
@@ -1389,14 +1424,15 @@ class LawRegime:
                 if date_condition.values_condition is not None
                 for field in condition_field_names(date_condition.values_condition)
                 if field not in PROJECTED_DATE_VALUE_TYPES
+                and field not in self.projected_dates
             }
         )
 
     @property
     def projected_date_evaluation_order(self) -> list[str]:
         """Returns the names of the projected dates ordered so that every date
-        comes after the dates its formulas and floors use, raising if the dates
-        depend on each other in a cycle."""
+        comes after the dates its formulas, floors, and conditions use, raising
+        if the dates depend on each other in a cycle."""
         dependencies: dict[str, set[str]] = {}
         for date_name, date_rules in self.projected_dates.items():
             used_names: set[str] = set()
@@ -1406,6 +1442,7 @@ class LawRegime:
                 )
                 if rule.floor is not None:
                     used_names.add(rule.floor.date)
+                used_names |= rule.condition_value_names
             dependencies[date_name] = used_names & set(self.projected_dates)
         try:
             return list(TopologicalSorter(dependencies).static_order())
@@ -1414,9 +1451,9 @@ class LawRegime:
             cycle = list(reversed(e.args[1]))
             raise ValueError(
                 f"Law regime [{self.name}] has projected dates that depend on each "
-                f"other in a cycle, where each date's formula or floor uses the "
-                f"next: [{' -> '.join(cycle)}]. Change the formulas or floors so no "
-                f"date depends on itself."
+                f"other in a cycle, where each date's formula, floor, or conditions "
+                f"use the next: [{' -> '.join(cycle)}]. Change the formulas, "
+                f"floors, or conditions so no date depends on itself."
             ) from e
 
     def _check_months_to_days(self) -> None:
@@ -1617,11 +1654,23 @@ class LawRegime:
                 nullable_field_names=sentence_nullable_fields,
                 inherited_conditions=shared_conditions,
             ),
+            date_reference_names=frozenset(),
+        )
+        projected_dates_dict = yaml_dict.pop_dict_optional(
+            "projected_dates"
+        ) or YAMLDict({})
+        values_field_types = values_condition_field_types(
+            person_class, projected_date_names=frozenset(projected_dates_dict.keys())
         )
         values_parser = ConditionParser(
-            field_types=values_condition_field_types(person_class),
+            field_types=values_field_types,
             nullable_field_names=frozenset(),
             named_conditions=None,
+            date_reference_names=frozenset(
+                name
+                for name, field_type in values_field_types.items()
+                if field_type is datetime.date
+            ),
         )
         days_per_month = _pop_optional_number(yaml_dict, "days_per_month")
         days_per_year = _pop_optional_number(yaml_dict, "days_per_year")
@@ -1669,7 +1718,7 @@ class LawRegime:
                 for rule_dict in yaml_dict.pop_dicts_optional("earning_delays") or []
             ],
             projected_dates=_parse_projected_dates(
-                yaml_dict.pop_dict_optional("projected_dates") or YAMLDict({}),
+                projected_dates_dict,
                 values_parser=values_parser,
                 sentence_parser=sentence_parser,
             ),

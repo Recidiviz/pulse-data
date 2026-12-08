@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=../../../sentence_calculator/rules/schema/law_regime_schema.json
+description: Test regime whose projected date has a condition that compares a date that does not exist.
+effective_date: "2020-01-01"
+projected_dates:
+  release_date:
+    - name: early_release
+      description: Release 90 days early when parole eligibility comes more than a year before expiration
+      when:
+        max_ped: { before: parole_date - 365 }
+      formula: expiration_date - 90
+    - name: release_at_expiration
+      description: Otherwise release when the full term is served
+      formula: expiration_date
+  expiration_date:
+    description: The full term
+    formula: earliest_start_date + unadjusted_max_days

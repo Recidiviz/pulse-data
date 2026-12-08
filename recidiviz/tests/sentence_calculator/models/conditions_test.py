@@ -27,7 +27,9 @@ from recidiviz.sentence_calculator.models.conditions import (
     AnyOf,
     ConditionOperator,
     ConditionParser,
+    DateReference,
     FieldCondition,
+    condition_field_names,
     parse_named_conditions,
     person_condition_field_types,
     sentence_condition_field_types,
@@ -62,7 +64,24 @@ _PARSER = ConditionParser(
     field_types=sentence_condition_field_types(_SentenceWithOffenseDate),
     nullable_field_names=sentence_nullable_field_names(_SentenceWithOffenseDate),
     named_conditions={},
+    date_reference_names=frozenset(),
 )
+
+# The values a projected date's conditions compare, which can name each other's
+# dates in place of a fixed date.
+_DATE_VALUE_FIELD_TYPES = {
+    "adjusted_max_days": int,
+    "max_ped": date,
+    "expiration_date": date,
+    "release_date": date,
+}
+_VALUES_PARSER = ConditionParser(
+    field_types=_DATE_VALUE_FIELD_TYPES,
+    nullable_field_names=frozenset(),
+    named_conditions=None,
+    date_reference_names=frozenset({"max_ped", "expiration_date", "release_date"}),
+)
+_DATE_LOCATION = "projected date [release_date] entry [release_date]"
 
 
 @attr.define(frozen=True, kw_only=True)
@@ -295,6 +314,7 @@ class TestConditionParser(unittest.TestCase):
             field_types=_NEVADA_FIELD_TYPES,
             nullable_field_names=_NEVADA_NULLABLE_FIELD_NAMES,
             named_conditions={"sex_offense": sex_offense, "category_a": category_a},
+            date_reference_names=frozenset(),
         )
 
         self.assertEqual(
@@ -322,6 +342,7 @@ class TestConditionParser(unittest.TestCase):
             field_types=_NEVADA_FIELD_TYPES,
             nullable_field_names=_NEVADA_NULLABLE_FIELD_NAMES,
             named_conditions={"sex_offense": sex_offense},
+            date_reference_names=frozenset(),
         )
 
         self.assertEqual(
@@ -343,6 +364,7 @@ class TestConditionParser(unittest.TestCase):
             field_types={"unadjusted_max_days": int},
             nullable_field_names=frozenset(),
             named_conditions=None,
+            date_reference_names=frozenset(),
         )
         with self.assertRaisesRegex(
             ValueError,
@@ -405,6 +427,7 @@ class TestConditionParser(unittest.TestCase):
             field_types={"earliest_start_date": date, "adjusted_max_days": int},
             nullable_field_names=frozenset(),
             named_conditions=None,
+            date_reference_names=frozenset(),
         )
         with self.assertRaisesRegex(
             ValueError,
@@ -597,6 +620,112 @@ class TestConditionParser(unittest.TestCase):
         ):
             _PARSER.parse(
                 YAMLDict({"offense_category": {"not_in": []}}), location=_LOCATION
+            )
+
+    def test_parse_date_reference(self) -> None:
+        for written_value, days_offset in [
+            ("expiration_date", 0),
+            ("expiration_date - 365", -365),
+            ("expiration_date+30", 30),
+        ]:
+            with self.subTest(written_value=written_value):
+                self.assertEqual(
+                    FieldCondition(
+                        field="max_ped",
+                        operator=ConditionOperator.BEFORE,
+                        value=DateReference(
+                            name="expiration_date", days_offset=days_offset
+                        ),
+                    ),
+                    _VALUES_PARSER.parse(
+                        YAMLDict({"max_ped": {"before": written_value}}),
+                        location=_DATE_LOCATION,
+                    ),
+                )
+
+    def test_parse_date_reference_to_unknown_date(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[release_date\] entry "
+            r"\[release_date\]\. The condition on field \[max_ped\] compares against "
+            r"\[parole_date\], which is not a date conditions here can compare "
+            r"against\. Dates they can compare against: "
+            r"\['expiration_date', 'max_ped', 'release_date'\]\.$",
+        ):
+            _VALUES_PARSER.parse(
+                YAMLDict({"max_ped": {"before": "parole_date - 365"}}),
+                location=_DATE_LOCATION,
+            )
+
+    def test_parse_date_reference_to_the_field_itself(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[release_date\] entry "
+            r"\[release_date\]\. The condition on field \[max_ped\] compares the "
+            r"field against itself\.$",
+        ):
+            _VALUES_PARSER.parse(
+                YAMLDict({"max_ped": {"after": "max_ped + 1"}}),
+                location=_DATE_LOCATION,
+            )
+
+    def test_parse_date_reference_that_is_malformed(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[release_date\] entry "
+            r"\[release_date\]\. The condition on field \[max_ped\] has value "
+            r"\[expiration_date minus 365\], which is neither an ISO date nor the "
+            r"name of a date it can compare against, optionally followed by an "
+            r"offset in days such as \[- 90\]\. Dates it can compare against: "
+            r"\['expiration_date', 'max_ped', 'release_date'\]\.$",
+        ):
+            _VALUES_PARSER.parse(
+                YAMLDict({"max_ped": {"before": "expiration_date minus 365"}}),
+                location=_DATE_LOCATION,
+            )
+
+    def test_parse_date_reference_where_not_allowed(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in term_multipliers entry \[standard\]\. The "
+            r"condition on field \[offense_date\] has value \[sentencing_date - 90\], "
+            r"which is not an ISO date\.$",
+        ):
+            _PARSER.parse(
+                YAMLDict({"offense_date": {"before": "sentencing_date - 90"}}),
+                location=_LOCATION,
+            )
+
+    def test_parse_date_reference_in_between_inclusive(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Invalid conditions in projected date \[release_date\] entry "
+            r"\[release_date\]\. The condition on field \[max_ped\] has value "
+            r"\[expiration_date - 365\], which is not an ISO date\.$",
+        ):
+            _VALUES_PARSER.parse(
+                YAMLDict(
+                    {
+                        "max_ped": {
+                            "between_inclusive": ["expiration_date - 365", "2030-01-01"]
+                        }
+                    }
+                ),
+                location=_DATE_LOCATION,
+            )
+
+    def test_date_reference_name_that_is_not_a_date_field(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Date reference names \['adjusted_max_days'\] are not date fields the "
+            r"conditions can compare\. Date fields: "
+            r"\['expiration_date', 'max_ped', 'release_date'\]\.$",
+        ):
+            ConditionParser(
+                field_types=_DATE_VALUE_FIELD_TYPES,
+                nullable_field_names=frozenset(),
+                named_conditions=None,
+                date_reference_names=frozenset({"adjusted_max_days"}),
             )
 
 
@@ -850,6 +979,34 @@ class TestConditionIsMet(unittest.TestCase):
                 ]
             ).is_met(values.__getitem__)
 
+    def test_date_reference(self) -> None:
+        values = {"max_ped": date(2026, 4, 19), "expiration_date": date(2028, 4, 1)}
+        for days_offset, expected in [(-700, True), (-720, False)]:
+            with self.subTest(days_offset=days_offset):
+                self.assertEqual(
+                    expected,
+                    FieldCondition(
+                        field="max_ped",
+                        operator=ConditionOperator.BEFORE,
+                        value=DateReference(
+                            name="expiration_date", days_offset=days_offset
+                        ),
+                    ).is_met(values.__getitem__),
+                )
+
+    def test_date_reference_to_missing_value(self) -> None:
+        values = {"max_ped": date(2026, 4, 19), "expiration_date": None}
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Condition compares field \[max_ped\] against \[expiration_date\], "
+            r"but \[expiration_date\] has no value\.$",
+        ):
+            FieldCondition(
+                field="max_ped",
+                operator=ConditionOperator.BEFORE,
+                value=DateReference(name="expiration_date", days_offset=0),
+            ).is_met(values.__getitem__)
+
 
 class TestFieldCondition(unittest.TestCase):
     """Tests for FieldCondition's validation."""
@@ -858,11 +1015,41 @@ class TestFieldCondition(unittest.TestCase):
         with self.assertRaisesRegex(
             TypeError,
             r"^Field \[value\] on \[FieldCondition\] must be a bool, int, float, "
-            r"str, date, or enum, or a tuple of them\. Found \[\(1500, None\)\]\.$",
+            r"str, date, or enum, a tuple of them, or a DateReference\. Found "
+            r"\[\(1500, None\)\]\.$",
         ):
             FieldCondition(
                 field="offense_id", operator=ConditionOperator.IN, value=[1500, None]
             )
+
+    def test_date_reference_with_an_operator_that_is_not_on_dates(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Condition on field \[max_ped\] uses operator \[equals\] with a date "
+            r"reference, but only before, on_or_before, after, and on_or_after can "
+            r"compare against another date\.$",
+        ):
+            FieldCondition(
+                field="max_ped",
+                operator=ConditionOperator.EQUALS,
+                value=DateReference(name="expiration_date", days_offset=0),
+            )
+
+
+class TestConditionFieldNames(unittest.TestCase):
+    """Tests for condition_field_names."""
+
+    def test_compared_date_counts_as_a_field_read(self) -> None:
+        self.assertEqual(
+            ["max_ped", "expiration_date"],
+            condition_field_names(
+                FieldCondition(
+                    field="max_ped",
+                    operator=ConditionOperator.BEFORE,
+                    value=DateReference(name="expiration_date", days_offset=-365),
+                )
+            ),
+        )
 
 
 class TestConditionHashing(unittest.TestCase):
