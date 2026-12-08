@@ -443,9 +443,6 @@ datasets:
     description: Raw data tables from Idaho ATLAS
   us_ix_raw_data_up_to_date_views:
     description: View-derived source tables materialized into [us_ix_raw_data_up_to_date_views].
-    service_account_roles:
-      direct-ingest-state-us-ix-df:
-        - roles/bigquery.dataViewer
   us_ix_raw_data_views:
     description: View-derived source tables materialized into [us_ix_raw_data_views].
   us_ix_secondary_raw_data_temp_load:

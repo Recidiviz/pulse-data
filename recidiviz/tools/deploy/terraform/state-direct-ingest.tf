@@ -45,14 +45,8 @@ module "state_direct_ingest_buckets_and_accounts" {
   )
   use_cmek = true
 
-  # Each state's Dataflow account gets only its own buckets and datasets.
-  narrow_dataflow_roles = true
-
-  activity_dropped_identities_dataset_id = module.terraform_managed_bigquery_dataset["${lower(each.key)}_activity_dropped_identities"].dataset_id
-  identity_service_export_dataset_id     = module.terraform_managed_bigquery_dataset["${lower(each.key)}_identity_service_export"].dataset_id
-  # US_IX_CASE_NOTE_MATCHED_ENTITIES_TABLE_NAME, written by the
-  # us_ix_case_note_extracted_entities supplemental pipeline.
-  supplemental_output_tables = each.key == "US_IX" ? ["us_ix_case_note_matched_entities"] : []
+  # Arizona is the first state on the narrow roles.
+  narrow_dataflow_roles = each.key == "US_AZ"
 }
 
 # Add the CI/CD Cloud Build service account as a MANAGER of every state data

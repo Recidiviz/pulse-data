@@ -135,17 +135,6 @@ resource "google_artifact_registry_repository_iam_member" "dataflow_worker_image
   member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
 }
 
-# Sandbox pipelines run as the same account and pull their worker image from
-# dataflow-dev, which holds the images that sandbox runs build.
-resource "google_artifact_registry_repository_iam_member" "dataflow_sandbox_worker_image" {
-  count      = var.narrow_dataflow_roles ? 1 : 0
-  project    = var.project_id
-  location   = "us"
-  repository = "dataflow-dev"
-  role       = "roles/artifactregistry.reader"
-  member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
-}
-
 resource "google_project_iam_member" "dataflow_metric_writer" {
   count   = var.narrow_dataflow_roles ? 1 : 0
   project = var.project_id
@@ -184,54 +173,6 @@ resource "google_bigquery_dataset_iam_member" "dataflow_write_datasets" {
   dataset_id = each.value
   role       = "roles/bigquery.dataEditor"
   member     = "serviceAccount:${google_service_account.dataflow_service_account.email}"
-}
-
-# Sandbox output datasets are named by the engineer at run time, so a
-# dataset-level grant cannot name them. These project-level grants match any
-# dataset whose name ends in one of the state's output dataset names after a
-# prefix, and the tables in it.
-resource "google_project_iam_member" "dataflow_sandbox_datasets" {
-  for_each = (
-    var.narrow_dataflow_roles
-    ? local.dataflow_sandbox_dataset_conditions
-    : {}
-  )
-  project = var.project_id
-  role    = "roles/bigquery.dataEditor"
-  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
-
-  condition {
-    title       = "${var.state_code} sandbox ${each.key}s"
-    description = "Sandbox copies of the ${var.state_code} Dataflow pipelines' output datasets."
-    expression  = "resource.type == \"bigquery.googleapis.com/${title(each.key)}\" && (${each.value})"
-  }
-}
-
-# A load job into an existing table can also check permissions on its dataset,
-# so the condition matches the supplemental_data dataset itself and the state's
-# output tables in it, plus those tables in sandbox copies of supplemental_data.
-# Another state's tables in that dataset do not match.
-resource "google_project_iam_member" "dataflow_supplemental_output" {
-  count   = var.narrow_dataflow_roles && length(var.supplemental_output_tables) > 0 ? 1 : 0
-  project = var.project_id
-  role    = "roles/bigquery.dataEditor"
-  member  = "serviceAccount:${google_service_account.dataflow_service_account.email}"
-
-  condition {
-    title       = "${var.state_code} supplemental output tables"
-    description = "The supplemental_data dataset and the ${var.state_code} supplemental pipelines' output tables, including in sandbox copies of supplemental_data."
-    expression = join(" || ", concat(
-      ["(resource.type == \"bigquery.googleapis.com/Dataset\" && resource.name.endsWith(\"/datasets/supplemental_data\"))"],
-      [
-        for table in var.supplemental_output_tables :
-        "resource.name.endsWith(\"/datasets/supplemental_data/tables/${table}\")"
-      ],
-      [
-        for table in var.supplemental_output_tables :
-        "resource.name.endsWith(\"_supplemental_data/tables/${table}\")"
-      ],
-    ))
-  }
 }
 
 # Automatically add the Dataflow service account to the state's data access
