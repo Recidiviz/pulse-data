@@ -198,6 +198,7 @@ output:
 
                 StateSupervisionLevel.HIGH:
                   - "(Legacy TOMIS 1) 3MA - PENDING SME DESCRIPTION"
+                  - "Maximum" # new MiCase value, no occurrences found as of this writing; matches "MAXIMUM ... (Legacy TOMIS 1)" below
                   - "MAXIMUM OFFENDER (Legacy TOMIS 1)"
                   - "MAXIMUM SUPV PAROLE (Legacy TOMIS 1)"
                   - "Warrant on Bond"
@@ -215,6 +216,7 @@ output:
                   - "VIOL OFFEN NO GPS - MAX (Legacy TOMIS 1)"
 
                 StateSupervisionLevel.MAXIMUM:
+                  - "Enhanced" # new MiCase value (25 occurrences as of this writing); matches "ENHANCED ... (Legacy TOMIS 1)" below
                   - "SPEC RESTRCT: ENHANCED (Legacy TOMIS 1)"
                   - "ENHANCED OFFENDER (Legacy TOMIS 1)"
                   - "ENHANCED SUPERVISION (Legacy TOMIS 1)"
@@ -239,6 +241,7 @@ output:
 
                 StateSupervisionLevel.UNASSIGNED:
                   - "NO SUPERVISION LVL (ARCV) (Legacy TOMIS 1)"
+                  - "** NO SUPERVISION PLAN" # new MiCase value, no occurrences found as of this writing; matches "NO SUPERVISION LVL (ARCV)" above
 
                 StateSupervisionLevel.INTAKE:
                   - "Intake"
@@ -284,6 +287,7 @@ output:
                 StateSupervisionLevel.INTERNAL_UNKNOWN:
                   - "MISDEMEANOR OFFENDER (Legacy TOMIS 1)"
                   - "Post Violation" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "Intensive" # new MiCase value, no occurrences found as of this writing; matches "INTENSIVE PHASE n / ELECTRONIC n (Legacy TOMIS 1)" below
                   - "DETAINER STATUS OFFENDER (Legacy TOMIS 1)"
                   - "DISCHARGED (Legacy TOMIS 1)" # no legacy supervision_level precedent found -- TODO(TN-2078)
                   - "Deported"
