@@ -78,6 +78,7 @@ IN_CUSTODY_REGEX = re.compile(
             "PRE-REVOCATION",
             "RETURNED TO TDCJ-ID - SNOW CASE/PREVIOUS CHARGE",
             "REL. REVIEW",
+            "OTHER AGENCY DETAINER",
         ]
     )
 )
