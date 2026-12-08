@@ -70,13 +70,19 @@ def airflow_cloud_sql_session_for_connection(
     cloud_sql_conn_id: str,
 ) -> Iterator[Session]:
     """Yields a Session connected through the Cloud SQL Auth Proxy for use in an
-    in-process Airflow task. Commits on clean exit; on any exception the transaction is
-    discarded.
+    in-process Airflow task. Commits on clean exit; on any exception the open
+    transaction is discarded. The caller may also commit the session partway through,
+    and work committed that way persists even if a later exception is raised.
     """
     with cloud_sql_postgres_hook_for_connection(cloud_sql_conn_id) as postgres_hook:
         engine = postgres_hook.get_sqlalchemy_engine()
         try:
-            with Session(bind=engine) as session, session.begin():
-                yield session
+            with Session(bind=engine) as session:
+                try:
+                    yield session
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
         finally:
             engine.dispose()

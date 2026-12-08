@@ -107,6 +107,28 @@ class TestAirflowCloudSqlSessionForConnection(CloudSqlQueryGeneratorUnitTest):
         # The insert was rolled back, so nothing persisted.
         self.assertEqual([], self._scratch_values())
 
+    def test_caller_commit_persists_past_later_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"^boom$"):
+            with airflow_cloud_sql_session_for_connection(self.conn_id) as session:
+                session.execute(
+                    text(f"INSERT INTO {_SCRATCH_TABLE} (value) VALUES (1)")
+                )
+                session.commit()
+                session.execute(
+                    text(f"INSERT INTO {_SCRATCH_TABLE} (value) VALUES (2)")
+                )
+                raise ValueError("boom")
+
+        self.assertEqual([1], self._scratch_values())
+
+    def test_caller_commit_then_clean_exit_commits_remaining_work(self) -> None:
+        with airflow_cloud_sql_session_for_connection(self.conn_id) as session:
+            session.execute(text(f"INSERT INTO {_SCRATCH_TABLE} (value) VALUES (1)"))
+            session.commit()
+            session.execute(text(f"INSERT INTO {_SCRATCH_TABLE} (value) VALUES (2)"))
+
+        self.assertEqual([1, 2], self._scratch_values())
+
     def test_concurrent_calls_for_one_connection_hold_no_shared_state(
         self,
     ) -> None:

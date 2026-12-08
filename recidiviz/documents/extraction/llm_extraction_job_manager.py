@@ -32,6 +32,7 @@ from typing import Any
 
 import attr
 from google.cloud import bigquery
+from more_itertools import chunked
 from sqlalchemy import and_, func
 from sqlalchemy.dialects.postgresql import insert
 
@@ -64,6 +65,12 @@ from recidiviz.persistence.entity.operations.entities import (
     LLMExtractionJob,
     LLMExtractionJobDocument,
 )
+
+# Max rows per INSERT statement when recording eligible documents. A run can
+# record ~100k documents and several extractors record at the same time, so this
+# bounds the size of the SQL text each Postgres backend parses and executes at
+# once.
+ELIGIBLE_DOCUMENT_INSERT_CHUNK_SIZE = 5000
 
 # The per-document result types that permanently remove a document from job
 # selection for an extractor version — a document with any of these is "done"
@@ -428,47 +435,115 @@ class LLMExtractionJobManager:
         |session|; does not commit.
 
         Idempotent: re-recording the same documents adds no duplicate rows, and
-        a metadata row is written only the first time a document is seen.
+        a metadata row is written only the first time a document is seen. Rows are
+        inserted in document_contents_id order, in statements of at most
+        ELIGIBLE_DOCUMENT_INSERT_CHUNK_SIZE rows.
         """
-        if not eligible_documents:
-            return
+        self._record_eligible_documents(
+            session,
+            state_code=state_code,
+            extractor_version_id=extractor_version_id,
+            document_filter_id=document_filter_id,
+            eligible_documents=eligible_documents,
+            should_commit_each_chunk=False,
+        )
+
+    def record_eligible_documents_committing_each_chunk_with_session(
+        self,
+        session: Session,
+        *,
+        state_code: StateCode,
+        extractor_version_id: str,
+        document_filter_id: str,
+        eligible_documents: list[LLMExtractionEligibleDocumentRecord],
+    ) -> None:
+        """Writes the same rows as record_eligible_documents_with_session, but
+        commits |session| after each chunk of ELIGIBLE_DOCUMENT_INSERT_CHUNK_SIZE
+        documents. The first commit also commits anything the caller already wrote
+        in |session|.
+
+        Committing per chunk keeps each transaction short. Extractors that read
+        the same document collection insert the same metadata keys, and a writer
+        that meets another transaction's uncommitted row waits for that
+        transaction to end, so a single transaction for the whole run makes
+        concurrent extractors wait on each other for its full duration.
+
+        A failure leaves the earlier chunks committed. That is safe because the
+        writes are idempotent and a retry records the documents again.
+        """
+        self._record_eligible_documents(
+            session,
+            state_code=state_code,
+            extractor_version_id=extractor_version_id,
+            document_filter_id=document_filter_id,
+            eligible_documents=eligible_documents,
+            should_commit_each_chunk=True,
+        )
+
+    @staticmethod
+    def _record_eligible_documents(
+        session: Session,
+        *,
+        state_code: StateCode,
+        extractor_version_id: str,
+        document_filter_id: str,
+        eligible_documents: list[LLMExtractionEligibleDocumentRecord],
+        should_commit_each_chunk: bool,
+    ) -> None:
+        """Inserts a metadata row and an eligible-document row for each of
+        |eligible_documents| that lacks one, one chunk of documents at a time.
+        """
+        # Extractors that read the same document collection insert the same
+        # metadata keys concurrently, and a writer that meets another
+        # transaction's uncommitted row waits for it. Inserting in
+        # document_contents_id order makes every writer take those rows in the
+        # same order, so two writers can never wait on each other.
+        sorted_documents = sorted(
+            eligible_documents, key=lambda doc: doc.document_contents_id
+        )
 
         now = datetime.datetime.now(tz=datetime.UTC)
-        metadata_rows = [
-            {
-                schema.LLMExtractionEligibleDocumentMetadata.state_code: state_code.value,
-                schema.LLMExtractionEligibleDocumentMetadata.document_contents_id: doc.document_contents_id,
-                schema.LLMExtractionEligibleDocumentMetadata.document_length_bytes: doc.document_length_bytes,
-                schema.LLMExtractionEligibleDocumentMetadata.document_update_datetime: doc.document_update_datetime,
-                schema.LLMExtractionEligibleDocumentMetadata.row_creation_datetime_utc: now,
-            }
-            for doc in eligible_documents
-        ]
-        session.execute(
-            insert(schema.LLMExtractionEligibleDocumentMetadata)
-            .values(metadata_rows)
-            .on_conflict_do_nothing(
-                constraint="llm_extraction_eligible_document_metadata_pkey",
+        for documents_chunk in chunked(
+            sorted_documents, ELIGIBLE_DOCUMENT_INSERT_CHUNK_SIZE
+        ):
+            session.execute(
+                insert(schema.LLMExtractionEligibleDocumentMetadata)
+                .values(
+                    [
+                        {
+                            schema.LLMExtractionEligibleDocumentMetadata.state_code: state_code.value,
+                            schema.LLMExtractionEligibleDocumentMetadata.document_contents_id: doc.document_contents_id,
+                            schema.LLMExtractionEligibleDocumentMetadata.document_length_bytes: doc.document_length_bytes,
+                            schema.LLMExtractionEligibleDocumentMetadata.document_update_datetime: doc.document_update_datetime,
+                            schema.LLMExtractionEligibleDocumentMetadata.row_creation_datetime_utc: now,
+                        }
+                        for doc in documents_chunk
+                    ]
+                )
+                .on_conflict_do_nothing(
+                    constraint="llm_extraction_eligible_document_metadata_pkey",
+                )
             )
-        )
-
-        eligible_rows = [
-            {
-                schema.LLMExtractionEligibleDocument.state_code: state_code.value,
-                schema.LLMExtractionEligibleDocument.extractor_version_id: extractor_version_id,
-                schema.LLMExtractionEligibleDocument.document_filter_id: document_filter_id,
-                schema.LLMExtractionEligibleDocument.document_contents_id: doc.document_contents_id,
-                schema.LLMExtractionEligibleDocument.row_creation_datetime_utc: now,
-            }
-            for doc in eligible_documents
-        ]
-        session.execute(
-            insert(schema.LLMExtractionEligibleDocument)
-            .values(eligible_rows)
-            .on_conflict_do_nothing(
-                constraint="llm_extraction_eligible_document_pkey",
+            session.execute(
+                insert(schema.LLMExtractionEligibleDocument)
+                .values(
+                    [
+                        {
+                            schema.LLMExtractionEligibleDocument.state_code: state_code.value,
+                            schema.LLMExtractionEligibleDocument.extractor_version_id: extractor_version_id,
+                            schema.LLMExtractionEligibleDocument.document_filter_id: document_filter_id,
+                            schema.LLMExtractionEligibleDocument.document_contents_id: doc.document_contents_id,
+                            schema.LLMExtractionEligibleDocument.row_creation_datetime_utc: now,
+                        }
+                        for doc in documents_chunk
+                    ]
+                )
+                .on_conflict_do_nothing(
+                    constraint="llm_extraction_eligible_document_pkey",
+                )
             )
-        )
+            if should_commit_each_chunk:
+                session.commit()
 
     def get_document_contents_ids_needing_processing(
         self, *, state_code: StateCode, extractor_version_id: str
@@ -676,7 +751,9 @@ class LLMExtractionJobManager:
         one-open-job-per-version unique index forbids a second), otherwise the
         newly created job, or None when there's no work. On resume, |eligible_documents|
         is left unrecorded: the open job's already-selected documents stand. Runs
-        within |session|; does not commit.
+        within |session| and commits it after each chunk of recorded eligible
+        documents (see record_eligible_documents_committing_each_chunk_with_session).
+        Leaves the new job's rows for the caller to commit.
         """
         open_job = self.get_open_job_with_session(
             session, state_code=state_code, extractor_version_id=extractor_version_id
@@ -690,7 +767,7 @@ class LLMExtractionJobManager:
             )
             return open_job
 
-        self.record_eligible_documents_with_session(
+        self.record_eligible_documents_committing_each_chunk_with_session(
             session,
             state_code=state_code,
             extractor_version_id=extractor_version_id,

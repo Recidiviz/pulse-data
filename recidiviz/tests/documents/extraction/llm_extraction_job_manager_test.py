@@ -17,11 +17,14 @@
 """Tests for LLMExtractionJobManager against a real test Postgres."""
 
 import datetime
+import re
 import unittest
 from typing import Any
+from unittest import mock
 
 import pytest
 import pytz
+from sqlalchemy import event
 
 from recidiviz.common.constants.operations.llm_extraction_job import (
     LLMDocumentExtractionErrorType,
@@ -72,6 +75,11 @@ from recidiviz.tools.postgres.local_postgres_helpers import OnDiskPostgresLaunch
 _STATE = StateCode.US_XX
 _EXTRACTOR_VERSION = "ev1"
 _FILTER = "filter1"
+_CHUNK_SIZE_PATH = (
+    "recidiviz.documents.extraction.llm_extraction_job_manager"
+    ".ELIGIBLE_DOCUMENT_INSERT_CHUNK_SIZE"
+)
+_INSERT_TABLE_NAME_REGEX = re.compile(r"INSERT INTO (\w+)")
 _NOW = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=pytz.UTC)
 _OUTPUT_SCHEMA = get_first_order_llm_extractor_config(
     _STATE, "FAKE_EXTRACTOR_COLLECTION", config_module=fake_config
@@ -426,6 +434,106 @@ class LLMExtractionJobManagerTest(unittest.TestCase):
         self.assertEqual(4, self._count_rows(schema.LLMExtractionEligibleDocument))
         self.assertEqual(
             3, self._count_rows(schema.LLMExtractionEligibleDocumentMetadata)
+        )
+
+    def _committed_eligible_document_contents_ids(self) -> list[str]:
+        with SessionFactory.using_database(self.database_key) as session:
+            return sorted(
+                row.document_contents_id
+                for row in session.query(schema.LLMExtractionEligibleDocument)
+            )
+
+    @mock.patch(_CHUNK_SIZE_PATH, 3)
+    def test_record_eligible_documents_with_session_chunks_statements(self) -> None:
+        insert_statement_table_names: list[str] = []
+
+        def _on_execute(
+            _conn: Any,
+            _cursor: Any,
+            statement: str,
+            _parameters: Any,
+            _context: Any,
+            _executemany: bool,
+        ) -> None:
+            match = _INSERT_TABLE_NAME_REGEX.match(statement)
+            if match:
+                insert_statement_table_names.append(match.group(1))
+
+        with SessionFactory.using_database(self.database_key) as session:
+            event.listen(session.get_bind(), "before_cursor_execute", _on_execute)
+            try:
+                self.manager.record_eligible_documents_with_session(
+                    session,
+                    state_code=_STATE,
+                    extractor_version_id=_EXTRACTOR_VERSION,
+                    document_filter_id=_FILTER,
+                    eligible_documents=[
+                        _eligible_record(f"doc{i:02d}") for i in range(8)
+                    ],
+                )
+            finally:
+                event.remove(session.get_bind(), "before_cursor_execute", _on_execute)
+            # Nothing is visible to other sessions until the caller commits.
+            self.assertEqual([], self._committed_eligible_document_contents_ids())
+
+        # 8 documents at 3 per statement is 3 statements per table.
+        metadata_table_name = schema.LLMExtractionEligibleDocumentMetadata.__tablename__
+        eligible_table_name = schema.LLMExtractionEligibleDocument.__tablename__
+        self.assertEqual(
+            [metadata_table_name, eligible_table_name] * 3,
+            insert_statement_table_names,
+        )
+        self.assertEqual(8, self._count_rows(schema.LLMExtractionEligibleDocument))
+        self.assertEqual(
+            8, self._count_rows(schema.LLMExtractionEligibleDocumentMetadata)
+        )
+
+    @mock.patch(_CHUNK_SIZE_PATH, 3)
+    def test_record_eligible_documents_committing_each_chunk(self) -> None:
+        document_contents_ids = [f"doc{i:02d}" for i in range(8)]
+        committed_ids_after_each_commit: list[list[str]] = []
+
+        def _on_commit(_session: Any) -> None:
+            committed_ids_after_each_commit.append(
+                self._committed_eligible_document_contents_ids()
+            )
+
+        def _record() -> None:
+            with SessionFactory.using_database(self.database_key) as session:
+                event.listen(session, "after_commit", _on_commit)
+                try:
+                    self.manager.record_eligible_documents_committing_each_chunk_with_session(
+                        session,
+                        state_code=_STATE,
+                        extractor_version_id=_EXTRACTOR_VERSION,
+                        document_filter_id=_FILTER,
+                        eligible_documents=[
+                            _eligible_record(d) for d in reversed(document_contents_ids)
+                        ],
+                    )
+                finally:
+                    event.remove(session, "after_commit", _on_commit)
+
+        _record()
+
+        # Each commit adds the next 3 documents in document_contents_id order,
+        # although the documents arrived in reverse order.
+        self.assertEqual(
+            [
+                document_contents_ids[:3],
+                document_contents_ids[:6],
+                document_contents_ids,
+            ],
+            committed_ids_after_each_commit,
+        )
+        self.assertEqual(
+            8, self._count_rows(schema.LLMExtractionEligibleDocumentMetadata)
+        )
+
+        _record()
+        self.assertEqual(8, self._count_rows(schema.LLMExtractionEligibleDocument))
+        self.assertEqual(
+            8, self._count_rows(schema.LLMExtractionEligibleDocumentMetadata)
         )
 
     def test_record_eligible_documents_empty_is_noop(self) -> None:
