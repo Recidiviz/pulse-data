@@ -141,7 +141,7 @@ def parse_supervision_level(
     if case_type == "NON-REPORTING":
         return StateSupervisionLevel.UNSUPERVISED
 
-    if "L" in special_conditions or "T" in special_conditions:
+    if any(c in {"L", "T", "O.58"} for c in special_conditions.split(",")):
         return StateSupervisionLevel.MAXIMUM
 
     if case_type in {
