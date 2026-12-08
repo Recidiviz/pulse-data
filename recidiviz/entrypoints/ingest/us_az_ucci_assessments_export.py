@@ -30,6 +30,12 @@ Usage:
 With --dry-run True, the job calls the API and builds every row, but does not upload
 anything.
 
+If some CST assessments cannot be turned into rows, the job uploads the rows it built
+and then fails, naming those assessments, so the failure alerts without holding back the
+rest of the file. Because the file is a full snapshot, those assessments are missing
+from it until the error is fixed. If no assessment can be turned into a row, the job
+fails without uploading, so an empty snapshot never replaces the previous one.
+
 To run it locally, put the UCCI client id and client secret in
 recidiviz/local/gsm/us_az_ucci_client_id and recidiviz/local/gsm/us_az_ucci_client_secret
 (gitignored) and set IS_DEV=true, so that get_secret reads them from there instead of
@@ -133,22 +139,35 @@ class UsAzUcciAssessmentsExport(EntrypointInterface):
             region_code=StateCode.US_AZ.value
         ).raw_file_configs[UCCI_ORAS_ASSESSMENTS_FILE_TAG]
         column_names = [c.name for c in raw_file_config.current_columns]
-        rows = build_cst_assessment_rows(
+        rows, failed_assessment_ids = build_cst_assessment_rows(
             client=UcciApiClient.from_secrets(project_id=US_AZ_INGEST_PROJECT_ID),
             row_builder=UcciCstAssessmentRowBuilder(column_names=column_names),
         )
+        if failed_assessment_ids and not rows:
+            raise ValueError(
+                f"Could not build a row for any of the [{len(failed_assessment_ids)}] "
+                f"CST assessments in UCCI, so nothing was uploaded. See the error "
+                f"logged for each assessment in this execution's logs."
+            )
         if args.dry_run:
             logging.info("Skipping upload of [%s] rows", len(rows))
-            return
-
-        destination_path = upload_rows_to_gcs(
-            fs=GcsfsFactory.build(),
-            rows=rows,
-            raw_file_config=raw_file_config,
-            destination_bucket=GcsfsBucketPath(args.destination_bucket),
-            update_datetime=update_datetime,
-        )
-        logging.info("Uploaded [%s] rows to [%s]", len(rows), destination_path.uri())
+        else:
+            destination_path = upload_rows_to_gcs(
+                fs=GcsfsFactory.build(),
+                rows=rows,
+                raw_file_config=raw_file_config,
+                destination_bucket=GcsfsBucketPath(args.destination_bucket),
+                update_datetime=update_datetime,
+            )
+            logging.info(
+                "Uploaded [%s] rows to [%s]", len(rows), destination_path.uri()
+            )
+        if failed_assessment_ids:
+            raise ValueError(
+                f"Could not build rows for CST assessments {failed_assessment_ids}, "
+                f"so the uploaded file leaves them out. See the error logged for each "
+                f"assessment in this execution's logs."
+            )
 
 
 if __name__ == "__main__":

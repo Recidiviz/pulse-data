@@ -17,9 +17,11 @@
 """Tests for us_az_ucci_assessments_export."""
 import datetime
 import unittest
+from unittest.mock import MagicMock, patch
 
 from recidiviz.cloud_storage.gcsfs_path import GcsfsBucketPath, GcsfsFilePath
 from recidiviz.entrypoints.ingest.us_az_ucci_assessments_export import (
+    UsAzUcciAssessmentsExport,
     upload_rows_to_gcs,
 )
 from recidiviz.ingest.direct.raw_data.raw_file_configs import (
@@ -64,3 +66,54 @@ class UploadRowsToGcsTest(unittest.TestCase):
             b"PRIMARY_COL1,COL2,COL3,COL4@101,Caf\xe9,,x@102,Low,y,@",
             fs.download_as_bytes(destination_path),
         )
+
+
+@patch(
+    "recidiviz.entrypoints.ingest.us_az_ucci_assessments_export.UcciApiClient",
+    MagicMock(),
+)
+class RunEntrypointTest(unittest.TestCase):
+    """Tests for UsAzUcciAssessmentsExport.run_entrypoint."""
+
+    def setUp(self) -> None:
+        self.fs = FakeGCSFileSystem()
+        self.fs_patcher = patch(
+            "recidiviz.entrypoints.ingest.us_az_ucci_assessments_export.GcsfsFactory.build",
+            return_value=self.fs,
+        )
+        self.fs_patcher.start()
+        self.build_rows_patcher = patch(
+            "recidiviz.entrypoints.ingest.us_az_ucci_assessments_export.build_cst_assessment_rows"
+        )
+        self.mock_build_rows = self.build_rows_patcher.start()
+        self.args = UsAzUcciAssessmentsExport.get_parser().parse_args(
+            ["--destination-bucket", "test-raw-files", "--dry-run", "False"]
+        )
+
+    def tearDown(self) -> None:
+        self.fs_patcher.stop()
+        self.build_rows_patcher.stop()
+
+    def test_uploads_built_rows_then_raises_for_failed_assessments(self) -> None:
+        self.mock_build_rows.return_value = ([{"assessment_id": "1052"}], [1053])
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Could not build rows for CST assessments \[1053\], so the uploaded "
+            r"file leaves them out.",
+        ):
+            UsAzUcciAssessmentsExport.run_entrypoint(args=self.args)
+
+        self.assertEqual(1, len(self.fs.all_paths))
+
+    def test_raises_without_uploading_when_no_assessment_parses(self) -> None:
+        self.mock_build_rows.return_value = ([], [1053, 1054])
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Could not build a row for any of the \[2\] CST assessments in UCCI, "
+            r"so nothing was uploaded.",
+        ):
+            UsAzUcciAssessmentsExport.run_entrypoint(args=self.args)
+
+        self.assertEqual([], self.fs.all_paths)

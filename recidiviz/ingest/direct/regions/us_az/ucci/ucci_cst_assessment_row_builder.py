@@ -224,10 +224,23 @@ class UcciCstAssessmentRowBuilder:
 
             for response in section["responses"]:
                 answer_json = response["response"]
+                # UCCI sends an unanswered question either as a null response or as
+                # a response whose fields, including id, score, and text, are all
+                # null. In-progress assessments use both forms.
                 if answer_json is None:
                     continue
+                section_question_id = response["instrument_section_question_id"]
+                if answer_json["id"] is None:
+                    if answer_json["score"] is not None or answer_json["text"]:
+                        raise ValueError(
+                            f"Assessment [{assessment_json['id']}] has a response to "
+                            f"section question [{section_question_id}] with no answer "
+                            f"id but a score or text, so its answer cannot be looked "
+                            f"up in the instrument. Ask UCCI what this response means."
+                        )
+                    continue
                 question_text = question_text_by_section_question_id[
-                    response["instrument_section_question_id"]
+                    section_question_id
                 ]
                 question_column = self._question_column_by_normalized_text.get(
                     _normalize_name(question_text)
@@ -279,8 +292,10 @@ class UcciCstAssessmentRowBuilder:
 
 def build_cst_assessment_rows(
     *, client: UcciApiClient, row_builder: UcciCstAssessmentRowBuilder
-) -> list[dict[str, str]]:
-    """Returns a raw file row for every CST assessment in UCCI."""
+) -> tuple[list[dict[str, str]], list[int]]:
+    """Returns a raw file row for every CST assessment in UCCI that parses, and the
+    ids of the CST assessments that did not. Logs the error for each assessment that
+    did not parse, so that one malformed assessment does not hold back the rest."""
     # The day after today in Arizona, so the listing includes assessments created
     # today whether or not UCCI treats the interval's end date as inclusive.
     end_date = datetime.datetime.now(tz=ARIZONA_TZ).date() + datetime.timedelta(days=1)
@@ -288,11 +303,23 @@ def build_cst_assessment_rows(
     logging.info("Found [%s] assessments in UCCI", len(assessment_ids))
 
     rows = []
+    failed_assessment_ids = []
     for assessment_id in assessment_ids:
         assessment_json = client.get_assessment(assessment_id)
-        if row_builder.is_cst_assessment(assessment_json):
+        if not row_builder.is_cst_assessment(assessment_json):
+            continue
+        try:
             rows.append(
                 row_builder.build_row(row_builder.parse_assessment(assessment_json))
             )
+        # parse_assessment raises ValueError for content it cannot map to the raw
+        # file, and a payload shaped differently from what it expects raises
+        # KeyError or TypeError. Errors from the API calls themselves still fail
+        # the whole export.
+        except (KeyError, TypeError, ValueError):
+            logging.exception(
+                "Could not build a row for assessment [%s]", assessment_id
+            )
+            failed_assessment_ids.append(assessment_id)
     logging.info("Built rows for [%s] CST assessments", len(rows))
-    return rows
+    return rows, failed_assessment_ids
