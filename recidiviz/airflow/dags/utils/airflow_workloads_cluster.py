@@ -57,7 +57,34 @@ AIRFLOW_WORKLOADS_NODE_SELECTOR = {AIRFLOW_WORKLOADS_NODE_KEY: "true"}
 # TODO(AUR-376): Once every entrypoint is listed for both projects, delete this
 # mapping and the Composer cluster path in RecidivizKubernetesPodOperator.
 _AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID: dict[str, frozenset[str]] = {
-    GCP_PROJECT_STAGING: frozenset({"DatasetCleanupEntrypoint"}),
+    # TODO(AUR-376): List IdentityServiceExportEntrypoint once the identity
+    # service's CALLER_BY_SERVICE_ACCOUNT names the airflow-workloads service
+    # account.
+    GCP_PROJECT_STAGING: frozenset(
+        {
+            "ApplyDatasetProtectionTagsEntrypoint",
+            "ApplyRowLevelPermissionsEntrypoint",
+            "BigQueryRefreshEntrypoint",
+            "DataflowMetricPruningEntrypoint",
+            "DatasetCleanupEntrypoint",
+            "DocumentUploadEntrypoint",
+            "IngestCheckRawDataFlashingEntrypoint",
+            "LLMDocumentExtractionSyncJobEntrypoint",
+            "MetricExportTimelinessEntrypoint",
+            "MetricViewExportEntrypoint",
+            "RawDataChunkNormalizationEntrypoint",
+            "RawDataFileChunkingEntrypoint",
+            "RekeyTablesToCmekEntrypoint",
+            "ReportAirflowEnvironmentAgeEntrypoint",
+            "ReportSftpIngestReadyFileTimelinessEntrypoint",
+            "UpdateBigQuerySourceTableSchemataEntrypoint",
+            "UpdateLLMExtractionManagedViewGraphEntrypoint",
+            "UpdateManagedViewGraphEntrypoint",
+            "UpdateRawDataManagedViewGraphEntrypoint",
+            "ValidateSourceTableDatasetsEntrypoint",
+            "ValidationEntrypoint",
+        }
+    ),
     GCP_PROJECT_PRODUCTION: frozenset(),
 }
 
