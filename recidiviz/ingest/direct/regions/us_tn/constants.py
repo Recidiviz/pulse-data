@@ -50,6 +50,17 @@ CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES: list[str] = [
 ]
 TOMIS_2_0_GO_LIVE_DATE = "2026-11-16"
 
+# Three facility pairs (WTRC/WTSP, DSNF/SPND, MLTC/MLRC) are real, distinct
+# MiCase PRISON_IDs for what legacy treats as a single Site -- and MiCase's mapping was
+# not applied consistently across tables. each key is the bed-assignment-side code;
+# each value is the movement-side code (and now also legacy's own Site convention)
+# it should be treated as equivalent to.
+FACILITY_COMPLEX_CODE_CROSSWALK: dict[str, str] = {
+    "WTRC": "WTSP",
+    "DSNF": "SPND",
+    "MLTC": "MLRC",
+}
+
 # Facilities participating in the 2026 classification (RCAF/DCAF) pilot, mapped
 # to the date each facility switched over to the new classification scheme.
 # CAFs at these facilities on or after their switchover date are managed by the
