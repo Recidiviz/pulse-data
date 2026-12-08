@@ -879,6 +879,9 @@ output:
                   - FAPR-BOOTC
                   - FAPR-BOOTC-T
                   - FAPR-BOOTC-P
+                  - FAPR-COURT # MiCase combination, first seen 12/7/2026; no legacy rows
+                  - FAPR-COURT-T
+                  - FAPR-COURT-P
                   - FAPR-DETDT
                   - FAPR-DETDT-T
                   - FAPR-DETDT-P
