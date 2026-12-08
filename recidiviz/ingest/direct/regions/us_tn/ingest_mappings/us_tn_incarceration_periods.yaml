@@ -49,22 +49,16 @@ output:
               $raw_text: custody_level
               $mappings:
                 StateIncarcerationPeriodCustodyLevel.CLOSE:
-                  - CLO
-                  - "4"
+                  - CLS
                 StateIncarcerationPeriodCustodyLevel.MAXIMUM:
                   - MAX
-                  - "5"
                 StateIncarcerationPeriodCustodyLevel.MINIMUM:
                   - LOW
-                  - "T"
                   - MIR
                   - MID
                   - MIT
-                  - "2"
-                  - "1"
                 StateIncarcerationPeriodCustodyLevel.MEDIUM:
                   - MED
-                  - "3"
           custodial_authority:
             $enum_mapping:
               $raw_text:
@@ -103,6 +97,7 @@ output:
                   - CCFA-VIOLT
                   - CTFA-INTRS
                   - CTFA-NEWAD
+                  - CTFA-NEWCV # post go-live MiCase-native code; no legacy crosswalk expected
                   - CTFA-OUTNO
                   - CTFA-OUTYS
                   - CTFA-RETNO
@@ -382,6 +377,7 @@ output:
                   - PRFA-NEWCV
                   - PRFA-NEWCV-T
                   - PRFA-NEWCV-P
+                  - CTFA-NEWCV
                   - PRFA-VIOLT
                   - PRFA-VIOLT-T
                   - PRFA-VIOLT-P
@@ -661,6 +657,7 @@ output:
                   - FABO-W # MiCase code; crosswalks to legacy FABO-BOND-T
                   - FABO-W-T
                   - FABO-W-P
+                  - FABO-MIDIS
                   - FACC-RTDET # no legacy crosswalk found -- true long-tail code, not yet root-caused
                   - FACC-RTDET-T
                   - FACC-RTDET-P
@@ -746,6 +743,7 @@ output:
                   - PRFA-NEWCV
                   - PRFA-NEWCV-T
                   - PRFA-NEWCV-P
+                  - CTFA-NEWCV
                   - PRFA-PTVOS
                   - PRFA-PTVOS-T
                   - PRFA-PTVOS-P
