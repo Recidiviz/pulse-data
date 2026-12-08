@@ -11,8 +11,10 @@ effective_date: "1986-08-13"
 # 365-day years plus a fixed months table is not confirmed; see OBT-56089.
 use_calendar_term_conversion: true
 
-# Credits accrue on every day served, jail credit included, rounded up to the
-# whole day.
+# Credits accrue on every day served, jail credit included.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether the one
+# per two and one per three credit divisions round a half up, as the Truth in
+# Sentencing one per six division does. The engine drops the fraction.
 credit_rates:
   - name: flat_time_no_credits
     description: >-

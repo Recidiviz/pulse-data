@@ -17,10 +17,10 @@ months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
 
 # The dates are computed exactly as in tis_c.yaml. The only difference between
 # the two periods is how the community supervision term is rounded.
-# Release credits accrue on every day served, jail credit included, so a term
-# is complete once six sevenths of it is served, rounded up to the whole day.
-# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether ACIS rounds
-# the days served up or down. The engine rounds up.
+# Release credits accrue on every day served, jail credit included: one for
+# every six days, with a fraction of half or more rounded up to the next
+# credit, as ADCRR's Time Computation Unit confirmed. A term is complete on
+# the first day the days served plus their credits reach it.
 credit_rates:
   - name: flat_time_no_credits
     description: >-
@@ -39,6 +39,7 @@ credit_rates:
     rate: 1
     per_unit: 6
     unit: DAY
+    rounding: HALF_UP
     applies_to:
       max_term: always
       min_term: always

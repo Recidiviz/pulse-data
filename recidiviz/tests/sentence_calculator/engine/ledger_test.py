@@ -19,6 +19,8 @@
 import unittest
 from datetime import date
 
+import attr
+
 from recidiviz.sentence_calculator.engine.ledger import (
     AppliedForfeiture,
     EarningPeriod,
@@ -33,6 +35,7 @@ from recidiviz.sentence_calculator.models.outputs import EarningDelay
 from recidiviz.sentence_calculator.models.rules import (
     CreditRateRule,
     CreditRateUnit,
+    CreditRounding,
     EarningStopsRule,
     ReductionTarget,
 )
@@ -48,6 +51,7 @@ _ONE_FOR_SIX = CreditRateRule(
     rate=1,
     per_unit=6,
     unit=CreditRateUnit.DAY,
+    rounding=CreditRounding.DOWN,
     applies_to=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
     statute=None,
 )
@@ -219,6 +223,24 @@ class TestCreditLedger(unittest.TestCase):
         # 11 days served is 1.83 credits.
         self.assertEqual(1, ledger.balance_days.value)
 
+    def test_half_of_a_credit_rounds_up_when_the_rate_says_so(self) -> None:
+        def balance(last_synced_date: date) -> int:
+            return credit_ledger(
+                sentence_id="S1",
+                start_date=date(2024, 1, 1),
+                last_synced_date=last_synced_date,
+                term_days=_TERM_DAYS,
+                credit_rate=attr.evolve(_ONE_FOR_SIX, rounding=CreditRounding.HALF_UP),
+                earning_delay=None,
+                earning_stops=[],
+                forfeitures=[],
+                earning_stops_rule=None,
+            ).balance_days.value
+
+        # 20 days served is 3.33 credits; 21 days is 3.5, which rounds up.
+        self.assertEqual(3, balance(date(2024, 1, 21)))
+        self.assertEqual(4, balance(date(2024, 1, 22)))
+
     def test_discipline_calculation_one(self) -> None:
         """Lesson 11's Discipline Calculation 1: a sentence begun 2015-05-06, two
         30-day Parole Class III sanctions at hearings on 2016-05-27 and
@@ -289,7 +311,8 @@ class TestCreditLedger(unittest.TestCase):
         self.assertEqual("S1.credits_earned", earned["label"])
         self.assertEqual("one_for_six", earned["rule"])
         self.assertEqual(
-            "int(81 days × 1 days per 6 days served) = 13", earned["formula"]
+            "81 days × 1 days per 6 days served, fraction dropped = 13",
+            earned["formula"],
         )
         self.assertEqual(
             [
@@ -657,6 +680,7 @@ class TestCreditLedger(unittest.TestCase):
             rate=20,
             per_unit=1,
             unit=CreditRateUnit.MONTH,
+            rounding=CreditRounding.DOWN,
             applies_to=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
             statute=None,
         )

@@ -51,6 +51,7 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    CreditRounding,
     EarnedCreditRule,
     EarningDelayRule,
     LawRegime,
@@ -331,6 +332,7 @@ class RuleEngine:
                 ),
                 per_unit=1,
                 unit=CreditRateUnit.MONTH,
+                rounding=CreditRounding.DOWN,
                 reduced_terms=frozenset(),
             )
         reduced_terms, term_reasons = _reduced_terms(rule=rule, sentence=sentence)
@@ -349,6 +351,7 @@ class RuleEngine:
             ),
             per_unit=rule.per_unit,
             unit=rule.unit,
+            rounding=rule.rounding,
             reduced_terms=reduced_terms,
         )
 

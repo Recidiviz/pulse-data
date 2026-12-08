@@ -23,6 +23,7 @@ import types
 import typing
 import unittest
 from datetime import date
+from fractions import Fraction
 from typing import Any
 
 import attr
@@ -42,6 +43,7 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    CreditRounding,
     DateFloor,
     DateFormulaRule,
     DurationRule,
@@ -319,6 +321,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                         rate=30.0,
                         per_unit=1,
                         unit=CreditRateUnit.MONTH,
+                        rounding=CreditRounding.DOWN,
                         applies_to=[
                             ReductionTarget(term=TermType.MAX_TERM, when=None),
                             ReductionTarget(term=TermType.MIN_TERM, when=None),
@@ -335,6 +338,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                         rate=20.0,
                         per_unit=1,
                         unit=CreditRateUnit.MONTH,
+                        rounding=CreditRounding.DOWN,
                         applies_to=[
                             ReductionTarget(term=TermType.MAX_TERM, when=None),
                             ReductionTarget(
@@ -498,6 +502,7 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                     rate=1.0,
                     per_unit=6,
                     unit=CreditRateUnit.DAY,
+                    rounding=CreditRounding.DOWN,
                     applies_to=[
                         ReductionTarget(term=TermType.MAX_TERM, when=None),
                         ReductionTarget(term=TermType.MIN_TERM, when=None),
@@ -564,6 +569,54 @@ class TestLawRegimeFromYaml(unittest.TestCase):
                 earning_stop_kind_class=ArizonaEarningStopKind,
                 shared_conditions={},
             )
+
+    def test_parse_credit_rounding(self) -> None:
+        regime = LawRegime.from_yaml(
+            fixtures.as_filepath("us_xx_law_regime_credit_rounding.yaml"),
+            sentence_class=NevadaSentence,
+            person_class=NevadaPerson,
+            credit_type_class=NevadaCreditType,
+            earning_stop_kind_class=ArizonaEarningStopKind,
+            shared_conditions={},
+        )
+
+        self.assertEqual(CreditRounding.HALF_UP, regime.credit_rates[0].rounding)
+
+    def test_parse_unknown_credit_rounding_fails_schema(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError, r"^'NEAREST' is not one of \['DOWN', 'HALF_UP'\]"
+        ):
+            LawRegime.from_yaml(
+                fixtures.as_filepath("us_xx_law_regime_unknown_credit_rounding.yaml"),
+                sentence_class=NevadaSentence,
+                person_class=NevadaPerson,
+                credit_type_class=NevadaCreditType,
+                earning_stop_kind_class=ArizonaEarningStopKind,
+                shared_conditions={},
+            )
+
+    def test_half_up_rounding_on_a_monthly_rate_fails(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Credit rate \[twenty_per_month\] rounds HALF_UP, which only a rate "
+            r"per DAY supports; its rate is per \[MONTH\]\.",
+        ):
+            CreditRateRule(
+                name="twenty_per_month",
+                description="Twenty days of credit per month served",
+                when=None,
+                rate=20.0,
+                per_unit=1,
+                unit=CreditRateUnit.MONTH,
+                rounding=CreditRounding.HALF_UP,
+                applies_to=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
+                statute=None,
+            )
+
+    def test_credit_rounding_applies_to_a_fraction(self) -> None:
+        self.assertEqual(3, CreditRounding.DOWN.apply(Fraction(23, 6)))
+        self.assertEqual(3, CreditRounding.HALF_UP.apply(Fraction(20, 6)))
+        self.assertEqual(4, CreditRounding.HALF_UP.apply(Fraction(21, 6)))
 
     def test_parse_unknown_credit_unit_fails_schema(self) -> None:
         with self.assertRaisesRegex(
@@ -1441,6 +1494,7 @@ class TestLawRegimeValidation(unittest.TestCase):
                         rate=20.0,
                         per_unit=1,
                         unit=CreditRateUnit.MONTH,
+                        rounding=CreditRounding.DOWN,
                         applies_to=[
                             ReductionTarget(term=TermType.MAX_TERM, when=None),
                             ReductionTarget(term=TermType.MIN_TERM, when=None),
@@ -1488,6 +1542,7 @@ class TestLawRegimeValidation(unittest.TestCase):
                     rate=20.0,
                     per_unit=1,
                     unit=CreditRateUnit.MONTH,
+                    rounding=CreditRounding.DOWN,
                     applies_to=_MAX_AND_MIN_TERMS,
                     statute=None,
                 )
@@ -1522,6 +1577,7 @@ class TestLawRegimeValidation(unittest.TestCase):
                         rate=20.0,
                         per_unit=1,
                         unit=CreditRateUnit.MONTH,
+                        rounding=CreditRounding.DOWN,
                         applies_to=_MAX_AND_MIN_TERMS,
                         statute=None,
                     )
@@ -1581,6 +1637,7 @@ class TestLawRegimeValidation(unittest.TestCase):
                 rate=20.0,
                 per_unit=1,
                 unit=CreditRateUnit.MONTH,
+                rounding=CreditRounding.DOWN,
                 applies_to=[
                     ReductionTarget(term=TermType.MAX_TERM, when=None),
                     ReductionTarget(term=TermType.MAX_TERM, when=_CATEGORY_E),
@@ -2155,6 +2212,7 @@ class TestSentenceConditionFieldNames(unittest.TestCase):
                     rate=30.0,
                     per_unit=1,
                     unit=CreditRateUnit.MONTH,
+                    rounding=CreditRounding.DOWN,
                     applies_to=[
                         ReductionTarget(term=TermType.MAX_TERM, when=None),
                         ReductionTarget(
@@ -2175,6 +2233,7 @@ class TestSentenceConditionFieldNames(unittest.TestCase):
                     rate=20.0,
                     per_unit=1,
                     unit=CreditRateUnit.MONTH,
+                    rounding=CreditRounding.DOWN,
                     applies_to=_MAX_AND_MIN_TERMS,
                     statute=None,
                 ),

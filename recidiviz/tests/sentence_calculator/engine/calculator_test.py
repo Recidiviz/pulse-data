@@ -1968,9 +1968,12 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                 )
 
     def test_a_stop_moves_the_earned_release_credit_date_later(self) -> None:
-        """A year in, 365 earning days hold 60 credits. A 30 day stop leaves 335
-        earning days and 55 credits, five fewer, so the credit date is five
-        days later."""
+        """A year in, 365 earning days hold 61 credits, the half rounded up. A
+        30 day stop leaves 335 earning days and 56 credits, five fewer. Over
+        the whole sentence the stop costs four days, not five: without it
+        1,565 earning days earn 260.83 credits, 261 rounded, and with it 1,539
+        earning days earn 256.5, 257 rounded, so the half rounded up gives one
+        of the five days back."""
         without_stop = self._result(stops=[])
         with_stop = self._result(
             stops=[
@@ -1987,7 +1990,7 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
         [without_adjustment] = without_stop.sentence_adjustments
         [with_adjustment] = with_stop.sentence_adjustments
         self.assertEqual(
-            5,
+            4,
             with_adjustment.adjusted_max_days.value
             - without_adjustment.adjusted_max_days.value,
         )
@@ -1995,7 +1998,7 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
         assert with_stop.projected_dates is not None
         date_name = "earned_release_credit_date_without_temporary_release"
         self.assertEqual(
-            timedelta(days=5),
+            timedelta(days=4),
             with_stop.projected_dates.dates[date_name].value
             - without_stop.projected_dates.dates[date_name].value,
         )
@@ -2041,12 +2044,12 @@ class TestReleaseDays(unittest.TestCase):
     def test_sunday_releases_move_forward_for_a_person_on_temporary_release(
         self,
     ) -> None:
-        """One day of jail credit puts the temporary release date on a Sunday.
+        """With no jail credit the temporary release date lands on a Sunday.
         The release and the community supervision begin date move forward to
         Monday. The ERCD computed without temporary release falls on a Sunday
         too, but this person leaves on the temporary release date, so neither
         it nor the ERCD after temporary release is a release day."""
-        result = self._result(jail_credit_days=1, with_calendar=True)
+        result = self._result(jail_credit_days=0, with_calendar=True)
 
         assert result.projected_dates is not None
         dates = result.projected_dates.dates
@@ -2078,7 +2081,7 @@ class TestReleaseDays(unittest.TestCase):
         """Without temporary release the ERCD is the release from prison, so it
         moves back to Friday."""
         result = self._result(
-            jail_credit_days=1, with_calendar=True, is_temporary_release_eligible=False
+            jail_credit_days=0, with_calendar=True, is_temporary_release_eligible=False
         )
 
         assert result.projected_dates is not None
@@ -2092,7 +2095,8 @@ class TestReleaseDays(unittest.TestCase):
         )
 
     def test_a_release_already_on_a_workday_keeps_its_date(self) -> None:
-        result = self._result(jail_credit_days=0, with_calendar=True)
+        """Two days of jail credit put every release on a Friday."""
+        result = self._result(jail_credit_days=2, with_calendar=True)
 
         assert result.projected_dates is not None
         for date_name, release_date in result.projected_dates.release_dates.items():

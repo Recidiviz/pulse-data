@@ -14,7 +14,10 @@ use_calendar_term_conversion: true
 # The worksheet for this period, form 1002-14, was not in the training
 # materials. The credit rates and dates follow the later New Code worksheet,
 # which the training says applies the same credit rates. Credits accrue on
-# every day served, jail credit included, rounded up to the whole day.
+# every day served, jail credit included.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether the one
+# per two and one per three credit divisions round a half up, as the Truth in
+# Sentencing one per six division does. The engine drops the fraction.
 credit_rates:
   - name: flat_time_no_credits
     description: >-

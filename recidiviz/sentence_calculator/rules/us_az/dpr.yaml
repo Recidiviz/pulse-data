@@ -19,10 +19,12 @@ use_calendar_term_conversion: true
 months_to_days: [30, 60, 91, 121, 152, 182, 213, 243, 273, 304, 334, 365]
 
 # Release credits accrue on every day served, jail credit included, so a term
-# is complete once seven tenths of it is served, rounded up to the whole day,
-# which ADCRR describes as a 70 percent earned release date.
-# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether ACIS rounds
-# the days served up or down. The engine rounds up.
+# is complete once seven tenths of it is served, which ADCRR describes as a
+# 70 percent earned release date.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit how a fraction of
+# a drug possession release credit rounds. The training divides the flat time
+# by ten and takes three, adding a day for a remainder of eight and two days
+# for nine. The engine drops the fraction.
 credit_rates:
   - name: flat_time_no_credits
     description: >-

@@ -134,6 +134,10 @@ class CreditLedger:
     """The credit balance: the credits earned over every period less the
     credits the forfeitures took."""
 
+    credits_carried: Fraction = attr.ib(validator=attr.validators.instance_of(Fraction))
+    """The part of a credit the earning days have earned but not yet turned
+    into a whole day, which the days after the ledger add to."""
+
 
 def credit_ledger(
     *,
@@ -222,7 +226,7 @@ def credit_ledger(
 
     def credits_through(periods: list[EarningPeriod], end_date_exclusive: date) -> int:
         earning_days = sum(p.days_through(end_date_exclusive) for p in periods)
-        return int(earning_days * rate_per_day)
+        return credit_rate.rounding.apply(earning_days * rate_per_day)
 
     # The periods and forfeitures through last_synced_date say on which day, if any,
     # the term was covered; the ledger is then counted again through that day.
@@ -247,7 +251,8 @@ def credit_ledger(
         new_value=credits_through(periods, end_date_exclusive),
         label=f"{sentence_id}.credits_earned",
         formula=(
-            f"int({earned_days.value} days × {credit_rate.rate_description}) = "
+            f"{earned_days.value} days × {credit_rate.rate_description}, "
+            f"{credit_rate.rounding.description} = "
             f"{credits_through(periods, end_date_exclusive)}"
         ),
         rule_name=credit_rate.name,
@@ -310,6 +315,7 @@ def credit_ledger(
         end_date_exclusive=end_date_exclusive,
         forfeitures=applied,
         balance_days=balance_days,
+        credits_carried=credit_rate.rounding.carried(earned_days.value * rate_per_day),
     )
 
 

@@ -508,12 +508,56 @@ class CreditRateUnit(Enum):
 
     DAY = "DAY"
     """Credits accrue on every day served, at rate / per_unit days of credit per
-    day, so a term is complete once term / (1 + rate / per_unit) days are served,
-    rounded up to a whole day."""
+    day, rounded as the rule's rounding says, so a term is complete on the
+    first day the days served plus their credits reach it."""
 
     MONTH = "MONTH"
     """Credits accrue month by month: every whole month served earns rate /
     per_unit days of credit, and a partial month earns a prorated share."""
+
+
+class CreditRounding(Enum):
+    """How a fraction of a credit day rounds when credits are counted from the
+    days served."""
+
+    DOWN = "DOWN"
+    """The fraction is dropped: 23 days served at one credit per six days is 3
+    credits."""
+
+    HALF_UP = "HALF_UP"
+    """A fraction of half or more rounds up to the next day: 21 days served at
+    one credit per six days is 4 credits, and 20 days is 3."""
+
+    @property
+    def offset(self) -> Fraction:
+        """Returns what is added to a credit count before the fraction is
+        dropped: nothing for DOWN, a half for HALF_UP."""
+        if self is CreditRounding.DOWN:
+            return Fraction(0)
+        if self is CreditRounding.HALF_UP:
+            return Fraction(1, 2)
+        raise ValueError(f"Unexpected credit rounding: [{self}]")
+
+    def apply(self, credit_days: Fraction) -> int:
+        """Returns credit_days rounded to whole days as this rounding says."""
+        return math.floor(credit_days + self.offset)
+
+    def carried(self, credit_days: Fraction) -> Fraction:
+        """Returns the part of credit_days that apply() does not yet count as
+        a whole day, the rounding's offset included, so that apply(credit_days
+        + more) - apply(credit_days) equals floor(carried(credit_days) +
+        more)."""
+        with_offset = credit_days + self.offset
+        return with_offset - math.floor(with_offset)
+
+    @property
+    def description(self) -> str:
+        """Returns the rounding in words for calculation traces."""
+        if self is CreditRounding.DOWN:
+            return "fraction dropped"
+        if self is CreditRounding.HALF_UP:
+            return "half rounded up"
+        raise ValueError(f"Unexpected credit rounding: [{self}]")
 
 
 def credit_rate_description(*, rate: float, per_unit: int, unit: CreditRateUnit) -> str:
@@ -698,6 +742,11 @@ class CreditRateRule:
     """The unit of served time, DAY or MONTH, that is used for the credit rate,
     e.g. '20 credits per MONTH'."""
 
+    rounding: CreditRounding = attr.ib(validator=attr.validators.in_(CreditRounding))
+    """How a fraction of a credit day rounds when credits are counted by the
+    day served. A rate per MONTH takes DOWN; its partial months prorate on
+    their own."""
+
     applies_to: list[ReductionTarget] = attr.ib(
         validator=[
             attr_validators.is_non_empty_list,
@@ -716,6 +765,14 @@ class CreditRateRule:
             field_name=REDUCTION_APPLIES_TO_FIELD,
             applies_to=self.applies_to,
         )
+        if (
+            self.rounding is CreditRounding.HALF_UP
+            and self.unit is not CreditRateUnit.DAY
+        ):
+            raise ValueError(
+                f"Credit rate [{self.name}] rounds HALF_UP, which only a rate per "
+                f"DAY supports; its rate is per [{self.unit.value}]."
+            )
 
     @property
     def rate_description(self) -> str:
@@ -739,6 +796,9 @@ class CreditRateRule:
             rate=_pop_number(yaml_dict, "rate"),
             per_unit=yaml_dict.pop("per_unit", int),
             unit=CreditRateUnit(yaml_dict.pop("unit", str)),
+            rounding=CreditRounding(
+                yaml_dict.pop_optional("rounding", str) or CreditRounding.DOWN.value
+            ),
             applies_to=_pop_applies_to(
                 yaml_dict,
                 field_name=REDUCTION_APPLIES_TO_FIELD,

@@ -29,6 +29,7 @@ from recidiviz.sentence_calculator.models.inputs import (
 )
 from recidiviz.sentence_calculator.models.rules import (
     CreditRateUnit,
+    CreditRounding,
     EarnedCreditTermSelectionStrategy,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
@@ -94,6 +95,10 @@ class ProjectedCreditRate:
     unit: CreditRateUnit = attr.ib(validator=attr.validators.in_(CreditRateUnit))
     """The unit of served time, DAY or MONTH, that is used for the credit rate,
     e.g. '20 credits per MONTH'."""
+
+    rounding: CreditRounding = attr.ib(validator=attr.validators.in_(CreditRounding))
+    """How a fraction of a credit day rounds when credits are counted by the
+    day served."""
 
     reduced_terms: frozenset[TermType] = attr.ib(
         validator=attr_validators.is_frozenset_of(TermType)

@@ -70,6 +70,7 @@ from recidiviz.sentence_calculator.models.rules import (
     MONTHS_PER_YEAR,
     CreditRateRule,
     CreditRateUnit,
+    CreditRounding,
     LawRegime,
     credit_rate_description,
 )
@@ -367,12 +368,29 @@ def calculate_sentence_adjustment(
                 )
                 - timedelta(days=1),
                 credit_days=ledger.balance_days,
+                credits_carried=ledger.credits_carried,
             )
             if TermType.MIN_TERM in credit_rate.reduced_terms:
                 recorded_min_credits = ledger_credits
             if TermType.MAX_TERM in credit_rate.reduced_terms:
                 recorded_max_credits = ledger_credits
         elif earned_credit_history is not None:
+            # The record carries whole credits only, so the projection past its
+            # current date starts with no fraction carried. A rate that rounds
+            # half up would then land a day late, with nothing to flag it.
+            if credit_rate.rounding is not CreditRounding.DOWN:
+                rate_description = credit_rate_description(
+                    rate=credit_rate.rate.value,
+                    per_unit=credit_rate.per_unit,
+                    unit=credit_rate.unit,
+                )
+                raise ValueError(
+                    f"Sentence [{sentence_id}] has an earned credit record and a "
+                    f"credit rate [{rate_description}] that rounds "
+                    f"[{credit_rate.rounding.value}]. A credit record carries no "
+                    f"fraction of a credit, so only [{CreditRounding.DOWN.value}] "
+                    f"is supported with one."
+                )
             # TODO(NV-116): max_term_days_to_cover ignores the credit cap. When the
             # cap binds the max term, the sentence ends later than
             # select_earned_credits assumes, so it rejects credits whose date ranges
@@ -396,10 +414,12 @@ def calculate_sentence_adjustment(
             recorded_min_credits = _RecordedCredits(
                 through_date=earned_credit_history.current_date,
                 credit_days=applied_credits.days_for_term(TermType.MIN_TERM),
+                credits_carried=Fraction(0),
             )
             recorded_max_credits = _RecordedCredits(
                 through_date=earned_credit_history.current_date,
                 credit_days=applied_credits.days_for_term(TermType.MAX_TERM),
+                credits_carried=Fraction(0),
             )
         adjusted_min_days, _ = _apply_credit_rate(
             sentence=sentence,
@@ -505,6 +525,11 @@ class _RecordedCredits:
         validator=attr.validators.instance_of(TrackedValue)
     )
     """Days the recorded credits take off the term."""
+
+    credits_carried: Fraction = attr.ib(validator=attr.validators.instance_of(Fraction))
+    """The part of a credit the days served have earned but not yet turned into
+    a whole day, which the days after through_date add to. Zero for credits a
+    state records as whole days."""
 
 
 def _subtract_recorded_credits(
@@ -730,6 +755,7 @@ def _apply_credit_rate(
                 days_to_cover=days_to_cover,
                 credit_rate=credit_rate,
                 rate_per_unit=rate_per_unit,
+                credits_carried=recorded_credits.credits_carried,
                 start_date=projection_start_date,
                 regime=engine.regime,
             )
@@ -820,6 +846,7 @@ def _days_served_projecting_every_credit(
                 original_days=original_days,
                 jail_credit_days=jail_credit_days,
                 rate_per_day=rate_per_unit,
+                rounding=credit_rate.rounding,
             ),
             _accrual_description(credit_rate.unit, start_date),
         )
@@ -842,14 +869,21 @@ def _days_served_projecting_from(
     days_to_cover: int,
     credit_rate: ProjectedCreditRate,
     rate_per_unit: Fraction,
+    credits_carried: Fraction,
     start_date: date,
     regime: LawRegime,
 ) -> int:
     """Returns how many days from start_date must be served to cover
     days_to_cover when credit_rate projects credits only for those days, as when
-    recorded credits cover the jail credit time and the days served so far."""
+    recorded credits cover the jail credit time and the days served so far.
+    credits_carried is the part of a credit those recorded days earned but did
+    not yet turn into a whole day."""
     if credit_rate.unit is CreditRateUnit.DAY:
-        return math.ceil(days_to_cover / (1 + rate_per_unit))
+        return _days_served_covering(
+            days_to_cover=days_to_cover,
+            rate_per_day=rate_per_unit,
+            credits_carried=credits_carried,
+        )
     if credit_rate.unit is CreditRateUnit.MONTH:
         return _days_served_while_earning_credits(
             days_to_cover=days_to_cover,
@@ -875,20 +909,43 @@ def _accrual_description(unit: CreditRateUnit, start_date: date) -> str:
 
 
 def _days_served_at_daily_rate(
-    *, original_days: int, jail_credit_days: int, rate_per_day: Fraction
+    *,
+    original_days: int,
+    jail_credit_days: int,
+    rate_per_day: Fraction,
+    rounding: CreditRounding,
 ) -> int:
-    """Returns how many days must be served to cover original_days when every day
-    served, jail credit included, earns rate_per_day days of credit. The jail
-    credit and its credits come off first, and the rest is covered at 1 +
-    rate_per_day days per day served, rounded up to the whole day on which the
-    term is complete. Because jail credit is a whole number of days, the result
-    equals ceil(original_days / (1 + rate_per_day)) - jail_credit_days, which is
-    why the jail credit must earn at the same ratio as the days served."""
-    jail_credit_credit_days = Fraction(jail_credit_days) * rate_per_day
-    days_to_cover = original_days - jail_credit_days - jail_credit_credit_days
+    """Returns how many days must be served after the jail credit to cover
+    original_days when every day served, jail credit included, earns
+    rate_per_day days of credit: the days that cover the whole term, less the
+    jail credit, and never fewer than zero."""
+    served_with_jail_credit = _days_served_covering(
+        days_to_cover=original_days,
+        rate_per_day=rate_per_day,
+        credits_carried=rounding.carried(Fraction(0)),
+    )
+    return max(0, served_with_jail_credit - jail_credit_days)
+
+
+def _days_served_covering(
+    *, days_to_cover: int, rate_per_day: Fraction, credits_carried: Fraction
+) -> int:
+    """Returns the fewest days that cover days_to_cover when every day served
+    earns rate_per_day days of credit on top of credits_carried, the part of a
+    credit already earned but not yet a whole day: the first day on which the
+    days served plus their whole credits reach days_to_cover. At one credit per
+    six days with nothing carried, a 100 day term takes 86 days."""
     if days_to_cover <= 0:
         return 0
-    return math.ceil(days_to_cover / (1 + rate_per_day))
+    low, high = 0, days_to_cover
+    while low < high:
+        mid = (low + high) // 2
+        credit_days = math.floor(credits_carried + mid * rate_per_day)
+        if mid + credit_days >= days_to_cover:
+            high = mid
+        else:
+            low = mid + 1
+    return low
 
 
 def _days_served_at_monthly_rate(

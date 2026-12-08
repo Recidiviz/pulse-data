@@ -26,7 +26,7 @@ from recidiviz.sentence_calculator.models.outputs import (
     TermMultiplier,
     TrackedSentenceAdjustment,
 )
-from recidiviz.sentence_calculator.models.rules import CreditRateUnit
+from recidiviz.sentence_calculator.models.rules import CreditRateUnit, CreditRounding
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 
 # Term lengths shared by every adjustment below. The tests only vary which
@@ -76,6 +76,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
                 rate=TrackedValue.input(20.0, "S1.credit_rate"),
                 per_unit=1,
                 unit=CreditRateUnit.MONTH,
+                rounding=CreditRounding.DOWN,
                 reduced_terms=frozenset({TermType.MIN_TERM, TermType.MAX_TERM}),
             ),
             jail_credit=_JAIL_CREDIT,
@@ -131,6 +132,7 @@ class TestTrackedSentenceAdjustment(unittest.TestCase):
                     rate=TrackedValue.input(20.0, "S1.credit_rate"),
                     per_unit=1,
                     unit=CreditRateUnit.MONTH,
+                    rounding=CreditRounding.DOWN,
                     reduced_terms=frozenset({TermType.MAX_TERM}),
                 ),
                 jail_credit=_JAIL_CREDIT,

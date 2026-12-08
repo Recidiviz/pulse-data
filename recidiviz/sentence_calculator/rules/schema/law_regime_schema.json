@@ -127,6 +127,7 @@
         "rate": { "type": "number", "minimum": 0 },
         "per_unit": { "type": "integer", "minimum": 1 },
         "unit": { "enum": ["DAY", "MONTH"] },
+        "rounding": { "enum": ["DOWN", "HALF_UP"] },
         "applies_to": { "$ref": "#/$defs/applies_to" },
         "statute": { "type": "string" }
       }

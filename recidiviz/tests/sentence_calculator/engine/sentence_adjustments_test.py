@@ -19,6 +19,8 @@
 import unittest
 from datetime import date, timedelta
 
+import attr
+
 from recidiviz.sentence_calculator.engine.rule_engine import RuleEngine
 from recidiviz.sentence_calculator.engine.sentence_adjustments import (
     _jail_credit_to_days,
@@ -47,6 +49,7 @@ from recidiviz.sentence_calculator.models.rules import (
     CreditCapRule,
     CreditRateRule,
     CreditRateUnit,
+    CreditRounding,
     EarnedCreditRule,
     EarnedCreditTermSelectionStrategy,
     EarningDelayRule,
@@ -131,6 +134,7 @@ _STAT_TIME = CreditRateRule(
     rate=20.0,
     per_unit=1,
     unit=CreditRateUnit.MONTH,
+    rounding=CreditRounding.DOWN,
     applies_to=_MAX_TERM_AND_NONVIOLENT_MIN_TERM,
     statute=None,
 )
@@ -141,6 +145,7 @@ _ONE_FOR_SIX = CreditRateRule(
     rate=1.0,
     per_unit=6,
     unit=CreditRateUnit.DAY,
+    rounding=CreditRounding.DOWN,
     applies_to=[
         ReductionTarget(term=TermType.MAX_TERM, when=None),
         ReductionTarget(term=TermType.MIN_TERM, when=None),
@@ -1144,15 +1149,43 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
     """Tests for calculate_sentence_adjustment under a regime whose credit_rates
     accrue by the day served."""
 
-    def _daily_engine(self) -> RuleEngine:
+    def _daily_engine(self, credit_rate: CreditRateRule = _ONE_FOR_SIX) -> RuleEngine:
         return RuleEngine(
             _regime(
                 term_multipliers=[],
-                credit_rates=[_ONE_FOR_SIX],
+                credit_rates=[credit_rate],
                 credit_caps=[],
                 use_calendar_term_conversion=True,
             )
         )
+
+    def test_half_of_a_credit_rounds_up_when_the_rate_says_so(self) -> None:
+        sentence = NevadaSentence(  # pylint: disable=abstract-class-instantiated
+            sentence_id="S5",
+            offense_id=9999,
+            min_term=Term(years=3),
+            max_term=Term(years=3),
+            initial_time_served=Term(days=35),
+            offense_category=NevadaOffenseCategory.CATEGORY_C,
+            offense_group=NevadaOffenseGroup.OTHER,
+            status=SentenceStatus.ACTIVE,
+        )
+
+        adjustment = calculate_sentence_adjustment(
+            sentence=sentence,
+            start_date=TrackedValue.input(date(2019, 7, 13), "S1.start_date"),
+            engine=self._daily_engine(
+                attr.evolve(_ONE_FOR_SIX, rounding=CreditRounding.HALF_UP)
+            ),
+            last_synced_date=_LAST_SYNCED_DATE,
+            discipline_records=_NO_DISCIPLINE,
+            earned_credit_history=None,
+        )
+
+        # The 1096 day term earns 1096 / 7 = 156.57 credits, 157 with the half
+        # rounded up, so 939 days are served, 35 of them as jail credit.
+        self.assertEqual(904, adjustment.adjusted_max_days.value)
+        self.assertEqual(157, adjustment.max_term_reduction_days.value)
 
     def test_credits_accrue_on_every_day_served(self) -> None:
         # A three year term with 35 days of jail credit, as a TIS C worksheet
@@ -1256,6 +1289,7 @@ class TestDailyCreditRateAdjustment(unittest.TestCase):
                         rate=0.0,
                         per_unit=1,
                         unit=CreditRateUnit.DAY,
+                        rounding=CreditRounding.DOWN,
                         applies_to=[
                             ReductionTarget(term=TermType.MAX_TERM, when=None),
                             ReductionTarget(term=TermType.MIN_TERM, when=None),
@@ -1385,6 +1419,7 @@ class TestReductionReachingNoTerms(unittest.TestCase):
                         rate=20.0,
                         per_unit=1,
                         unit=CreditRateUnit.MONTH,
+                        rounding=CreditRounding.DOWN,
                         applies_to=[ReductionTarget(term=TermType.MIN_TERM, when=None)],
                         statute=None,
                     )
@@ -1638,6 +1673,30 @@ class TestRecordedCreditsUnderCreditRates(unittest.TestCase):
         applied = assert_type(adjustment.earned_credits, AppliedEarnedCredits)
         self.assertEqual(frozenset({"C1"}), applied.credit_ids)
 
+    def test_credit_record_rejects_a_rate_that_rounds_half_up(self) -> None:
+        """A credit record carries whole credits only, so a rate that rounds
+        half up has no fraction to carry past the record's current date and
+        is rejected rather than projecting a day late."""
+        sentence = _recorded_credit_sentence(
+            min_term=Term(years=2), max_term=Term(years=5)
+        )
+        history = _history(
+            date(2026, 1, 1),
+            _stat_credit("C1", 60, _RECORDED_CREDIT_START_DATE, date(2026, 1, 1)),
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"credit rate \[1.0 days per 6 days served\] that rounds \[HALF_UP\]",
+        ):
+            _recorded_credit_adjustment(
+                sentence,
+                history,
+                credit_rates=[
+                    attr.evolve(_ONE_FOR_SIX, rounding=CreditRounding.HALF_UP)
+                ],
+            )
+
     def test_derivation_names_the_recorded_credits(self) -> None:
         sentence = _recorded_credit_sentence(
             min_term=Term(years=2), max_term=Term(years=5)
@@ -1789,6 +1848,7 @@ class TestRecordedCreditsUnderCreditRates(unittest.TestCase):
             rate=20.0,
             per_unit=1,
             unit=CreditRateUnit.MONTH,
+            rounding=CreditRounding.DOWN,
             applies_to=[ReductionTarget(term=TermType.MAX_TERM, when=None)],
             statute=None,
         )
@@ -2057,7 +2117,9 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
         """Earning starts 60 days after the sentence, on 2025-03-02, so the
         ledger's first period is empty. From then to the 30 day stop on
         2025-06-01 are 91 earning days, and from 2025-07-01 to the as-of date
-        184 more: 275 days, 45 credits. 1385 days are left to cover."""
+        184 more: 275 days, 45 credits and five sixths of the next carried.
+        1385 days are left to cover; the carried fraction turns the 1,187th
+        day's credit whole, a day sooner than a fresh count would."""
         adjustment = self._adjust(
             last_synced_date=date(2026, 1, 1),
             stops=[_stop(date(2025, 6, 1), 30)],
@@ -2073,7 +2135,7 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             ],
         )
 
-        self.assertEqual(365 + 1188, adjustment.adjusted_max_days.value)
+        self.assertEqual(365 + 1187, adjustment.adjusted_max_days.value)
         self.assertIn(
             "45 recorded days through 2025-12-31",
             assert_type(adjustment.max_term_reduction_days.formula, str),
