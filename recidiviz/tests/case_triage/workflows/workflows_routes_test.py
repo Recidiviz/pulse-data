@@ -19,7 +19,7 @@ import datetime
 import os
 import xml.etree.ElementTree as ET
 from http import HTTPStatus
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from unittest import TestCase, mock
 from unittest.mock import MagicMock, call, patch
 
@@ -33,6 +33,7 @@ from recidiviz.case_triage.error_handlers import register_error_handlers
 from recidiviz.case_triage.helpers import MEETINGS_STAGING_AUTH0_CLIENT_ID
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
 from recidiviz.case_triage.workflows.workflows_authorization import (
+    US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT,
     on_successful_authorization,
     on_successful_authorization_recidiviz_only,
 )
@@ -128,11 +129,15 @@ class WorkflowsBlueprintTestCase(TestCase):
         first_name: Optional[str] = None,
         last_name: Optional[str] = None,
         authorized_party: Optional[str] = None,
+        *,
+        feature_variants: Optional[Dict[str, Any]] = None,
     ) -> Callable:
         if allowed_states is None:
             allowed_states = []
         if routes is None:
             routes = {}
+        if feature_variants is None:
+            feature_variants = {}
 
         return lambda: successful_authorization_handler(
             {
@@ -141,6 +146,7 @@ class WorkflowsBlueprintTestCase(TestCase):
                     "allowedStates": allowed_states,
                     "externalId": external_id,
                     "routes": routes,
+                    "featureVariants": feature_variants,
                     "firstName": first_name,
                     "lastName": last_name,
                 },
@@ -3065,7 +3071,11 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         mock_executor: MagicMock,
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_ia", "po@ia.gov", routes={"workflowsSupervision": True}
+            "us_ia",
+            "po@ia.gov",
+            external_id="SUP99",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
         expected_payload = {**self._IA_REQUEST_BODY, "should_queue_task": False}
         mock_executor.return_value.to_cloud_task_payload.return_value = expected_payload
@@ -3104,7 +3114,11 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         mock_executor: MagicMock,
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_ia", "po@ia.gov", routes={"workflowsSupervision": True}
+            "us_ia",
+            "po@ia.gov",
+            external_id="SUP99",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
         body = {**self._IA_REQUEST_BODY, "shouldQueueTask": False}
         mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = (
@@ -3134,7 +3148,10 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         self, mock_executor: MagicMock
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_nd", "po@nd.gov", routes={"workflowsSupervision": True}
+            "us_nd",
+            "po@nd.gov",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
         with self.test_app.test_request_context():
             response = self.test_client.post(
@@ -3154,7 +3171,10 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         self, mock_executor: MagicMock
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_ia", "po@ia.gov", routes={"workflowsFacilities": True}
+            "us_ia",
+            "po@ia.gov",
+            routes={"workflowsFacilities": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
 
         response = self.test_client.post(
@@ -3165,6 +3185,119 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
 
         mock_executor.assert_not_called()
         self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    def test_submit_early_discharge_form_missing_approval_feature_variant_denied(
+        self, mock_executor: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_ia", "po@ia.gov", routes={"workflowsSupervision": True}
+        )
+
+        response = self.test_client.post(
+            "/workflows/external_request/US_IA/submit_early_discharge_form",
+            headers={"Origin": "http://localhost:3000"},
+            json=self._IA_REQUEST_BODY,
+        )
+
+        mock_executor.assert_not_called()
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(
+            {
+                "code": "not_authorized",
+                "description": "Access denied: [usIaEarlyDischargeApproval] feature variant required",
+            },
+            response.get_json(),
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_submit_early_discharge_form_recidiviz_user_without_feature_variants_allowed(
+        self,
+        mock_task_manager: MagicMock,
+        mock_executor: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "user@recidiviz.org", allowed_states=["US_IA"]
+        )
+        body = {**self._IA_REQUEST_BODY, "shouldQueueTask": False}
+        mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = (
+            {}
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json=body,
+            )
+
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_executor.return_value.execute.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    def test_submit_early_discharge_form_supervisor_id_mismatch_denied(
+        self, mock_executor: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_ia",
+            "po@ia.gov",
+            external_id="OTHER_SUP",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
+        )
+
+        response = self.test_client.post(
+            "/workflows/external_request/US_IA/submit_early_discharge_form",
+            headers={"Origin": "http://localhost:3000"},
+            json=self._IA_REQUEST_BODY,
+        )
+
+        mock_executor.assert_not_called()
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(
+            {"message": "supervisor_external_id does not match authenticated user"},
+            response.get_json(),
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    def test_submit_early_discharge_form_missing_user_external_id_denied(
+        self, mock_executor: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_ia",
+            "po@ia.gov",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
+        )
+
+        response = self.test_client.post(
+            "/workflows/external_request/US_IA/submit_early_discharge_form",
+            headers={"Origin": "http://localhost:3000"},
+            json=self._IA_REQUEST_BODY,
+        )
+
+        mock_executor.assert_not_called()
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(
+            {"message": "User external ID not found in authentication context"},
+            response.get_json(),
+        )
 
     @patch(
         "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
@@ -3200,7 +3333,11 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         self, mock_executor: MagicMock
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_ia", "po@ia.gov", routes={"workflowsSupervision": True}
+            "us_ia",
+            "po@ia.gov",
+            external_id="SUP99",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
         mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = {
             "CHG789": ExternalSystemRequestStatus.IN_PROGRESS.value

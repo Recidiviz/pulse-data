@@ -50,6 +50,8 @@ _MEETINGS_ROUTE_CLAIM_BY_WORKFLOWS_SYSTEM_TYPE: Dict[WorkflowsSystemType, str] =
     WorkflowsSystemType.INCARCERATION: "meetingsFacilities",
 }
 
+US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT = "usIaEarlyDischargeApproval"
+
 
 def on_successful_authorization_recidiviz_only(claims: Dict[str, Any]) -> None:
     """Only allows users whose state code is RECIDIVIZ"""
@@ -138,6 +140,18 @@ def require_workflows_system_type_permission(system_type: WorkflowsSystemType) -
                 f"Access denied: [{_ROUTE_CLAIM_BY_WORKFLOWS_SYSTEM_TYPE[system_type]}] "
                 "permission required"
             ),
+        )
+
+
+def require_feature_variant(*, feature_variant: str) -> None:
+    """Raises AuthorizationError unless the authenticated caller has the given
+    feature variant active. Recidiviz users are exempt."""
+    if g.is_recidiviz_user:
+        return
+    if feature_variant not in g.feature_variants:
+        raise AuthorizationError(
+            code="not_authorized",
+            description=f"Access denied: [{feature_variant}] feature variant required",
         )
 
 

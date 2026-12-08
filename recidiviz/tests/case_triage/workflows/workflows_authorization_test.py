@@ -25,6 +25,7 @@ from flask import Flask, Response, make_response
 from recidiviz.case_triage.workflows.workflows_authorization import (
     get_allowed_workflows_system_types,
     on_successful_authorization,
+    require_feature_variant,
     require_workflows_system_type_permission,
 )
 from recidiviz.utils.auth.auth0 import AuthorizationError, FlaskException
@@ -231,3 +232,104 @@ class WorkflowsSystemTypePermissionsTestCase(TestCase):
                 require_workflows_system_type_permission(
                     WorkflowsSystemType.SUPERVISION
                 )
+
+
+@mock.patch.dict(os.environ, {"AUTH0_CLAIM_NAMESPACE": "https://recidiviz-test"})
+@mock.patch(
+    "recidiviz.case_triage.workflows.workflows_authorization.get_workflows_enabled_states",
+    return_value=["US_XX"],
+)
+class FeatureVariantTestCase(TestCase):
+    """Tests for require_feature_variant."""
+
+    @staticmethod
+    def _authorize(
+        *,
+        user_state_code: str,
+        feature_variants: dict[str, Any],
+        allowed_states: list[str],
+    ) -> None:
+        on_successful_authorization(
+            {
+                "https://recidiviz-test/app_metadata": {
+                    "stateCode": user_state_code,
+                    "allowedStates": allowed_states,
+                    "featureVariants": feature_variants,
+                }
+            }
+        )
+
+    def test_feature_variant_granted_is_allowed(
+        self, _mock_enabled_states: MagicMock
+    ) -> None:
+        with test_app.test_request_context(
+            path="external_request/US_XX/enqueue_sms_request"
+        ):
+            self._authorize(
+                user_state_code="US_XX",
+                feature_variants={"someFeatureVariant": {}},
+                allowed_states=[],
+            )
+            require_feature_variant(feature_variant="someFeatureVariant")
+
+    def test_feature_variant_missing_raises(
+        self, _mock_enabled_states: MagicMock
+    ) -> None:
+        with test_app.test_request_context(
+            path="external_request/US_XX/enqueue_sms_request"
+        ):
+            self._authorize(
+                user_state_code="US_XX", feature_variants={}, allowed_states=[]
+            )
+            with self.assertRaisesRegex(
+                AuthorizationError,
+                r"^Access denied: \[someFeatureVariant\] feature variant required$",
+            ):
+                require_feature_variant(feature_variant="someFeatureVariant")
+
+    def test_feature_variant_false_raises(
+        self, _mock_enabled_states: MagicMock
+    ) -> None:
+        with test_app.test_request_context(
+            path="external_request/US_XX/enqueue_sms_request"
+        ):
+            self._authorize(
+                user_state_code="US_XX",
+                feature_variants={"someFeatureVariant": False},
+                allowed_states=[],
+            )
+            with self.assertRaisesRegex(
+                AuthorizationError,
+                r"^Access denied: \[someFeatureVariant\] feature variant required$",
+            ):
+                require_feature_variant(feature_variant="someFeatureVariant")
+
+    def test_feature_variant_future_active_date_raises(
+        self, _mock_enabled_states: MagicMock
+    ) -> None:
+        with test_app.test_request_context(
+            path="external_request/US_XX/enqueue_sms_request"
+        ):
+            self._authorize(
+                user_state_code="US_XX",
+                feature_variants={
+                    "someFeatureVariant": {"activeDate": "2100-01-01T00:00:00+00:00"}
+                },
+                allowed_states=[],
+            )
+            with self.assertRaisesRegex(
+                AuthorizationError,
+                r"^Access denied: \[someFeatureVariant\] feature variant required$",
+            ):
+                require_feature_variant(feature_variant="someFeatureVariant")
+
+    def test_recidiviz_user_is_exempt(self, _mock_enabled_states: MagicMock) -> None:
+        with test_app.test_request_context(
+            path="external_request/US_XX/enqueue_sms_request"
+        ):
+            self._authorize(
+                user_state_code="recidiviz",
+                feature_variants={},
+                allowed_states=["US_XX"],
+            )
+            require_feature_variant(feature_variant="someFeatureVariant")

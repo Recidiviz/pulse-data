@@ -71,9 +71,11 @@ from recidiviz.case_triage.workflows.utils import (
 )
 from recidiviz.case_triage.workflows.workflows_analytics import WorkflowsSegmentClient
 from recidiviz.case_triage.workflows.workflows_authorization import (
+    US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT,
     get_allowed_workflows_system_types,
     on_successful_authorization,
     on_successful_authorization_recidiviz_only,
+    require_feature_variant,
     require_workflows_or_meetings_system_type_permission,
     require_workflows_system_type_permission,
 )
@@ -1069,6 +1071,9 @@ def create_workflows_api_blueprint() -> Blueprint:
         state: str, parsed_request_body: UsIaEarlyDischargeRequestData
     ) -> Response:
         require_workflows_system_type_permission(WorkflowsSystemType.SUPERVISION)
+        require_feature_variant(
+            feature_variant=US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT
+        )
 
         # Frontend entry point. Either runs the writeback synchronously or enqueues
         # a Cloud Task that calls handle_early_discharge_form to do it asynchronously.
@@ -1076,6 +1081,21 @@ def create_workflows_api_blueprint() -> Blueprint:
             return jsonify_response(
                 f"Not supported in {state.upper()}", HTTPStatus.BAD_REQUEST
             )
+
+        if not g.is_recidiviz_user:
+            authenticated_external_id = getattr(
+                g, "authenticated_user_external_id", None
+            )
+            if authenticated_external_id is None:
+                return jsonify_response(
+                    "User external ID not found in authentication context",
+                    HTTPStatus.UNAUTHORIZED,
+                )
+            if parsed_request_body.supervisor_external_id != authenticated_external_id:
+                return jsonify_response(
+                    "supervisor_external_id does not match authenticated user",
+                    HTTPStatus.UNAUTHORIZED,
+                )
 
         executor = UsIaEarlyDischargeWritebackExecutor(parsed_request_body)
         blocking = executor.create_status_tracker().get_charges_blocking_resubmission()
