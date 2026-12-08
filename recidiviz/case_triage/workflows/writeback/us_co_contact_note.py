@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""US_CO contact note writeback, which will save a Supervision Contact in eOMIS."""
+"""US_CO contact note writeback, which saves a Supervision Contact in eOMIS."""
 import logging
 from datetime import datetime
 from typing import Literal
@@ -30,13 +30,34 @@ from recidiviz.case_triage.workflows.writeback.base import (
 from recidiviz.case_triage.workflows.writeback.contact_note import (
     AUTHOR_LINE_MAX_LENGTH,
     ContactNoteRequestData,
+    author_line,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
     UsCoContactLocation,
     UsCoContactMethod,
     UsCoEmploymentStatus,
 )
+from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
+    UsCoContactNoteFailureCategory,
+    UsCoContactNoteWritebackError,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import (
+    UsCoEomisContactClient,
+    UsCoSupervisionContactForm,
+)
+from recidiviz.cloud_storage.gcs_file_system import GCSFileSystem
+from recidiviz.cloud_storage.gcsfs_factory import GcsfsFactory
 from recidiviz.common.constants.states import StateCode
+from recidiviz.eomis.credentials import SERVICE_ACCOUNT, resolve_eomis_credentials
+from recidiviz.eomis.kill_switch import pause_flow, raise_if_flow_paused, resume_command
+from recidiviz.eomis.us_co.constants import (
+    CO_CONTACT_NOTE_FLOW_KEY,
+    PROD_BASE_URL,
+    TEST_BASE_URL,
+)
+from recidiviz.utils import metadata
+from recidiviz.utils.environment import in_gcp_production
+from recidiviz.utils.types import assert_type
 
 # eOMIS records contact dates and times in Colorado local time.
 US_CO_TIME_ZONE = ZoneInfo("America/Denver")
@@ -50,6 +71,11 @@ MAX_NOTE_BODY_CHARS = MAX_EOMIS_COMMENT_CHARS - AUTHOR_LINE_MAX_LENGTH
 
 # Longest contact duration eOMIS accepts, since its duration field holds three digits.
 MAX_CONTACT_DURATION_MINUTES = 999
+
+# The eOMIS account the executor logs in as.
+# TODO(CO-1002): Switch to CDOC's separate contact notes writeback account once
+# CDOC provisions it.
+US_CO_CONTACT_NOTE_EOMIS_ACCOUNT = SERVICE_ACCOUNT
 
 
 class UsCoContactNoteRequestData(ContactNoteRequestData):
@@ -73,7 +99,9 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
         }
 
     staffId is the officer's eOMIS PARTYID, which the executor posts as Contact
-    Staff, so it must be numeric for every caller, Recidiviz users included.
+    Staff, so it must be numeric for every caller. The insert_contact_note route
+    rejects Recidiviz users in production. In staging, a Recidiviz user sends the
+    PARTYID of the officer they are impersonating.
     contactNoteDateTime may carry a UTC offset, as in "2026-11-12T17:00:00Z",
     and the model converts it to Colorado local time. A time with no offset is
     already Colorado local time. employmentStatus may be omitted.
@@ -214,13 +242,44 @@ class UsCoContactNoteStatusTracker(WritebackStatusTracker):
         logging.info("US_CO eOMIS contact note writeback status: [%s]", status.value)
 
 
+def build_contact_form(
+    request: UsCoContactNoteRequestData,
+) -> UsCoSupervisionContactForm:
+    """Returns the Supervision Contact form the executor posts for request: the
+    requested office, officer and contact details, and the note with its author
+    line. The insert_contact_note route sets the author name before the request
+    reaches the executor."""
+    return UsCoSupervisionContactForm.build(
+        contact_date_time=request.contact_note_date_time,
+        contact_office_party_id=request.contact_office,
+        contact_staff_party_id=request.staff_id,
+        contact_location=request.contact_location,
+        contact_method=request.contact_method,
+        contact_duration_minutes=request.contact_duration_minutes,
+        employment_status=request.employment_status,
+        note_body=request.note_body,
+        author_line=author_line(
+            given_names=assert_type(request.author_given_names, str),
+            surname=assert_type(request.author_surname, str),
+        ),
+    )
+
+
 class UsCoContactNoteWritebackExecutor(
     WritebackExecutorInterface[UsCoContactNoteRequestData]
 ):
-    """Stub writeback executor for CO contact notes.
+    """Writeback executor that saves a contact note as a Supervision Contact in
+    Colorado's eOMIS, logged in as the CDOC service account.
 
-    CO uses different auth and transport than TN. This stub is a placeholder
-    for the full implementation.
+    Staging writes every note to eOMIS training, for whatever person and officer
+    the request names. Production refuses every note until we launch contact notes
+    in CO. eOMIS training is a copy of production taken at some point, so a person
+    added since that copy isn't in training, and the write fails at the
+    SELECT_OFFENDER step.
+
+    eOMIS credits the contact to the officer named as Contact Staff, and the note
+    ends with a line naming the officer who asked for it, e.g. "Entered via
+    Recidiviz by J. Smith".
     """
 
     @classmethod
@@ -230,7 +289,63 @@ class UsCoContactNoteWritebackExecutor(
         return cls(request)
 
     def execute(self) -> None:
-        raise NotImplementedError("US_CO contact note writeback not yet implemented")
+        """Saves the note in eOMIS. Raises UsCoContactNoteWritebackError for each
+        failure the client can name."""
+        fs = GcsfsFactory.build()
+        project_id = metadata.project_id()
+        raise_if_flow_paused(
+            fs=fs, project_id=project_id, flow_name=CO_CONTACT_NOTE_FLOW_KEY
+        )
+
+        # TODO(CO-1001): Remove this check when we launch contact notes in CO.
+        if in_gcp_production():
+            raise RuntimeError(
+                "Refusing to write a US_CO contact note from production. Contact "
+                "notes are written only from staging, to eOMIS training, until we "
+                "launch contact notes in CO."
+            )
+
+        form = build_contact_form(self.request)
+        client = UsCoEomisContactClient(
+            base_url=PROD_BASE_URL if in_gcp_production() else TEST_BASE_URL,
+            credentials=resolve_eomis_credentials(
+                StateCode.US_CO,
+                username_override=None,
+                password_override=None,
+                account=US_CO_CONTACT_NOTE_EOMIS_ACCOUNT,
+            ),
+        )
+        try:
+            with client.offender_session(offender_id=self.request.person_external_id):
+                client.add_contact(form)
+        except UsCoContactNoteWritebackError as e:
+            if e.category is UsCoContactNoteFailureCategory.EOMIS_LOGIN_REFUSED:
+                self._pause_after_login_refused(fs=fs, project_id=project_id)
+            raise
+
+    @staticmethod
+    def _pause_after_login_refused(*, fs: GCSFileSystem, project_id: str) -> None:
+        """Writes the co_contact_note pause marker so no later request logs in with
+        credentials eOMIS refused, until a person clears it."""
+        try:
+            pause_flow(fs=fs, project_id=project_id, flow_name=CO_CONTACT_NOTE_FLOW_KEY)
+        except Exception as e:
+            # The request still fails with the login error; this only reports that
+            # later requests may log in again.
+            logging.error(
+                "US_CO contact note: eOMIS refused the login and writing the [%s] "
+                "pause marker failed with [%s]. Pause the flow by hand.",
+                CO_CONTACT_NOTE_FLOW_KEY,
+                type(e).__name__,
+            )
+            return
+        logging.error(
+            "US_CO contact note: eOMIS refused the login, so the [%s] pause marker "
+            "was written and no request will log in until it is cleared. Once the "
+            "login is fixed, resume with: %s",
+            CO_CONTACT_NOTE_FLOW_KEY,
+            resume_command(project_id=project_id, flow_name=CO_CONTACT_NOTE_FLOW_KEY),
+        )
 
     def create_status_tracker(self) -> UsCoContactNoteStatusTracker:
         return UsCoContactNoteStatusTracker()

@@ -14,9 +14,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for the US_CO contact note request model, status tracker and executor stub."""
+"""Tests for the US_CO contact note request model, status tracker and executor."""
 from datetime import datetime
 from unittest import TestCase
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
@@ -31,6 +32,21 @@ from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteStatusTracker,
     UsCoContactNoteWritebackExecutor,
 )
+from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
+    UsCoContactNoteFailureCategory,
+    UsCoContactNoteStep,
+    UsCoContactNoteWritebackError,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import (
+    UsCoSupervisionContactForm,
+)
+from recidiviz.cloud_storage.gcsfs_path import GcsfsBucketPath
+from recidiviz.common.constants.states import StateCode
+from recidiviz.eomis.credentials import EomisCredentials
+from recidiviz.eomis.kill_switch import configs_bucket_name, pause_marker_path
+from recidiviz.tests.cloud_storage.fake_gcs_file_system import FakeGCSFileSystem
+
+_MODULE = "recidiviz.case_triage.workflows.writeback.us_co_contact_note"
 
 
 class TestUsCoContactNoteRequestData(TestCase):
@@ -957,24 +973,6 @@ class TestUsCoContactNoteWritebackExecutor(TestCase):
             UsCoContactNoteRequestData.model_validate(executor.to_cloud_task_payload()),
         )
 
-    def test_execute_raises_not_implemented(self) -> None:
-        request_data = UsCoContactNoteRequestData(
-            person_external_id="456",
-            person_external_id_type="US_CO_OFFENDERID",
-            staff_id="789",
-            staff_id_type="US_CO_PARTYID",
-            contact_office="100000001",
-            contact_note_date_time=datetime(2026, 1, 15, 9, 30),
-            contact_location=UsCoContactLocation.OFFICE,
-            contact_method=UsCoContactMethod.OFFENDER_FTF,
-            contact_duration_minutes=30,
-            employment_status=UsCoEmploymentStatus.FULL_TIME,
-            note_body="Routine check-in with client.",
-        )
-        executor = UsCoContactNoteWritebackExecutor(request_data)
-        with self.assertRaises(NotImplementedError):
-            executor.execute()
-
     def test_for_request(self) -> None:
         request_data = UsCoContactNoteRequestData(
             person_external_id="456",
@@ -1116,3 +1114,245 @@ class TestUsCoContactNoteRequestDataWithAuthorName(TestCase):
                 is_recidiviz_user=True, given_names="Jane", surname="Smith"
             ),
         )
+
+
+# Fake values for one request. None may appear in an exception message.
+_OFFENDER_ID = "99999999"
+_STAFF_PARTY_ID = "900000123"
+_OFFICE_PARTY_ID = "900000456"
+_GIVEN_NAMES = "Janeway"
+_SURNAME = "Smithfield"
+_NOTE_BODY = "Routine check-in with client about a new job."
+_EOMIS_USERNAME = "fake-svc-user"
+_EOMIS_PASSWORD = "fake-svc-password"
+_FAKE_PII_VALUES = [
+    _OFFENDER_ID,
+    _STAFF_PARTY_ID,
+    _OFFICE_PARTY_ID,
+    _GIVEN_NAMES,
+    _SURNAME,
+    _NOTE_BODY,
+    _EOMIS_USERNAME,
+    _EOMIS_PASSWORD,
+]
+
+_REQUEST = UsCoContactNoteRequestData(
+    person_external_id=_OFFENDER_ID,
+    person_external_id_type="US_CO_OFFENDERID",
+    staff_id=_STAFF_PARTY_ID,
+    staff_id_type="US_CO_PARTYID",
+    contact_office=_OFFICE_PARTY_ID,
+    contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+    contact_location=UsCoContactLocation.OFFICE,
+    contact_method=UsCoContactMethod.OFFENDER_FTF,
+    contact_duration_minutes=30,
+    employment_status=UsCoEmploymentStatus.FULL_TIME,
+    note_body=_NOTE_BODY,
+    author_given_names=_GIVEN_NAMES,
+    author_surname=_SURNAME,
+)
+
+_PROJECT_ID = "recidiviz-staging"
+
+_PAUSED_MESSAGE = (
+    r"^eOMIS writeback flow \[co_contact_note\] is paused by the kill-switch marker "
+    r"\[recidiviz-staging-configs/eomis_writeback_pause/co_contact_note\]\. Resume "
+    r"it with: gcloud storage rm "
+    r"gs://recidiviz-staging-configs/eomis_writeback_pause/co_contact_note$"
+)
+
+
+class TestUsCoContactNoteWritebackExecutorExecute(TestCase):
+    """Tests for UsCoContactNoteWritebackExecutor.execute."""
+
+    def setUp(self) -> None:
+        self.fs = FakeGCSFileSystem()
+        self.fs.test_add_path(
+            path=GcsfsBucketPath(bucket_name=configs_bucket_name(_PROJECT_ID)),
+            local_path=None,
+        )
+
+        self.patchers = {
+            "fs": patch(f"{_MODULE}.GcsfsFactory.build", return_value=self.fs),
+            "project_id": patch(
+                "recidiviz.utils.metadata.project_id", return_value=_PROJECT_ID
+            ),
+            "credentials": patch(
+                f"{_MODULE}.resolve_eomis_credentials",
+                return_value=EomisCredentials(
+                    username=_EOMIS_USERNAME, password=_EOMIS_PASSWORD
+                ),
+            ),
+            "client": patch(f"{_MODULE}.UsCoEomisContactClient"),
+        }
+        self.mocks = {name: p.start() for name, p in self.patchers.items()}
+        self.client = self.mocks["client"].return_value
+
+    def tearDown(self) -> None:
+        for p in self.patchers.values():
+            p.stop()
+
+    def test_writes_to_training_for_the_requested_person_and_officer(self) -> None:
+        UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.mocks["credentials"].assert_called_once_with(
+            StateCode.US_CO,
+            username_override=None,
+            password_override=None,
+            account="svc",
+        )
+        self.mocks["client"].assert_called_once_with(
+            base_url="https://eomis-training.doc.state.co.us",
+            credentials=EomisCredentials(
+                username=_EOMIS_USERNAME, password=_EOMIS_PASSWORD
+            ),
+        )
+        self.client.offender_session.assert_called_once_with(offender_id="99999999")
+        self.client.add_contact.assert_called_once_with(
+            UsCoSupervisionContactForm(
+                contact_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_office_party_id="900000456",
+                contact_staff_party_id="900000123",
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                contact_comments=(
+                    "<p>Routine check-in with client about a new job.</p><p><br></p>"
+                    "<p>Entered via Recidiviz by J. Smithfield</p>"
+                ),
+            )
+        )
+
+    def test_paused_flow_makes_no_eomis_call(self) -> None:
+        self.fs.test_add_path(
+            path=pause_marker_path(project_id=_PROJECT_ID, flow_name="co_contact_note"),
+            local_path=None,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, _PAUSED_MESSAGE):
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.mocks["credentials"].assert_not_called()
+        self.mocks["client"].assert_not_called()
+
+    def test_production_refuses_every_note(self) -> None:
+        with patch(f"{_MODULE}.in_gcp_production", return_value=True):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"^Refusing to write a US_CO contact note from production\. Contact "
+                r"notes are written only from staging, to eOMIS training, until we "
+                r"launch contact notes in CO\.$",
+            ):
+                UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.mocks["credentials"].assert_not_called()
+        self.mocks["client"].assert_not_called()
+
+    def test_request_without_author_name_still_saves(self) -> None:
+        UsCoContactNoteWritebackExecutor(
+            _REQUEST.model_copy(update={"author_given_names": "", "author_surname": ""})
+        ).execute()
+
+        self.assertEqual(
+            "<p>Routine check-in with client about a new job.</p><p><br></p>"
+            "<p>Entered via Recidiviz</p>",
+            self.client.add_contact.call_args.args[0].contact_comments,
+        )
+
+    def test_unexpected_page_propagates_without_pausing(self) -> None:
+        self.client.add_contact.side_effect = UsCoContactNoteWritebackError(
+            step=UsCoContactNoteStep.PREPARE_TO_ADD,
+            category=UsCoContactNoteFailureCategory.UNEXPECTED_PAGE,
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step \[PREPARE_TO_ADD\] with "
+            r"category \[UNEXPECTED_PAGE\]$",
+        ):
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.assertFalse(self.fs.uploaded_paths)
+
+    def test_unknown_outcome_propagates_without_pausing(self) -> None:
+        self.client.add_contact.side_effect = UsCoContactNoteWritebackError(
+            step=UsCoContactNoteStep.CHECK_SAVED_CONTACT,
+            category=UsCoContactNoteFailureCategory.UNKNOWN_OUTCOME,
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step \[CHECK_SAVED_CONTACT\] "
+            r"with category \[UNKNOWN_OUTCOME\]$",
+        ):
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.assertFalse(self.fs.uploaded_paths)
+
+    def test_refused_login_pauses_the_flow_and_stops_the_next_request(self) -> None:
+        self.client.offender_session.side_effect = UsCoContactNoteWritebackError(
+            step=UsCoContactNoteStep.LOGIN,
+            category=UsCoContactNoteFailureCategory.EOMIS_LOGIN_REFUSED,
+        )
+
+        with self.assertLogs(level="ERROR") as logs:
+            with self.assertRaisesRegex(
+                UsCoContactNoteWritebackError,
+                r"^US_CO contact note writeback failed at step \[LOGIN\] with "
+                r"category \[EOMIS_LOGIN_REFUSED\]$",
+            ):
+                UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.assertEqual(
+            [
+                "ERROR:root:US_CO contact note: eOMIS refused the login, so the "
+                "[co_contact_note] pause marker was written and no request will log "
+                "in until it is cleared. Once the login is fixed, resume with: gcloud "
+                "storage rm gs://recidiviz-staging-configs/eomis_writeback_pause/"
+                "co_contact_note"
+            ],
+            logs.output,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, _PAUSED_MESSAGE):
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self.assertEqual(1, self.mocks["client"].call_count)
+
+    def _assert_contains_no_fake_pii(self, message: str) -> None:
+        self.assertEqual([], [value for value in _FAKE_PII_VALUES if value in message])
+
+    def test_unknown_outcome_message_contains_no_fake_pii(self) -> None:
+        self.client.add_contact.side_effect = UsCoContactNoteWritebackError(
+            step=UsCoContactNoteStep.CHECK_SAVED_CONTACT,
+            category=UsCoContactNoteFailureCategory.UNKNOWN_OUTCOME,
+        )
+
+        with self.assertRaises(UsCoContactNoteWritebackError) as context:
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self._assert_contains_no_fake_pii(str(context.exception))
+
+    def test_refused_login_message_contains_no_fake_pii(self) -> None:
+        self.client.offender_session.side_effect = UsCoContactNoteWritebackError(
+            step=UsCoContactNoteStep.LOGIN,
+            category=UsCoContactNoteFailureCategory.EOMIS_LOGIN_REFUSED,
+        )
+
+        with self.assertLogs(level="ERROR"):
+            with self.assertRaises(UsCoContactNoteWritebackError) as context:
+                UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self._assert_contains_no_fake_pii(str(context.exception))
+
+    def test_paused_flow_message_contains_no_fake_pii(self) -> None:
+        self.fs.test_add_path(
+            path=pause_marker_path(project_id=_PROJECT_ID, flow_name="co_contact_note"),
+            local_path=None,
+        )
+
+        with self.assertRaises(RuntimeError) as context:
+            UsCoContactNoteWritebackExecutor(_REQUEST).execute()
+
+        self._assert_contains_no_fake_pii(str(context.exception))

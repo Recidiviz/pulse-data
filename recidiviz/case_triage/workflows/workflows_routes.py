@@ -375,7 +375,8 @@ def create_workflows_api_blueprint() -> Blueprint:
                 state_code=StateCode(parsed_request_body.state_code),
             )
 
-            # We can expect authenticated_user_external_id because TN supervision uses roster sync
+            # We can expect authenticated_user_external_id because TN and CO
+            # supervision use roster sync.
             if not g.is_recidiviz_user:
                 authenticated_external_id = getattr(
                     g, "authenticated_user_external_id", None
@@ -425,8 +426,36 @@ def create_workflows_api_blueprint() -> Blueprint:
             case UsCoContactNoteRequestData(
                 system_type=WorkflowsSystemType.SUPERVISION
             ):
+                # Recidiviz users may not write to eOMIS from production. In
+                # staging, they write as the officer they are impersonating, whose
+                # PARTYID the frontend sends as staff_id.
+                if (
+                    not g.is_cloud_task_request
+                    and g.is_recidiviz_user
+                    and in_gcp_production()
+                ):
+                    logging.warning(
+                        "Denied a Recidiviz user's [%s] contact note writeback in "
+                        "production",
+                        parsed_request_body.state_code,
+                    )
+                    return jsonify_response(
+                        "Recidiviz users cannot write contact notes to eOMIS in "
+                        "production",
+                        HTTPStatus.FORBIDDEN,
+                    )
+                # The Cloud Tasks redelivery has no Auth0 token, so it uses the
+                # author name the first call put in the queued payload.
                 return writeback_or_enqueue_fn(
-                    UsCoContactNoteWritebackExecutor(parsed_request_body)
+                    UsCoContactNoteWritebackExecutor(
+                        parsed_request_body
+                        if g.is_cloud_task_request
+                        else parsed_request_body.with_author_name(
+                            is_recidiviz_user=g.is_recidiviz_user,
+                            given_names=g.authenticated_user_given_names,
+                            surname=g.authenticated_user_surname,
+                        )
+                    )
                 )
             case UsTnContactNoteRequestData(
                 system_type=WorkflowsSystemType.SUPERVISION

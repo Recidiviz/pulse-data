@@ -892,7 +892,11 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         mock_interface: MagicMock,
     ) -> None:
         self.mock_authorization_handler.side_effect = self.auth_side_effect(
-            "us_co", external_id=STAFF_ID, routes={"workflowsSupervision": True}
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
         )
 
         request_body = {
@@ -930,10 +934,321 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             contact_method=UsCoContactMethod.OFFENDER_FTF,
             contact_duration_minutes=30,
             note_body="Test note body",
+            author_given_names="Jane",
+            author_surname="Smith",
         )
         mock_task_manager.return_value.create_task.assert_not_called()
         mock_interface.assert_called_once_with(expected_data)
         self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_co_enqueues(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                },
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_task_manager.return_value.create_task.assert_called_once()
+        self.assertEqual(
+            "http://localhost:5000/workflows/external_request/US_CO/insert_contact_note",
+            mock_task_manager.return_value.create_task.call_args.kwargs["absolute_uri"],
+        )
+        # The Cloud Tasks redelivery has no Auth0 token, so the queued request must
+        # already carry the author name.
+        mock_interface.assert_called_once_with(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                should_queue_task=True,
+                person_external_id=PERSON_EXTERNAL_ID,
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id=STAFF_ID,
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                note_body="Test note body",
+                author_given_names="Jane",
+                author_surname="Smith",
+            )
+        )
+        mock_interface.return_value.execute.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_co_recidiviz_user_is_unnamed(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz",
+            allowed_states=["US_CO"],
+            first_name="Rory",
+            last_name="Recidiviz",
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                    "shouldQueueTask": False,
+                },
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_interface.assert_called_once_with(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                should_queue_task=False,
+                person_external_id=PERSON_EXTERNAL_ID,
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id=STAFF_ID,
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                note_body="Test note body",
+                author_given_names="",
+                author_surname="",
+            )
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.in_gcp_production",
+        return_value=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_insert_contact_note_us_co_recidiviz_user_denied_in_production(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+        _mock_in_gcp_production: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", allowed_states=["US_CO"]
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                },
+            )
+
+        self.assertEqual(HTTPStatus.FORBIDDEN, response.status_code)
+        self.assertEqual(
+            {
+                "message": "Recidiviz users cannot write contact notes to eOMIS in "
+                "production"
+            },
+            response.get_json(),
+        )
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_interface.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.helpers._verify_cloud_task_oidc_token", return_value=True
+    )
+    @patch("recidiviz.case_triage.helpers.in_gcp", return_value=True)
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.in_gcp_production",
+        return_value=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_us_co_cloud_task_redelivery_allowed_in_production(
+        self,
+        mock_interface: MagicMock,
+        _mock_in_gcp_production: MagicMock,
+        _mock_in_gcp: MagicMock,
+        _mock_verify_token: MagicMock,
+    ) -> None:
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                    "shouldQueueTask": False,
+                    "authorGivenNames": "Jane",
+                    "authorSurname": "Smith",
+                },
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        self.mock_authorization_handler.assert_not_called()
+        mock_interface.assert_called_once_with(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                should_queue_task=False,
+                person_external_id=PERSON_EXTERNAL_ID,
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id=STAFF_ID,
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                note_body="Test note body",
+                author_given_names="Jane",
+                author_surname="Smith",
+            )
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @patch(
+        "recidiviz.case_triage.helpers._verify_cloud_task_oidc_token", return_value=True
+    )
+    @patch("recidiviz.case_triage.helpers.in_gcp", return_value=True)
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_co_cloud_task_redelivery_keeps_queued_author_name(
+        self,
+        _mock_in_gcp: MagicMock,
+        _mock_verify_token: MagicMock,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        """The Cloud Task redelivery carries no Auth0 token, so the route skips
+        authorization and saves the author name the enqueue request queued."""
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                    "shouldQueueTask": False,
+                    "authorGivenNames": "Jane",
+                    "authorSurname": "Smith",
+                },
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        self.mock_authorization_handler.assert_not_called()
+        mock_task_manager.return_value.create_task.assert_not_called()
+        # The redelivery keeps the author name the enqueue leg queued.
+        mock_interface.assert_called_once_with(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                should_queue_task=False,
+                person_external_id=PERSON_EXTERNAL_ID,
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id=STAFF_ID,
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                note_body="Test note body",
+                author_given_names="Jane",
+                author_surname="Smith",
+            )
+        )
+        mock_interface.return_value.execute.assert_called_once()
 
     @patch(
         "recidiviz.case_triage.workflows.workflows_routes.UsAzContactNoteWritebackExecutor",

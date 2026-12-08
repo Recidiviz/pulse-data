@@ -597,6 +597,14 @@ def test_case_triage_server_dependencies() -> None:
                 "recidiviz.cloud_resources",
                 "recidiviz.cloud_storage",
                 "recidiviz.common",
+                # The US_CO contact note writeback logs in to eOMIS and checks
+                # the kill switch.
+                "recidiviz.eomis.client",
+                "recidiviz.eomis.credentials",
+                "recidiviz.eomis.kill_switch",
+                "recidiviz.eomis.parsing",
+                "recidiviz.eomis.us_co.co_client",
+                "recidiviz.eomis.us_co.constants",
                 "recidiviz.firestore",
                 # Pulled in by feature_flags_registry, which reads the per-tenant
                 # identity-source constant to resolve identity_service_identity_enabled.
