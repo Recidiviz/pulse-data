@@ -23,5 +23,9 @@ terraform {
       source  = "hashicorp/google-beta"
       version = "8.12.0"
     }
+    google = {
+      source  = "hashicorp/google"
+      version = "8.12.0"
+    }
   }
 }

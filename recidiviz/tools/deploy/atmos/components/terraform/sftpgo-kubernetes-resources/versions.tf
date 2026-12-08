@@ -34,5 +34,9 @@ terraform {
       source  = "carlpett/sops"
       version = "1.4.1"
     }
+    null = {
+      source  = "hashicorp/null"
+      version = "3.3.2"
+    }
   }
 }

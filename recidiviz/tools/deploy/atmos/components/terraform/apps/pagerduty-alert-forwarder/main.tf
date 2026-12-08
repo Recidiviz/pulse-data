@@ -18,13 +18,16 @@
 terraform {
   required_providers {
     google = {
-      source = "hashicorp/google"
+      source  = "hashicorp/google"
+      version = "8.12.0"
     }
     google-beta = {
-      source = "hashicorp/google-beta"
+      source  = "hashicorp/google-beta"
+      version = "8.12.0"
     }
     pagerduty = {
-      source = "pagerduty/pagerduty"
+      source  = "pagerduty/pagerduty"
+      version = "3.37.0"
     }
   }
 }

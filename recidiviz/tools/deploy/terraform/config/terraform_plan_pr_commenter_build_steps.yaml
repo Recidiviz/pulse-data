@@ -30,13 +30,15 @@ steps:
     secret_env:
       - GITHUB_TOKEN
     timeout: 900s
-  - name: hashicorp/terraform:1.11.4
+  # hashicorp/terraform:1.11.4
+  - name: hashicorp/terraform@sha256:5820b87995595425074f881500a037b0ccd41158d0d9b44d78f5f120612f2d3d
     args:
       - -c
       - echo "Downloaded latest image!"
     id: Prefetch the builder image
     entrypoint: sh
-  - name: hashicorp/terraform:1.11.4
+  # hashicorp/terraform:1.11.4
+  - name: hashicorp/terraform@sha256:5820b87995595425074f881500a037b0ccd41158d0d9b44d78f5f120612f2d3d
     env:
       - TF_CLI_ARGS=-input=false -no-color -compact-warnings
     args:
@@ -47,7 +49,8 @@ steps:
     dir: /workspace/recidiviz/tools/deploy/terraform/
     id: Initialize Terraform backend
     timeout: 900s
-  - name: hashicorp/terraform:1.11.4
+  # hashicorp/terraform:1.11.4
+  - name: hashicorp/terraform@sha256:5820b87995595425074f881500a037b0ccd41158d0d9b44d78f5f120612f2d3d
     env:
       - TF_CLI_ARGS=-input=false -no-color -compact-warnings
       - TF_LOG=ERROR
@@ -62,7 +65,8 @@ steps:
     entrypoint: sh
     timeout: 900s
     allow_failure: true
-  - name: hashicorp/terraform:1.11.4
+  # hashicorp/terraform:1.11.4
+  - name: hashicorp/terraform@sha256:5820b87995595425074f881500a037b0ccd41158d0d9b44d78f5f120612f2d3d
     args:
       - -c
       - terraform show -no-color /workspace/$_VERSION_TAG-$_COMMIT_REF.tfplan > /workspace/terraform-plan-output.txt

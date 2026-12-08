@@ -26,7 +26,11 @@ TERRAFORM_WORKDIR = "/workspace/recidiviz/tools/deploy/terraform/"
 BUILDER_GCLOUD = "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
 BUILDER_DOCKER = "gcr.io/cloud-builders/docker"
 BUILDER_ALPINE = "alpine"
-BUILDER_TERRAFORM = f"hashicorp/terraform:{TERRAFORM_VERSION}"
+# Pinned by digest of the multi-arch index for hashicorp/terraform:{TERRAFORM_VERSION}.
+TERRAFORM_IMAGE_DIGEST = (
+    "sha256:5820b87995595425074f881500a037b0ccd41158d0d9b44d78f5f120612f2d3d"
+)
+BUILDER_TERRAFORM = f"hashicorp/terraform@{TERRAFORM_IMAGE_DIGEST}"
 BUILDER_GIT = "gcr.io/cloud-builders/git"
 
 # Binaries
