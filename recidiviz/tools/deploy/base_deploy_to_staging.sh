@@ -20,10 +20,11 @@ DEBUG_BUILD_NAME=''
 PROMOTE=''
 NO_PROMOTE=''
 PROJECT_ID='recidiviz-staging'
+DEPLOYMENT_KIND="${DEPLOYMENT_KIND_DEPLOY}"
 LOOKER_PROJECT_ID='recidiviz-looker-staging'
 
 function print_usage {
-    echo_error "usage: $0 -v VERSION -c COMMIT_SHA [-p -n -d DEBUG_BUILD_NAME -r PROJECT_ID]"
+    echo_error "usage: $0 -v VERSION -c COMMIT_SHA [-p -n -d DEBUG_BUILD_NAME -r PROJECT_ID -k DEPLOYMENT_KIND]"
     echo_error "  -v: Version tag to deploy (e.g. v1.2.0)"
     echo_error "  -c: Full SHA of the commit that is to be deployed."
     echo_error "  -b: Name of the branch from which we're deploying. (required if promoting)"
@@ -31,10 +32,12 @@ function print_usage {
     echo_error "  -n: Indicates that we should not promote traffic to the newly deployed version. Can not be used with -p."
     echo_error "  -d: Name to append to the version for a debug local deploy (e.g. anna-test1)."
     echo_error "  -r: Project ID to deploy to. Defaults to recidiviz-staging."
+    echo_error "  -k: Deployment kind that the Slack notifications describe; one of the DEPLOYMENT_KIND_* values in"
+    echo_error "      deploy_helpers.sh. Defaults to ${DEPLOYMENT_KIND_DEPLOY}."
     run_cmd exit 1
 }
 
-while getopts "b:v:c:pnd:r:" flag; do
+while getopts "b:v:c:pnd:r:k:" flag; do
   case "${flag}" in
     v) VERSION_TAG="$OPTARG" ;;
     c) COMMIT_HASH="$OPTARG" ;;
@@ -43,6 +46,7 @@ while getopts "b:v:c:pnd:r:" flag; do
     n) NO_PROMOTE='true';;
     d) DEBUG_BUILD_NAME="$OPTARG" ;;
     r) PROJECT_ID="$OPTARG" ;;
+    k) DEPLOYMENT_KIND="$OPTARG" ;;
     *) print_usage
        run_cmd exit 1 ;;
   esac
@@ -91,7 +95,7 @@ if [[ -n ${PROMOTE} ]]; then
   script_prompt "Have you completed all Pre-Deploy tasks for this STAGING version [${VERSION_TAG}] in https://go/platform-deploy-log?"
 fi
 
-update_deployment_status "${DEPLOYMENT_STATUS_STARTED}" "${PROJECT_ID}" "${COMMIT_HASH:0:7}" "${VERSION_TAG}"
+update_deployment_status "${DEPLOYMENT_STATUS_STARTED}" "${PROJECT_ID}" "${COMMIT_HASH:0:7}" "${VERSION_TAG}" "${DEPLOYMENT_KIND}"
 
 
 if [[ -n ${PROMOTE} ]]; then
@@ -262,7 +266,7 @@ if [[ -z ${DEBUG_BUILD_NAME} ]]; then
   run_cmd git push origin --tags
 fi
 
-update_deployment_status "${DEPLOYMENT_STATUS_SUCCEEDED}" "${PROJECT_ID}" "${COMMIT_HASH:0:7}" "${VERSION_TAG}"
+update_deployment_status "${DEPLOYMENT_STATUS_SUCCEEDED}" "${PROJECT_ID}" "${COMMIT_HASH:0:7}" "${VERSION_TAG}" "${DEPLOYMENT_KIND}"
 
 if [[ -n ${PROMOTE} ]]; then
     echo "Triggering post-deploy jobs."

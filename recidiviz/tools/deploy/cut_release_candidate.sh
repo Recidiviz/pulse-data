@@ -99,6 +99,12 @@ if [[ -n ${FORCE_PROMOTE} ]]; then
     STAGING_PUSH_PROMOTE_FLAG='-p'
 fi
 
+if [[ ${RELEASE_CANDIDATE_BASE_BRANCH} == "main" ]]; then
+    DEPLOYMENT_KIND="${DEPLOYMENT_KIND_RELEASE_CANDIDATE_CUT}"
+else
+    DEPLOYMENT_KIND="${DEPLOYMENT_KIND_CHERRY_PICK_CANDIDATE_CUT}"
+fi
+
 COMMIT_HASH=$(git rev-parse HEAD) || exit_on_fail
 COMMIT_HASH_SHORT=${COMMIT_HASH:0:7}
 
@@ -119,7 +125,8 @@ the tip of branch [$RELEASE_CANDIDATE_BASE_BRANCH]. Continue?"
 
 "${BASH_SOURCE_DIR}/base_deploy_to_staging.sh" -v "${RELEASE_VERSION_TAG}" \
   -c "${COMMIT_HASH}" \
-  -b "${RELEASE_CANDIDATE_BASE_BRANCH}" "${STAGING_PUSH_PROMOTE_FLAG}" || exit_on_fail
+  -b "${RELEASE_CANDIDATE_BASE_BRANCH}" \
+  -k "${DEPLOYMENT_KIND}" "${STAGING_PUSH_PROMOTE_FLAG}" || exit_on_fail
 
 # Create and push a new releases branch
 if [[ ${RELEASE_CANDIDATE_BASE_BRANCH} == "main" ]]; then

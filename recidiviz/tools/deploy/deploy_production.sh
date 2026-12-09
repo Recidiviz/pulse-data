@@ -79,7 +79,7 @@ fi
 
 
 
-update_deployment_status "${DEPLOYMENT_STATUS_STARTED}" "${PROJECT}" "${COMMIT_HASH:0:7}" "${GIT_VERSION_TAG}"
+update_deployment_status "${DEPLOYMENT_STATUS_STARTED}" "${PROJECT}" "${COMMIT_HASH:0:7}" "${GIT_VERSION_TAG}" "${DEPLOYMENT_KIND_DEPLOY}"
 
 
 # Use rev-list to get the hash of the commit that the tag points to, rev-parse parse
@@ -113,7 +113,7 @@ run_cmd_no_exiting_no_echo uv run python -m recidiviz.tools.deploy.generate_rele
   --new_tag "${GIT_VERSION_TAG}" \
   --github_token "${GITHUB_DEPLOY_BOT_TOKEN}" || exit_on_fail
 
-update_deployment_status "${DEPLOYMENT_STATUS_SUCCEEDED}" "${PROJECT}" "${COMMIT_HASH:0:7}" "${GIT_VERSION_TAG}"
+update_deployment_status "${DEPLOYMENT_STATUS_SUCCEEDED}" "${PROJECT}" "${COMMIT_HASH:0:7}" "${GIT_VERSION_TAG}" "${DEPLOYMENT_KIND_DEPLOY}"
 
 echo "Triggering post-deploy jobs."
 post_deploy_triggers "${PROJECT}" "${COMMIT_HASH:0:7}" "${GIT_VERSION_TAG}"

@@ -662,6 +662,12 @@ function notify_post_deploy_triggers_failure {
 #   (Slack messages, log uploads, gcloud calls) on STARTED/SUCCEEDED. The
 #   transitional value is just a breadcrumb for on_deploy_exited; there's
 #   nothing for the helper to do.
+#
+# The started, succeeded and failed messages are worded for the deployment kind
+# (DEPLOYMENT_KIND_* constants below) passed to update_deployment_status.
+# cut_release_candidate.sh reports that it cut a release candidate (off main)
+# or a cherry-pick candidate (off a releases/* branch); every other script
+# reports a deploy to the project.
 DEPLOYMENT_STATUS_INITIAL=0
 DEPLOYMENT_STATUS_STARTED=1
 DEPLOYMENT_STATUS_SUCCEEDED=2
@@ -670,23 +676,102 @@ DEPLOYMENT_STATUS=$DEPLOYMENT_STATUS_INITIAL
 
 DEPLOYMENT_SUCCESS_MESSAGE_TS=""
 
+DEPLOYMENT_KIND_DEPLOY="deploy"
+DEPLOYMENT_KIND_RELEASE_CANDIDATE_CUT="release_candidate_cut"
+DEPLOYMENT_KIND_CHERRY_PICK_CANDIDATE_CUT="cherry_pick_candidate_cut"
+
 
 DEPLOYMENT_STARTED_EMOJI=(🛳 🚀 ⛴ 🚢 🛸 ✈️ 🕊 🦅 ⛵ ️🚤 🛥 🛶 🚁 🛰 🚝 🚞 🚲 🛵 🛴)
-DEPLOYMENT_FAILED_EMOJI=(🌨 🌊 ⛈ 🌩 🌫 🌚 🗺 🚧)
-DEPLOYMENT_SUCCESS_EMOJI=(🌅 🌁 🌄 🏞 🎑 🗾 🌠 🎇 🎆 🌇 🌆 🏙 🌃 🌌 🌉 🌁 🛤)
+DEPLOYMENT_FAILED_EMOJI=(
+  :cry-roll:
+  :bufo-is-panicking:
+  :elmofire:
+  :everythingsfineparrot:
+  :gothparrot:
+  :homer_bush:
+  :mild-panic-intensifies:
+  :old-man-yells-at-claude:
+  :old-man-yells-at-parrot:
+  :old-man-yells-at-bufo:
+  :old_man_yells_at_github:
+  :parrotsleep:
+  :pleadingparrotmono:
+  :this_is_fine:
+  :witnessprotectionparrot:
+)
+DEPLOYMENT_SUCCESS_EMOJI=(
+  💃
+  :10-4:
+  :be-the-bufo-you-want-to-see:
+  :boredparrot:
+  :bufo-10-4:
+  :bufo-actually:
+  :bufo-di-beppo:
+  :bufo-gets-uploaded-to-the-cloud:
+  :bufo-hardhat:
+  :bufo-is-fixing-it-dont-you-worry:
+  :bufo-presents-to-the-bufos:
+  :bufo-ross:
+  :bufo-sleep:
+  :bufo-yay:
+  :bufo-wave:
+  :dancingpanda:
+  :dealwithitparrot:
+  :extreme-teamwork:
+  :fieriparrot:
+  :marioandluigi:
+  :meow_party:
+  :meow_yay:
+  :moonwalkingparrot:
+  :neat:
+  :nyanparrot:
+  :oldtimeyparrot:
+  :parrotbeer:
+  :parrotdad:
+  :party-thread:
+  :penguin-dance:
+  :penguin_dance:
+  :pika-wave:
+  :rotatingparrot:
+  :shufflefurtherparrot:
+  :thumbsupparrot:
+  :typingcat:
+)
+
+
+# Prints the name of the candidate that a deployment of the given kind cuts, or
+# an empty string for a kind that does not cut a candidate.
+function candidate_name_for_deployment_kind {
+  local DEPLOYMENT_KIND=$1
+
+  case "${DEPLOYMENT_KIND}" in
+    "${DEPLOYMENT_KIND_DEPLOY}") echo "" ;;
+    "${DEPLOYMENT_KIND_RELEASE_CANDIDATE_CUT}") echo "release candidate" ;;
+    "${DEPLOYMENT_KIND_CHERRY_PICK_CANDIDATE_CUT}") echo "cherry-pick candidate" ;;
+    *) echo_error "Unexpected deployment kind [${DEPLOYMENT_KIND}]"
+       return 1 ;;
+  esac
+}
 
 
 function on_deploy_exited {
   local PROJECT_ID=$1
   local COMMIT_HASH=$2
   local RELEASE_VERSION_TAG=$3
+  local DEPLOYMENT_KIND=$4
 
 
   if [[ "${DEPLOYMENT_STATUS}" == "${DEPLOYMENT_STATUS_POST_DEPLOY_RUNNING}" ]]; then
     notify_post_deploy_triggers_failure "${PROJECT_ID}" "${COMMIT_HASH}" "${RELEASE_VERSION_TAG}"
   elif [[ "${DEPLOYMENT_STATUS}" -lt "${DEPLOYMENT_STATUS_SUCCEEDED}" ]]; then
     local EMOJI=${DEPLOYMENT_FAILED_EMOJI[$RANDOM % ${#DEPLOYMENT_FAILED_EMOJI[@]}]}
-    local DEPLOYMENT_ERROR_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` There was an error deploying \`${COMMIT_HASH}\` to \`${PROJECT_ID}\`"
+    local CANDIDATE_NAME
+    CANDIDATE_NAME=$(candidate_name_for_deployment_kind "${DEPLOYMENT_KIND}")
+    local ERROR_DESCRIPTION="There was an error deploying \`${COMMIT_HASH}\` to \`${PROJECT_ID}\`"
+    if [[ -n "${CANDIDATE_NAME}" ]]; then
+      ERROR_DESCRIPTION="There was an error cutting a ${CANDIDATE_NAME} at \`${COMMIT_HASH}\`"
+    fi
+    local DEPLOYMENT_ERROR_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` ${ERROR_DESCRIPTION}"
     local ERROR_MESSAGE_TS
     ERROR_MESSAGE_TS=$(deployment_bot_message "${PROJECT_ID}" "${SLACK_CHANNEL_DEPLOYMENT_BOT}" "${DEPLOYMENT_ERROR_MESSAGE}")
 
@@ -700,6 +785,9 @@ function update_deployment_status {
   local PROJECT_ID=$2
   local COMMIT_HASH=$3
   local RELEASE_VERSION_TAG=$4
+  local DEPLOYMENT_KIND=$5
+  local CANDIDATE_NAME
+  CANDIDATE_NAME=$(candidate_name_for_deployment_kind "${DEPLOYMENT_KIND}") || exit_on_fail
 
   DEPLOYMENT_STATUS="${NEW_DEPLOYMENT_STATUS}"
   GCLOUD_USER=$(gcloud config get-value account) || exit_on_fail
@@ -707,17 +795,25 @@ function update_deployment_status {
     initialize_deployment_log
 
     EMOJI=${DEPLOYMENT_STARTED_EMOJI[$RANDOM % ${#DEPLOYMENT_STARTED_EMOJI[@]}]}
-    DEPLOY_STARTED_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` ${GCLOUD_USER} started deploying \`${COMMIT_HASH}\` to \`${PROJECT_ID}\`"
+    local STARTED_DESCRIPTION="started deploying \`${COMMIT_HASH}\` to \`${PROJECT_ID}\`"
+    if [[ -n "${CANDIDATE_NAME}" ]]; then
+      STARTED_DESCRIPTION="started cutting a ${CANDIDATE_NAME} at \`${COMMIT_HASH}\`"
+    fi
+    DEPLOY_STARTED_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` ${GCLOUD_USER} ${STARTED_DESCRIPTION}"
     deployment_bot_message "${PROJECT_ID}" "${SLACK_CHANNEL_DEPLOYMENT_BOT}" "${DEPLOY_STARTED_MESSAGE}" > /dev/null
 
     # Register exit hook in case the deploy fails midway
     # In this case, we want to expand (interpolate) the local variables into the trap command. Disabling SC2064
     # shellcheck disable=SC2064
-    trap "on_deploy_exited '${PROJECT_ID}' '${COMMIT_HASH}' '${RELEASE_VERSION_TAG}'" EXIT
+    trap "on_deploy_exited '${PROJECT_ID}' '${COMMIT_HASH}' '${RELEASE_VERSION_TAG}' '${DEPLOYMENT_KIND}'" EXIT
   elif [ "${DEPLOYMENT_STATUS}" == "${DEPLOYMENT_STATUS_SUCCEEDED}" ]; then
       MINUTES=$((SECONDS / 60))
       EMOJI=${DEPLOYMENT_SUCCESS_EMOJI[$RANDOM % ${#DEPLOYMENT_SUCCESS_EMOJI[@]}]}
-      DEPLOY_SUCCEEDED_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` ${GCLOUD_USER} successfully deployed to \`${PROJECT_ID}\` in ${MINUTES} minutes"
+      local SUCCEEDED_DESCRIPTION="successfully deployed to \`${PROJECT_ID}\`"
+      if [[ -n "${CANDIDATE_NAME}" ]]; then
+        SUCCEEDED_DESCRIPTION="successfully cut a ${CANDIDATE_NAME}"
+      fi
+      DEPLOY_SUCCEEDED_MESSAGE="${EMOJI} \`[${RELEASE_VERSION_TAG}]\` ${GCLOUD_USER} ${SUCCEEDED_DESCRIPTION} in ${MINUTES} minutes"
 
       DEPLOYMENT_SUCCESS_MESSAGE_TS=$(deployment_bot_message "${PROJECT_ID}" "${SLACK_CHANNEL_DEPLOYMENT_BOT}" "${DEPLOY_SUCCEEDED_MESSAGE}")
       upload_deployment_log "${PROJECT_ID}" "${COMMIT_HASH}" "${RELEASE_VERSION_TAG}" "${DEPLOYMENT_SUCCESS_MESSAGE_TS}"
