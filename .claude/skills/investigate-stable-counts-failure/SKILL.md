@@ -14,7 +14,8 @@ the cause to either a code change (new ingest column, changed mapping) or a data
 event (raw data re-export, new column from the state partner).
 
 This skill is investigate-only. Do not propose code fixes or open PRs unless
-explicitly asked.
+explicitly asked. If the user asks you to exempt a month after the
+investigation, follow [Making a Stable Counts Exemption](#making-a-stable-counts-exemption).
 
 ## Inputs
 
@@ -267,6 +268,38 @@ If you identified a root cause pattern that is not already listed in the Common
 Issues section above, **suggest to the user that they run `/maintain_skill_files`
 to add it**. Do not update this file autonomously — proposed additions should be
 reviewed before becoming part of the standard playbook.
+
+## Making a Stable Counts Exemption
+
+Exempt a month only when the user asks, and only after the investigation shows
+the change is expected and correct.
+
+**Where:** `recidiviz/validation/views/state/stable_counts/stable_counts.py`.
+In `ENTITIES_WITH_EXPECTED_STABLE_COUNTS_OVER_TIME`, find the entity and the
+`DateCol` for the failing date column. Add the first day of the month to the
+state's list in its `exemptions` dict, with a short comment that gives the
+cause and the Linear ticket:
+
+```python
+StateCode.US_NE: [
+    # NE moved ~80 people to new officers in late October, so November
+    # starts fell 42% from October. Ingest is correct. TODO(OBT-123).
+    date(2026, 11, 1),
+],
+```
+
+**When:**
+
+- Each date column (for example `start_date` and `termination_date`) is a
+  separate validation. Exempt only the columns that fail.
+- A month is validated 7 days after it ends, so a failure early in a month is
+  usually about the previous month.
+- An exemption removes only that month's row. The next month is still compared
+  to it, so it can fail when counts go back to normal. Tell the user; do not
+  exempt it in advance.
+- For a count that is noisy every month, use a `max_allowed_error_overrides`
+  entry in `recidiviz/validation/config/regions/us_xx/us_xx_validation_config.yaml`
+  instead of an exemption.
 
 ## Important Notes
 
