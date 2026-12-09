@@ -17,8 +17,8 @@
 """Contains source table definitions for the BigQuery tables the LLM
 document-extraction pipeline writes: the three per-state, per-collection tables
 (raw results, validated results, and the validation audit), the golden eval
-results table, and the golden eval documents table an entity-resolution eval
-run loads.
+results table, and the golden eval documents, __pre_resolution, and composite
+documents tables an entity-resolution eval run seeds.
 """
 
 from collections.abc import Sequence
@@ -28,6 +28,7 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.documents import config as default_config_module
 from recidiviz.documents.dataset_config import (
     document_extraction_golden_eval_results_dataset,
+    document_extraction_pre_resolution_results_dataset_for_region,
     document_extraction_raw_results_dataset_for_region,
     document_extraction_validated_results_dataset_for_region,
     document_extraction_validation_audit_dataset_for_region,
@@ -38,6 +39,7 @@ from recidiviz.documents.extraction.entity_resolution.entity_resolution_document
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_tables import (
     GoldenEvalCompositeDocumentsBQTable,
     GoldenEvalDocumentsBQTable,
+    GoldenEvalPreResolutionBQTable,
 )
 from recidiviz.documents.extraction.eval.golden_eval_results_table import (
     GoldenEvalResultsBQTable,
@@ -269,4 +271,50 @@ def collect_golden_eval_composite_documents_source_table_collection(
             ),
         )
 
+    return collection
+
+
+def collect_golden_eval_pre_resolution_source_table_collection(
+    *, first_order_config: LLMExtractorConfig
+) -> SourceTableCollection:
+    """Collects the golden eval __pre_resolution source table collection of
+    |first_order_config|: one table per level its collection's entity groups are
+    sourced from, in the state's pre-resolution results dataset. An
+    entity-resolution golden eval run seeds the sandbox copy with golden
+    first-order values, so the collection is only ever created via
+    `.as_sandbox_collection(prefix)`.
+    """
+    collection = SourceTableCollection(
+        update_groups=LLM_EXTRACTION_UPDATE_GROUPS,
+        dataset_id=document_extraction_pre_resolution_results_dataset_for_region(
+            first_order_config.state_code, None
+        ),
+        labels=[],
+        update_config=SourceTableCollectionUpdateConfig.regenerable(),
+        description=(
+            f"Sandbox copies of the [{first_order_config.extractor_collection.name}] "
+            f"collection's __pre_resolution tables, seeded with golden first-order "
+            f"values by an entity-resolution golden eval run. Each run replaces "
+            f"the rows."
+        ),
+    )
+    for (
+        array_field
+    ) in first_order_config.extractor_collection.entity_group_source_array_fields():
+        collection.add_source_table(
+            table_id=GoldenEvalPreResolutionBQTable.address(
+                first_order_config=first_order_config,
+                array_field=array_field,
+                sandbox_prefix=None,
+            ).table_id,
+            description=GoldenEvalPreResolutionBQTable.description(
+                first_order_config=first_order_config, array_field=array_field
+            ),
+            schema_fields=GoldenEvalPreResolutionBQTable.schema(
+                first_order_config=first_order_config, array_field=array_field
+            ),
+            clustering_fields=GoldenEvalPreResolutionBQTable.clustering_fields(
+                first_order_config
+            ),
+        )
     return collection

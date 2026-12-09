@@ -22,6 +22,7 @@ writes the scored rows to the golden eval results table.
 import datetime
 from collections.abc import Callable, Sequence
 
+import attr
 from googleapiclient.discovery import Resource
 
 from recidiviz.big_query.big_query_client import BigQueryClient, BigQueryClientImpl
@@ -30,9 +31,11 @@ from recidiviz.cloud_resources.platform_resource_labels import (
     StateCodeResourceLabel,
 )
 from recidiviz.cloud_resources.resource_label import ResourceLabel
+from recidiviz.common import attr_validators
 from recidiviz.documents.extraction.document_extraction_processor import (
     read_expected_entry_nums_by_document,
 )
+from recidiviz.documents.extraction.document_text_source import DocumentTextSource
 from recidiviz.documents.extraction.eval.golden_eval_document import (
     GoldenEvalDocument,
     GoldenEvalEntityResolutionDocument,
@@ -41,7 +44,6 @@ from recidiviz.documents.extraction.eval.golden_eval_document_reader import (
     GoldenEvalDocumentReader,
 )
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers import (
-    first_order_config_for,
     golden_eval_document_store_sandbox_context,
     read_golden_eval_composite_documents,
     seed_entity_resolution_golden_eval_tables,
@@ -67,6 +69,7 @@ from recidiviz.documents.extraction.extraction_resource_labels import (
 from recidiviz.documents.extraction.llm_client.sync_llm_client import SyncLLMClient
 from recidiviz.documents.extraction.llm_client.types import (
     LLMClientDocumentExtractionResult,
+    LLMDocumentExtractionTokenCounts,
 )
 from recidiviz.documents.extraction.llm_client.vertex_ai_sync_llm_client import (
     VertexAISyncLLMClient,
@@ -79,6 +82,9 @@ from recidiviz.documents.extraction.llm_extraction_results_persister import (
 )
 from recidiviz.documents.extraction.llm_extraction_view_graph_stage import (
     LLMExtractionViewGraphStage,
+)
+from recidiviz.documents.extraction.llm_extractor_config_collectors import (
+    collect_entity_resolution_extractor_configs,
 )
 from recidiviz.documents.extraction.models.llm_extractor_config import (
     LLMExtractorConfig,
@@ -137,6 +143,26 @@ class _StrictGoldenEvalSessionDelegate:
         """Does nothing: an eval run reports no per-result progress."""
 
 
+@attr.define(frozen=True, kw_only=True)
+class _ExtractionOutput:
+    """What one extractor's session over its golden eval documents produced."""
+
+    extractor_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """The extractor the session ran."""
+
+    processed_results_by_document_id: dict[
+        str, LLMJobDocumentExtractionResult
+    ] = attr.ib(
+        validator=attr_validators.is_dict_of(str, LLMJobDocumentExtractionResult)
+    )
+    """Each document's processed result, keyed by document_contents_id."""
+
+    token_counts: LLMDocumentExtractionTokenCounts = attr.ib(
+        validator=attr.validators.instance_of(LLMDocumentExtractionTokenCounts)
+    )
+    """Token counts summed over every request the session made."""
+
+
 class GoldenEvalRunner:
     """Runs one extractor against its human-labeled golden eval set: reads documents and
     expected outputs from the golden eval sheet, runs each document through the
@@ -155,8 +181,9 @@ class GoldenEvalRunner:
         # Identifier for who is running this eval, attached to every LLM
         # request's billing labels for cost attribution.
         requester: str,
-        # Whether to also write results to the extraction result tables. A
-        # sandbox debugging aid.
+        # Whether to also write first-order results to the extraction result
+        # tables. A sandbox debugging aid. Entity-resolution results are always
+        # written, because the enriched views read them.
         persist_processed_results: bool,
         # The Sheets API service the eval sheet is read through, or None to
         # build one from application default credentials on first read.
@@ -189,66 +216,187 @@ class GoldenEvalRunner:
             sandbox_prefix=self.sandbox_prefix, bq_client=self.bq_client
         )
 
-    def run_eval(self, *, config: LLMExtractorConfig) -> GoldenEvalResult:
-        """Returns the scored result of evaluating |config| against its golden eval
-        set, having written one row per scored comparison to the golden eval results
-        table.
+    def run_eval(
+        self, *, config: LLMExtractorConfig, stage: LLMExtractionViewGraphStage
+    ) -> GoldenEvalResult:
+        """Returns the scored result of evaluating first-order extractor |config| at
+        |stage| against its golden eval set, having written one row per scored
+        comparison to the golden eval results table.
         """
-        # One timestamp for the whole run: the synthetic job id and every scored
+        if config.extraction_stage is not LLMExtractionViewGraphStage.FIRST_ORDER:
+            raise ValueError(
+                f"Extractor [{config.extractor_id}] is not a first-order extractor. "
+                f"Pass the first-order extractor and stage="
+                f"{LLMExtractionViewGraphStage.ENTITY_RESOLUTION.value} to golden "
+                f"eval its entity-resolution extractors."
+            )
+        # One timestamp for the whole run: the synthetic job ids and every scored
         # row share it, so all of a run's rows are keyed identically.
         run_datetime_utc = datetime.datetime.now(tz=datetime.UTC)
-        job_id = self.build_run_job_id(config=config, run_datetime_utc=run_datetime_utc)
 
-        is_entity_resolution = (
-            config.extraction_stage == LLMExtractionViewGraphStage.ENTITY_RESOLUTION
-        )
-        if is_entity_resolution:
+        if stage is LLMExtractionViewGraphStage.FIRST_ORDER:
+            # Each sheet row is one document: the extractor reads its text, and
+            # the row's expected values are what its output is scored against.
+            documents = self._read_golden_eval_documents(config=config)
+            first_order_extraction = self._extract_first_order(
+                config=config, documents=documents, run_datetime_utc=run_datetime_utc
+            )
+
+        if stage is LLMExtractionViewGraphStage.ENTITY_RESOLUTION:
             # The sheet's documents and golden first-order values become the
-            # sandbox tables the production composite SQL reads; the composites
-            # it builds from them are what the session extracts.
-            seed_entity_resolution_golden_eval_tables(
+            # sandbox tables the production composite SQL reads, and each
+            # entity-resolution extractor reads the composites built from them.
+            er_extractions = self._resolve_entities(
+                config=config, run_datetime_utc=run_datetime_utc
+            )
+            # TODO(OBT-53824): Score each sheet row's enriched rows against its
+            # resolved expected values.
+            raise ValueError(
+                f"Entity-resolution extractors "
+                f"[{', '.join(e.extractor_id for e in er_extractions)}] ran over "
+                f"their golden eval composites, but scoring entity-resolution "
+                f"results is not supported yet."
+            )
+
+        field_scores = self.scorer.score(
+            output_schema=config.extractor_collection.output_schema,
+            documents=documents,
+            actual_output_values_by_document_id={
+                document_id: self._actual_output_values(result=result)
+                for document_id, result in first_order_extraction.processed_results_by_document_id.items()
+            },
+        )
+        self._write_field_scores(
+            config=config,
+            run_datetime_utc=run_datetime_utc,
+            field_scores=field_scores,
+        )
+
+        return GoldenEvalResult(
+            field_scores=field_scores,
+            actual_llm_result_type_by_document_id={
+                document_id: result.result_type
+                for document_id, result in first_order_extraction.processed_results_by_document_id.items()
+            },
+            total_token_counts=first_order_extraction.token_counts,
+        )
+
+    def _extract_first_order(
+        self,
+        *,
+        config: LLMExtractorConfig,
+        documents: Sequence[GoldenEvalDocument],
+        run_datetime_utc: datetime.datetime,
+    ) -> _ExtractionOutput:
+        """Runs first-order extractor |config| over |documents|, one request per
+        document, and returns what the session produced.
+        """
+        return self._extract(
+            config=config,
+            document_text_sources=[
+                document.as_document_text_source() for document in documents
+            ],
+            expected_entry_nums_source=None,
+            run_datetime_utc=run_datetime_utc,
+            persist_processed_results=self.persist_processed_results,
+        )
+
+    def _resolve_entities(
+        self, *, config: LLMExtractorConfig, run_datetime_utc: datetime.datetime
+    ) -> list[_ExtractionOutput]:
+        """Seeds the sandbox tables from first-order |config|'s entity-resolution
+        golden eval sheet, runs every entity-resolution extractor generated from
+        |config| over the composites built from them, and returns what each
+        session produced.
+        """
+        er_configs = [
+            er_config
+            for _, er_config in collect_entity_resolution_extractor_configs(
+                first_order_configs=[config]
+            )
+        ]
+        seed_entity_resolution_golden_eval_tables(
+            bq_client=self.bq_client,
+            sandbox_prefix=self.sandbox_prefix,
+            first_order_config=config,
+            er_configs=er_configs,
+            documents=self._read_entity_resolution_golden_eval_documents(
+                first_order_config=config
+            ),
+            validation_datetime_utc=run_datetime_utc,
+        )
+        return [
+            self._extract_entity_resolution_config(
+                er_config=er_config, run_datetime_utc=run_datetime_utc
+            )
+            for er_config in er_configs
+        ]
+
+    def _extract_entity_resolution_config(
+        self, *, er_config: LLMExtractorConfig, run_datetime_utc: datetime.datetime
+    ) -> _ExtractionOutput:
+        """Runs entity-resolution extractor |er_config| over the composites its
+        collection built in the sandbox and returns what the session produced,
+        having written the results to the sandbox result tables the enriched views
+        read.
+        """
+        return self._extract(
+            config=er_config,
+            document_text_sources=read_golden_eval_composite_documents(
                 bq_client=self.bq_client,
                 sandbox_prefix=self.sandbox_prefix,
-                config=config,
-                documents=self._read_entity_resolution_golden_eval_documents(
-                    first_order_config=first_order_config_for(config)
-                ),
-                validation_datetime_utc=run_datetime_utc,
-            )
-            expected_entry_nums_source: ExpectedEntryNumsSource | None = InMemoryExpectedEntryNumsSource(
+                config=er_config,
+            ),
+            expected_entry_nums_source=InMemoryExpectedEntryNumsSource(
                 entry_nums_by_document=assert_type(
                     read_expected_entry_nums_by_document(
-                        config=config,
+                        config=er_config,
                         document_store_sandbox=golden_eval_document_store_sandbox_context(
-                            config=config, sandbox_prefix=self.sandbox_prefix
+                            config=er_config, sandbox_prefix=self.sandbox_prefix
                         ),
                         bq_client=self.bq_client,
                     ),
                     dict,
                 )
-            )
-            document_text_sources = read_golden_eval_composite_documents(
-                bq_client=self.bq_client,
-                sandbox_prefix=self.sandbox_prefix,
-                config=config,
-            )
-        else:
-            golden_eval_documents = self._read_golden_eval_documents(config=config)
-            document_text_sources = [
-                document.as_document_text_source() for document in golden_eval_documents
-            ]
-            # First-order golden eval documents have no numbered entries to check.
-            expected_entry_nums_source = None
+            ),
+            run_datetime_utc=run_datetime_utc,
+            persist_processed_results=True,
+        )
 
+    def _extract(
+        self,
+        *,
+        config: LLMExtractorConfig,
+        document_text_sources: Sequence[DocumentTextSource],
+        expected_entry_nums_source: ExpectedEntryNumsSource | None,
+        run_datetime_utc: datetime.datetime,
+        persist_processed_results: bool,
+    ) -> _ExtractionOutput:
+        """Runs |document_text_sources| through |config|'s extraction session and
+        returns what it produced.
+
+        Args:
+            config: The extractor to run.
+            document_text_sources: The documents to extract.
+            expected_entry_nums_source: The entry numbers each composite's result
+                must partition, for an entity-resolution extractor; None for a
+                first-order extractor, whose documents have no numbered entries.
+            run_datetime_utc: The timestamp shared by every row of the run.
+            persist_processed_results: Whether to write the processed results to
+                the sandbox extraction result tables.
+        """
         session = SyncLLMDocumentExtractionSession(
             config=config,
-            job_id=job_id,
+            job_id=self.build_run_job_id(
+                config=config, run_datetime_utc=run_datetime_utc
+            ),
             billing_labels=self.billing_labels(config=config),
             sync_client=self.sync_llm_client_factory(config.model_config),
             delegate=_StrictGoldenEvalSessionDelegate(),
             expected_entry_nums_source=expected_entry_nums_source,
             request_build_concurrency=_REQUEST_BUILD_CONCURRENCY,
         )
+
         # TODO(OBT-45749): Add an optional max-retries flag (default 0; never
         # set by CI — a hand-picked case the model misses must surface as a
         # failure) that re-calls session.extract, before finish_session, with
@@ -263,43 +411,17 @@ class GoldenEvalRunner:
         }
         session_summary = session.finish_session()
 
-        if self.persist_processed_results:
+        if persist_processed_results:
             # Written before scoring, so a scoring bug still leaves the raw and
             # validated results behind to debug from.
             self.persister.persist_results(
                 config=config, results=list(processed_results_by_document_id.values())
             )
 
-        if is_entity_resolution:
-            # TODO(OBT-53824): Score each sheet row's enriched rows against its
-            # resolved expected values.
-            raise ValueError(
-                f"Entity-resolution extractor [{config.extractor_id}] ran over its "
-                f"golden eval composites, but scoring entity-resolution results is "
-                f"not supported yet."
-            )
-
-        field_scores = self.scorer.score(
-            output_schema=config.extractor_collection.output_schema,
-            documents=golden_eval_documents,
-            actual_output_values_by_document_id={
-                document_id: self._actual_output_values(result=result)
-                for document_id, result in processed_results_by_document_id.items()
-            },
-        )
-        self._write_field_scores(
-            config=config,
-            run_datetime_utc=run_datetime_utc,
-            field_scores=field_scores,
-        )
-
-        return GoldenEvalResult(
-            field_scores=field_scores,
-            actual_llm_result_type_by_document_id={
-                document_id: result.result_type
-                for document_id, result in processed_results_by_document_id.items()
-            },
-            total_token_counts=session_summary.token_counts,
+        return _ExtractionOutput(
+            extractor_id=config.extractor_id,
+            processed_results_by_document_id=processed_results_by_document_id,
+            token_counts=session_summary.token_counts,
         )
 
     @classmethod

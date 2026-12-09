@@ -60,7 +60,7 @@ from recidiviz.utils.types import assert_type
 PROMOTABLE_SANDBOX_PREFIX = "mayukas_co_tt_phase_1"
 
 
-def _create_sandbox_tables(
+def create_sandbox_tables(
     *,
     collections: list[SourceTableCollection],
     sandbox_prefix: str,
@@ -96,7 +96,7 @@ def create_extraction_results_tables(
     """Creates the raw / validated / audit result tables for the extractor in
     the sandbox-prefixed datasets, with the given table expiration.
     """
-    _create_sandbox_tables(
+    create_sandbox_tables(
         collections=collect_extraction_results_source_table_collections_for_config(
             config
         ),
@@ -117,7 +117,7 @@ def create_document_store_tables(
     upload status, and temp datasets) for one input collection under |sandbox_prefix|,
     so the fresh upload has somewhere to write and the extraction has somewhere to read.
     """
-    _create_sandbox_tables(
+    create_sandbox_tables(
         collections=collect_document_store_source_tables_for_configs(
             [document_collection]
         ),

@@ -47,31 +47,23 @@ import sys
 
 import attr
 
-from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_client import BigQueryClientImpl
 from recidiviz.common.constants.states import StateCode
 from recidiviz.common.git import get_normalized_git_username
-from recidiviz.documents.dataset_config import (
-    document_extraction_pre_resolution_results_dataset_for_region,
-)
 from recidiviz.documents.extraction.eval.golden_eval_console_summary import (
     render_golden_eval_console_summary,
 )
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers import (
     entity_resolution_collection_for,
-    first_order_config_for,
-)
-from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_tables import (
-    GoldenEvalPreResolutionBQTable,
 )
 from recidiviz.documents.extraction.eval.golden_eval_results_table import (
     GoldenEvalResultsBQTable,
 )
-from recidiviz.documents.extraction.eval.golden_eval_runner import GoldenEvalRunner
 from recidiviz.documents.extraction.llm_extraction_view_graph_stage import (
     LLMExtractionViewGraphStage,
 )
 from recidiviz.documents.extraction.llm_extractor_config_collectors import (
+    collect_entity_resolution_extractor_configs,
     get_first_order_llm_extractor_config,
 )
 from recidiviz.documents.extraction.models.llm_extractor_config import (
@@ -81,17 +73,17 @@ from recidiviz.source_tables.document_store_source_table_collection import (
     collect_document_store_source_tables_for_configs,
 )
 from recidiviz.source_tables.extraction_results_source_table_collection import (
-    LLM_EXTRACTION_UPDATE_GROUPS,
-    collect_extraction_results_source_table_collections,
+    collect_extraction_results_source_table_collections_for_config,
     collect_golden_eval_composite_documents_source_table_collection,
     collect_golden_eval_documents_source_table_collection,
+    collect_golden_eval_pre_resolution_source_table_collection,
     collect_golden_eval_results_source_table_collection,
 )
-from recidiviz.source_tables.source_table_config import (
-    SourceTableCollection,
-    SourceTableCollectionUpdateConfig,
+from recidiviz.source_tables.source_table_config import SourceTableCollection
+from recidiviz.tools.documents.golden_eval_runner import GoldenEvalRunner
+from recidiviz.tools.documents.sandbox_extraction_bq_helpers import (
+    create_sandbox_tables,
 )
-from recidiviz.source_tables.source_table_update_manager import SourceTableUpdateManager
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 
@@ -108,12 +100,13 @@ def main(
     *,
     state_code: StateCode,
     collection_name: str,
+    stage: LLMExtractionViewGraphStage,
     sandbox_prefix: str,
     persist_results: bool,
     table_expiration_hours: int,
 ) -> None:
-    """Runs golden eval for |state_code|'s |collection_name| extractor against a
-    sandbox, and prints its accuracy summary.
+    """Runs golden eval for |state_code|'s |collection_name| extractor at |stage|
+    against a sandbox, and prints its accuracy summary.
     """
     config = get_first_order_llm_extractor_config(state_code, collection_name)
     if config.golden_eval is None:
@@ -121,25 +114,35 @@ def main(
             f"Extractor [{config.extractor_id}] declares no golden_eval config, so it "
             f"cannot be golden eval'd."
         )
+    is_entity_resolution = stage is LLMExtractionViewGraphStage.ENTITY_RESOLUTION
+    er_configs = (
+        [
+            er_config
+            for _, er_config in collect_entity_resolution_extractor_configs(
+                first_order_configs=[config]
+            )
+        ]
+        if is_entity_resolution
+        else []
+    )
 
     bq_client = BigQueryClientImpl()
-    update_manager = SourceTableUpdateManager(bq_client)
     # The runner creates no tables, and streams its scored rows as soon as it has
     # them, so every table it could write to must exist before it runs.
-    for collection in _sandbox_source_table_collections(
-        config=config,
+    create_sandbox_tables(
+        collections=golden_eval_source_table_collections(
+            config=config, er_configs=er_configs, persist_results=persist_results
+        ),
         sandbox_prefix=sandbox_prefix,
-        persist_results=persist_results,
         table_expiration_ms=table_expiration_hours * _MS_PER_HOUR,
-    ):
-        logging.info("Creating sandbox source tables in [%s]...", collection.dataset_id)
-        update_manager.update(collection)
+        bq_client=bq_client,
+    )
 
     result = GoldenEvalRunner(
         sandbox_prefix=sandbox_prefix,
         requester=get_normalized_git_username(),
         persist_processed_results=persist_results,
-    ).run_eval(config=config)
+    ).run_eval(config=config, stage=stage)
 
     print(
         render_golden_eval_console_summary(
@@ -152,238 +155,73 @@ def main(
     )
 
 
-def _sandbox_source_table_collections(
+def golden_eval_source_table_collections(
     *,
     config: LLMExtractorConfig,
-    sandbox_prefix: str,
+    er_configs: list[LLMExtractorConfig],
     persist_results: bool,
-    table_expiration_ms: int,
 ) -> list[SourceTableCollection]:
-    """Returns every sandbox source table collection this run writes to: the golden
-    eval results table always; the first-order document contents, golden eval
-    documents, and __pre_resolution tables for an entity-resolution extractor; and
-    the extractor's raw, validated, and audit result tables when the run is also
-    persisting its processed results.
+    """Returns the unprefixed source table collections a golden eval run of
+    first-order |config| writes sandbox copies of: its collection's golden eval
+    results table always; |config|'s raw, validated, and audit result tables when
+    the run is also persisting its processed results; and, when |er_configs| is
+    non-empty,
+    every table an entity-resolution run seeds or writes: the document store
+    tables of |config|'s input collection and of each entity-resolution
+    collection, each entity-resolution config's result tables, and the golden
+    eval documents, __pre_resolution, and composite documents tables.
     """
-    collections = [
-        # TODO(OBT-53824): Decide which golden eval results table an
-        # entity-resolution run writes to. Only first-order collections have one.
-        golden_eval_sandbox_source_table_collection(
-            collection_name=config.extractor_collection.name,
-            sandbox_prefix=sandbox_prefix,
-            table_expiration_ms=table_expiration_ms,
-        )
-    ]
-    if config.extraction_stage == LLMExtractionViewGraphStage.ENTITY_RESOLUTION:
-        collections.append(
-            document_contents_sandbox_source_table_collection(
-                config=config,
-                sandbox_prefix=sandbox_prefix,
-                table_expiration_ms=table_expiration_ms,
-            )
-        )
-        collections.append(
-            golden_eval_documents_sandbox_source_table_collection(
-                config=config,
-                sandbox_prefix=sandbox_prefix,
-                table_expiration_ms=table_expiration_ms,
-            )
-        )
-        collections.append(
-            pre_resolution_sandbox_source_table_collection(
-                config=config,
-                sandbox_prefix=sandbox_prefix,
-                table_expiration_ms=table_expiration_ms,
-            )
-        )
-        collections.append(
-            composite_documents_sandbox_source_table_collection(
-                config=config,
-                sandbox_prefix=sandbox_prefix,
-                table_expiration_ms=table_expiration_ms,
-            )
-        )
-        collections.append(
-            entry_source_map_sandbox_source_table_collection(
-                config=config,
-                sandbox_prefix=sandbox_prefix,
-                table_expiration_ms=table_expiration_ms,
-            )
-        )
+    collections = [_golden_eval_results_source_table_collection(config)]
     if persist_results:
         collections.extend(
-            collection.as_sandbox_collection(
-                sandbox_prefix, table_expiration_ms=table_expiration_ms
-            )
-            for collection in collect_extraction_results_source_table_collections(
-                configs={config.state_code: {config.extractor_collection.name: config}}
-            )
+            collect_extraction_results_source_table_collections_for_config(config)
         )
+    if not er_configs:
+        return collections
+    er_collections = [entity_resolution_collection_for(c) for c in er_configs]
+    collections.extend(
+        collect_document_store_source_tables_for_configs(
+            [config.input_document_collection, *er_collections]
+        )
+    )
+    for er_config in er_configs:
+        collections.extend(
+            collect_extraction_results_source_table_collections_for_config(er_config)
+        )
+    collections.append(
+        collect_golden_eval_documents_source_table_collection(
+            extractor_collection_names=[config.extractor_collection.name]
+        )
+    )
+    collections.append(
+        collect_golden_eval_pre_resolution_source_table_collection(
+            first_order_config=config
+        )
+    )
+    collections.append(
+        collect_golden_eval_composite_documents_source_table_collection(
+            er_collections=er_collections
+        )
+    )
     return collections
 
 
-def golden_eval_sandbox_source_table_collection(
-    *, collection_name: str, sandbox_prefix: str, table_expiration_ms: int
+def _golden_eval_results_source_table_collection(
+    config: LLMExtractorConfig,
 ) -> SourceTableCollection:
-    """Returns the sandbox collection holding just |collection_name|'s golden eval
-    results table.
-
-    Narrowed to the one table because a run evaluates one extractor: creating every
-    collection's table would leave a sandbox dataset whose contents suggest evals
-    that never ran.
+    """Returns the golden eval results source table collection holding only the
+    table of |config|'s extractor collection.
     """
     collection = collect_golden_eval_results_source_table_collection()
-    address = GoldenEvalResultsBQTable.address(collection_name=collection_name)
-    if address not in collection.source_tables_by_address:
-        raise ValueError(
-            f"No golden eval results table for extractor collection "
-            f"[{collection_name}]. Known collections: "
-            f"{sorted(a.table_id.upper() for a in collection.source_tables_by_address)}."
-        )
-    return _narrowed_sandbox_collection(
-        collection=collection,
-        address=address,
-        sandbox_prefix=sandbox_prefix,
-        table_expiration_ms=table_expiration_ms,
+    address = GoldenEvalResultsBQTable.address(
+        collection_name=config.extractor_collection.name
     )
-
-
-def document_contents_sandbox_source_table_collection(
-    *, config: LLMExtractorConfig, sandbox_prefix: str, table_expiration_ms: int
-) -> SourceTableCollection:
-    """Returns the sandbox collection holding just the document_contents table of
-    the first-order input collection that entity-resolution extractor |config|
-    reads source text from.
-    """
-    document_collection = first_order_config_for(config).input_document_collection
-    address = document_collection.document_contents_table_address(
-        sandbox_dataset_prefix=None
-    )
-    (collection,) = [
-        collection
-        for collection in collect_document_store_source_tables_for_configs(
-            [document_collection]
-        )
-        if address in collection.source_tables_by_address
-    ]
-    return _narrowed_sandbox_collection(
-        collection=collection,
-        address=address,
-        sandbox_prefix=sandbox_prefix,
-        table_expiration_ms=table_expiration_ms,
-    )
-
-
-def golden_eval_documents_sandbox_source_table_collection(
-    *, config: LLMExtractorConfig, sandbox_prefix: str, table_expiration_ms: int
-) -> SourceTableCollection:
-    """Returns the sandbox collection holding just the golden eval documents table
-    of the first-order extractor collection that entity-resolution extractor
-    |config| was generated from.
-    """
-    return collect_golden_eval_documents_source_table_collection(
-        extractor_collection_names=[
-            first_order_config_for(config).extractor_collection.name
-        ]
-    ).as_sandbox_collection(sandbox_prefix, table_expiration_ms=table_expiration_ms)
-
-
-def pre_resolution_sandbox_source_table_collection(
-    *, config: LLMExtractorConfig, sandbox_prefix: str, table_expiration_ms: int
-) -> SourceTableCollection:
-    """Returns the sandbox collection holding the first-order __pre_resolution
-    tables an entity-resolution golden eval run seeds, one per level the
-    first-order collection's entity groups are sourced from.
-    """
-    first_order_config = first_order_config_for(config)
-    collection = SourceTableCollection(
-        update_groups=LLM_EXTRACTION_UPDATE_GROUPS,
-        dataset_id=document_extraction_pre_resolution_results_dataset_for_region(
-            first_order_config.state_code, None
-        ),
-        labels=[],
-        update_config=SourceTableCollectionUpdateConfig.regenerable(),
-        description=(
-            f"Sandbox copies of the [{first_order_config.extractor_collection.name}] "
-            f"collection's __pre_resolution tables, seeded with golden first-order "
-            f"values by an entity-resolution golden eval run. Each run replaces "
-            f"the rows."
-        ),
-    )
-    for (
-        array_field
-    ) in first_order_config.extractor_collection.entity_group_source_array_fields():
-        collection.add_source_table(
-            table_id=GoldenEvalPreResolutionBQTable.address(
-                first_order_config=first_order_config,
-                array_field=array_field,
-                sandbox_prefix=None,
-            ).table_id,
-            description=GoldenEvalPreResolutionBQTable.description(
-                first_order_config=first_order_config, array_field=array_field
-            ),
-            schema_fields=GoldenEvalPreResolutionBQTable.schema(
-                first_order_config=first_order_config, array_field=array_field
-            ),
-            clustering_fields=GoldenEvalPreResolutionBQTable.clustering_fields(
-                first_order_config
-            ),
-        )
-    return collection.as_sandbox_collection(
-        sandbox_prefix, table_expiration_ms=table_expiration_ms
-    )
-
-
-def composite_documents_sandbox_source_table_collection(
-    *, config: LLMExtractorConfig, sandbox_prefix: str, table_expiration_ms: int
-) -> SourceTableCollection:
-    """Returns the sandbox collection holding just the composite documents table an
-    entity-resolution golden eval run of |config| materializes.
-    """
-    return collect_golden_eval_composite_documents_source_table_collection(
-        er_collections=[entity_resolution_collection_for(config)]
-    ).as_sandbox_collection(sandbox_prefix, table_expiration_ms=table_expiration_ms)
-
-
-def entry_source_map_sandbox_source_table_collection(
-    *, config: LLMExtractorConfig, sandbox_prefix: str, table_expiration_ms: int
-) -> SourceTableCollection:
-    """Returns the sandbox collection holding just the entry→source map table an
-    entity-resolution golden eval run of |config| rebuilds from its composites.
-    """
-    er_collection = entity_resolution_collection_for(config)
-    address = er_collection.entry_source_map_table_address(sandbox_dataset_prefix=None)
-    (collection,) = [
-        collection
-        for collection in collect_document_store_source_tables_for_configs(
-            [er_collection]
-        )
-        if address in collection.source_tables_by_address
-    ]
-    return _narrowed_sandbox_collection(
-        collection=collection,
-        address=address,
-        sandbox_prefix=sandbox_prefix,
-        table_expiration_ms=table_expiration_ms,
-    )
-
-
-def _narrowed_sandbox_collection(
-    *,
-    collection: SourceTableCollection,
-    address: BigQueryAddress,
-    sandbox_prefix: str,
-    table_expiration_ms: int,
-) -> SourceTableCollection:
-    """Returns the sandbox version of |collection| holding only the table at
-    |address|.
-    """
     return attr.evolve(
         collection,
         source_tables_by_address={
             address: collection.source_tables_by_address[address]
         },
-    ).as_sandbox_collection(sandbox_prefix, table_expiration_ms=table_expiration_ms)
+    )
 
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
@@ -430,9 +268,10 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         dest="persist_results",
         action="store_true",
         default=False,
-        help="Also write each document's raw, validated, and audit rows to the "
-        "sandbox extraction result tables, keyed by the run's synthetic job id. A "
-        "debugging aid only — these rows are never scored.",
+        help="Also write each document's first-order raw, validated, and audit "
+        "rows to the sandbox extraction result tables, keyed by the run's synthetic "
+        "job id. A debugging aid only — these rows are never scored. "
+        "Entity-resolution results are always written.",
     )
     parser.add_argument(
         "--table-expiration-hours",
@@ -453,6 +292,7 @@ if __name__ == "__main__":
         main(
             state_code=args.state_code,
             collection_name=args.collection,
+            stage=LLMExtractionViewGraphStage.FIRST_ORDER,
             sandbox_prefix=args.sandbox_prefix,
             persist_results=args.persist_results,
             table_expiration_hours=args.table_expiration_hours,

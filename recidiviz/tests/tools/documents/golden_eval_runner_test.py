@@ -43,15 +43,15 @@ from recidiviz.common.constants.operations.llm_extraction_job import (
     LLMExtractionJobDocumentResultType,
 )
 from recidiviz.common.constants.states import StateCode
-from recidiviz.documents.extraction.entity_resolution.entity_resolution_document_collection_config import (
-    EntityResolutionDocumentCollectionConfig,
-)
 from recidiviz.documents.extraction.eval.golden_eval_document_parser import (
     DOCUMENT_TEXT_COLUMN_NAME,
     GOLDEN_DOCUMENT_ID_COLUMN_NAME,
     TEST_CASE_COLUMN_NAME,
     TEST_TYPE_COLUMN_NAME,
     expected_value_column_name,
+)
+from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers import (
+    entity_resolution_collection_for,
 )
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_tables import (
     GoldenEvalCompositeDocumentsBQTable,
@@ -64,10 +64,6 @@ from recidiviz.documents.extraction.eval.golden_eval_result import (
 )
 from recidiviz.documents.extraction.eval.golden_eval_results_table import (
     GoldenEvalResultsBQTable,
-)
-from recidiviz.documents.extraction.eval.golden_eval_runner import (
-    GoldenEvalRunner,
-    _StrictGoldenEvalSessionDelegate,
 )
 from recidiviz.documents.extraction.extraction_resource_labels import (
     ExtractionModelResourceLabel,
@@ -88,7 +84,11 @@ from recidiviz.documents.extraction.llm_extraction_results_tables import (
     ExtractionValidatedResultsBQTable,
     ExtractionValidationAuditBQTable,
 )
+from recidiviz.documents.extraction.llm_extraction_view_graph_stage import (
+    LLMExtractionViewGraphStage,
+)
 from recidiviz.documents.extraction.llm_extractor_config_collectors import (
+    collect_entity_resolution_extractor_configs,
     get_first_order_llm_extractor_config,
 )
 from recidiviz.documents.extraction.models.llm_document_extraction_golden_eval_config import (
@@ -106,7 +106,9 @@ from recidiviz.source_tables.document_store_source_table_collection import (
 )
 from recidiviz.source_tables.extraction_results_source_table_collection import (
     collect_extraction_results_source_table_collections,
+    collect_extraction_results_source_table_collections_for_config,
     collect_golden_eval_documents_source_table_collection,
+    collect_golden_eval_pre_resolution_source_table_collection,
     collect_golden_eval_results_source_table_collection,
 )
 from recidiviz.source_tables.source_table_config import SourceTableCollection
@@ -116,6 +118,7 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
 from recidiviz.tests.documents import fake_config
 from recidiviz.tests.documents.extraction.entity_resolution.entity_resolution_test_utils import (
     fake_entity_resolution_extractor_config,
+    fake_entity_resolution_extractor_config_pairs,
     patch_fake_entity_resolution_model_config_name,
 )
 from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
@@ -129,9 +132,9 @@ from recidiviz.tests.documents.extraction.fake_extractor_result_json import (
 from recidiviz.tests.documents.extraction.llm_client.fake_sync_llm_client import (
     FakeSyncLLMClient,
 )
-from recidiviz.tools.documents.run_sandbox_golden_eval import (
-    entry_source_map_sandbox_source_table_collection,
-    pre_resolution_sandbox_source_table_collection,
+from recidiviz.tools.documents.golden_eval_runner import (
+    GoldenEvalRunner,
+    _StrictGoldenEvalSessionDelegate,
 )
 from recidiviz.utils import metadata
 from recidiviz.utils.google_sheets_reader import (
@@ -139,7 +142,6 @@ from recidiviz.utils.google_sheets_reader import (
     GoogleSheetTable,
     GoogleSheetTableRow,
 )
-from recidiviz.utils.types import assert_type
 
 _STATE_CODE = StateCode.US_XX
 _COLLECTION_NAME = "FAKE_EXTRACTOR_COLLECTION"
@@ -461,7 +463,9 @@ class GoldenEvalRunnerTest(TestCase):
             r"^Extractor \[US_XX_FAKE_EXTRACTOR_COLLECTION\] declares no "
             r"golden_eval config, so it cannot be used to run a golden eval\.$",
         ):
-            self._runner(client=client).run_eval(config=config)
+            self._runner(client=client).run_eval(
+                config=config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+            )
 
         self.assertEqual([], client.requests)
         self.bq_client.stream_into_table.assert_not_called()
@@ -488,7 +492,9 @@ class GoldenEvalRunnerTest(TestCase):
                 r"  - has no \[location__expected\] column, so output schema field "
                 r"\[location\] would have no expectation$",
             ):
-                self._runner(client=client).run_eval(config=self.config)
+                self._runner(client=client).run_eval(
+                    config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+                )
 
         self.assertEqual([], client.requests)
         self.bq_client.stream_into_table.assert_not_called()
@@ -519,7 +525,9 @@ class GoldenEvalRunnerTest(TestCase):
             "read_tab_as_table",
             return_value=_sheet(_cells()),
         ):
-            runner.run_eval(config=self.config)
+            runner.run_eval(
+                config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+            )
 
         self.assertEqual([self.config.model_config], model_configs)
         self.assertEqual(1, len(client.requests))
@@ -585,7 +593,9 @@ class GoldenEvalRunnerTest(TestCase):
             "read_tab_as_table",
             return_value=_sheet(_cells()),
         ):
-            result = self._runner(client=client).run_eval(config=self.config)
+            result = self._runner(client=client).run_eval(
+                config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+            )
 
         self.assertEqual(
             _expected_scores(
@@ -609,7 +619,9 @@ class GoldenEvalRunnerTest(TestCase):
             "read_tab_as_table",
             return_value=_sheet(_cells()),
         ):
-            result = self._runner(client=client).run_eval(config=self.config)
+            result = self._runner(client=client).run_eval(
+                config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+            )
 
         self.assertEqual(
             _expected_scores(
@@ -650,7 +662,9 @@ class GoldenEvalRunnerTest(TestCase):
             "read_tab_as_table",
             return_value=_sheet(_cells()),
         ):
-            result = self._runner(client=client).run_eval(config=self.config)
+            result = self._runner(client=client).run_eval(
+                config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+            )
 
         self.assertEqual(
             _expected_scores(
@@ -692,7 +706,9 @@ class GoldenEvalRunnerTest(TestCase):
                 r"\[bogus_unit_1\] with no matching in-flight request — the "
                 r"document was never requested, or its result already arrived\.$",
             ):
-                self._runner(client=client).run_eval(config=self.config)
+                self._runner(client=client).run_eval(
+                    config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+                )
 
         self.bq_client.stream_into_table.assert_not_called()
 
@@ -711,7 +727,7 @@ class GoldenEvalRunnerTest(TestCase):
             return_value=_sheet(_cells()),
         ):
             self._runner(client=client, sandbox_prefix=_SANDBOX_PREFIX).run_eval(
-                config=self.config
+                config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
             )
 
         self.bq_client.stream_into_table.assert_called_once_with(
@@ -848,7 +864,9 @@ class GoldenEvalRunnerEmulatorTest(BigQueryEmulatorTestCase):
             return_value=self._sheet,
         ):
             with freeze_time(_RUN_DATETIME_STR):
-                return runner.run_eval(config=self.config)
+                return runner.run_eval(
+                    config=self.config, stage=LLMExtractionViewGraphStage.FIRST_ORDER
+                )
 
     def test_end_to_end_writes_scored_rows(self) -> None:
         result = self._run_eval(
@@ -980,62 +998,65 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
 
     @classmethod
     def get_source_tables(cls) -> list[SourceTableCollection]:
+        first_order_config = _config()
         with patch_fake_entity_resolution_model_config_name():
-            er_config = fake_entity_resolution_extractor_config("location")
             er_collections = [
-                pre_resolution_sandbox_source_table_collection(
-                    config=er_config,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                    table_expiration_ms=_ONE_HOUR_MS,
-                ),
-                entry_source_map_sandbox_source_table_collection(
-                    config=er_config,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                    table_expiration_ms=_ONE_HOUR_MS,
-                ),
-                *[
-                    collection.as_sandbox_collection(_SANDBOX_PREFIX)
-                    for collection in collect_extraction_results_source_table_collections(
-                        configs={
-                            _STATE_CODE: {
-                                er_config.extractor_collection.name: er_config
-                            }
-                        }
-                    )
-                ],
+                collection
+                for _, er_config in fake_entity_resolution_extractor_config_pairs()
+                for collection in [
+                    *collect_document_store_source_tables_for_configs(
+                        [entity_resolution_collection_for(er_config)]
+                    ),
+                    *collect_extraction_results_source_table_collections_for_config(
+                        er_config
+                    ),
+                ]
             ]
         return [
-            collect_golden_eval_documents_source_table_collection(
-                extractor_collection_names=[_COLLECTION_NAME]
-            ).as_sandbox_collection(_SANDBOX_PREFIX),
-            *[
-                collection.as_sandbox_collection(_SANDBOX_PREFIX)
-                for collection in collect_document_store_source_tables_for_configs(
-                    [_config().input_document_collection]
-                )
-            ],
-            *er_collections,
+            collection.as_sandbox_collection(_SANDBOX_PREFIX)
+            for collection in [
+                collect_golden_eval_documents_source_table_collection(
+                    extractor_collection_names=[_COLLECTION_NAME]
+                ),
+                *collect_document_store_source_tables_for_configs(
+                    [first_order_config.input_document_collection]
+                ),
+                collect_golden_eval_pre_resolution_source_table_collection(
+                    first_order_config=first_order_config
+                ),
+                *er_collections,
+            ]
         ]
 
     def setUp(self) -> None:
         super().setUp()
         self.enterContext(patch_fake_entity_resolution_model_config_name())
-        self.config = fake_entity_resolution_extractor_config("location")
-        er_collection = assert_type(
-            self.config.input_document_collection,
-            EntityResolutionDocumentCollectionConfig,
+        # The runner generates its entity-resolution configs from the production
+        # model registry; point it at the fake one.
+        self.enterContext(
+            patch(
+                f"{_RUNNER_MODULE}.collect_entity_resolution_extractor_configs",
+                side_effect=lambda **kwargs: collect_entity_resolution_extractor_configs(
+                    **kwargs, config_module=fake_config
+                ),
+            )
         )
-        self.composites_address = GoldenEvalCompositeDocumentsBQTable.address(
-            er_collection=er_collection, sandbox_prefix=_SANDBOX_PREFIX
-        )
+        self.config = _config()
         # Created here rather than seeded at emulator boot: the emulator cannot
         # load the nested entry_source_map column from its schema JSON.
-        self.create_mock_table(
-            self.composites_address,
-            schema=GoldenEvalCompositeDocumentsBQTable.schema(
-                er_collection=er_collection
-            ),
-        )
+        self.composites_addresses = []
+        for _, er_config in fake_entity_resolution_extractor_config_pairs():
+            er_collection = entity_resolution_collection_for(er_config)
+            composites_address = GoldenEvalCompositeDocumentsBQTable.address(
+                er_collection=er_collection, sandbox_prefix=_SANDBOX_PREFIX
+            )
+            self.create_mock_table(
+                composites_address,
+                schema=GoldenEvalCompositeDocumentsBQTable.schema(
+                    er_collection=er_collection
+                ),
+            )
+            self.composites_addresses.append(composites_address)
         self.enterContext(
             patch.object(
                 GoogleSheetReader,
@@ -1055,29 +1076,42 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
             )
         )
         self.fake_client = _fake_client(config=self.config, result_fn=self._result_fn)
-        # The entry numbers the fake model clusters; a test adds an invented entry
-        # to make the entry-partition check fail.
-        self.clustered_entry_nums = [1]
+        # The entry numbers the fake model clusters for the location group; a
+        # test adds an invented entry to make the entry-partition check fail.
+        self.clustered_location_entry_nums = [1]
 
     def tearDown(self) -> None:
-        self.bq_client.delete_table(self.composites_address, not_found_ok=True)
+        for composites_address in self.composites_addresses:
+            self.bq_client.delete_table(composites_address, not_found_ok=True)
         self._clear_emulator_table_data()
         super().tearDown()
 
     def _result_fn(
         self, request: LLMDocumentExtractionRequest
     ) -> LLMClientDocumentExtractionResult:
-        """Returns one resolved entity clustering the composite's configured
-        entry numbers.
+        """Returns one resolved entity per composite, clustering entry 1 with
+        the entity fields of the composite's group.
         """
+        if request.document_contents_id == _LOCATION_COMPOSITE_ID:
+            entry_nums = self.clustered_location_entry_nums
+            entity_field_values: dict[str, Any] = {"location": "Main Kitchen"}
+        elif request.document_contents_id == _ASSIGNMENT_COMPOSITE_ID:
+            entry_nums = [1]
+            entity_field_values = {
+                "assignment_name": "Dish duty",
+                "assignment_type": "internal",
+            }
+        elif request.document_contents_id == _PAY_RATE_COMPOSITE_ID:
+            entry_nums = [1]
+            entity_field_values = {"rate_amount": 12.5}
+        else:
+            raise ValueError(f"Unexpected composite [{request.document_contents_id}]")
         return _success(
             request=request,
             result_json=build_fake_entity_resolution_result_content(
                 [
                     build_fake_entity_resolution_entity_result_json(
-                        1,
-                        entry_nums=self.clustered_entry_nums,
-                        location="Main Kitchen",
+                        1, entry_nums=entry_nums, **entity_field_values
                     )
                 ]
             ),
@@ -1094,7 +1128,28 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
         )
         with freeze_time(_RUN_DATETIME_STR):
             with self.assertRaisesRegex(ValueError, r"not supported yet"):
-                runner.run_eval(config=self.config)
+                runner.run_eval(
+                    config=self.config,
+                    stage=LLMExtractionViewGraphStage.ENTITY_RESOLUTION,
+                )
+
+    @staticmethod
+    def _er_config(group_name: str) -> LLMExtractorConfig:
+        return fake_entity_resolution_extractor_config(group_name)
+
+    def _raw_results_address(self, group_name: str) -> BigQueryAddress:
+        return ExtractionRawResultsBQTable.address(
+            state_code=_STATE_CODE,
+            collection_name=self._er_config(group_name).extractor_collection.name,
+            sandbox_prefix=_SANDBOX_PREFIX,
+        )
+
+    def _validated_results_address(self, group_name: str) -> BigQueryAddress:
+        return ExtractionValidatedResultsBQTable.address(
+            state_code=_STATE_CODE,
+            collection_name=self._er_config(group_name).extractor_collection.name,
+            sandbox_prefix=_SANDBOX_PREFIX,
+        )
 
     def _document_ids_and_job_ids(
         self, address: BigQueryAddress
@@ -1193,97 +1248,125 @@ class GoldenEvalRunnerEntityResolutionEmulatorTest(BigQueryEmulatorTestCase):
                 }
             ],
         )
-        map_address = assert_type(
-            self.config.input_document_collection,
-            EntityResolutionDocumentCollectionConfig,
-        ).entry_source_map_table_address(sandbox_dataset_prefix=_SANDBOX_PREFIX)
-        self.run_query_test(
-            f"SELECT document_contents_id, entry_num "
-            f"FROM `{self.project_id}.{map_address.to_str()}`",
-            [{"document_contents_id": _COMPOSITE_ID, "entry_num": 1}],
-        )
+        for group_name, composite_id in [
+            ("location", _LOCATION_COMPOSITE_ID),
+            ("assignment", _ASSIGNMENT_COMPOSITE_ID),
+            ("pay_rate", _PAY_RATE_COMPOSITE_ID),
+        ]:
+            map_address = entity_resolution_collection_for(
+                self._er_config(group_name)
+            ).entry_source_map_table_address(sandbox_dataset_prefix=_SANDBOX_PREFIX)
+            self.run_query_test(
+                f"SELECT document_contents_id, entry_num "
+                f"FROM `{self.project_id}.{map_address.to_str()}`",
+                [{"document_contents_id": composite_id, "entry_num": 1}],
+            )
         self.assertEqual(
-            [(_COMPOSITE_ID, _COMPOSITE_TEXT)],
+            sorted(
+                [
+                    (_LOCATION_COMPOSITE_ID, _LOCATION_COMPOSITE_TEXT),
+                    (_ASSIGNMENT_COMPOSITE_ID, _ASSIGNMENT_COMPOSITE_TEXT),
+                    (_PAY_RATE_COMPOSITE_ID, _PAY_RATE_COMPOSITE_TEXT),
+                ]
+            ),
             sorted(
                 (request.document_contents_id, request.document_text)
                 for request in self.fake_client.requests
             ),
         )
 
-    def test_persist_processed_results_writes_entity_resolution_result_rows(
-        self,
-    ) -> None:
-        self._run_eval(persist_processed_results=True)
+    def test_entity_resolution_results_are_always_persisted(self) -> None:
+        self._run_eval(persist_processed_results=False)
 
-        expected_job_id = GoldenEvalRunner.build_run_job_id(
-            config=self.config, run_datetime_utc=_RUN_DATETIME
-        )
-        self.assertEqual(
-            [(_COMPOSITE_ID, expected_job_id)],
-            self._document_ids_and_job_ids(
-                ExtractionRawResultsBQTable.address(
-                    state_code=_STATE_CODE,
-                    collection_name=self.config.extractor_collection.name,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                )
-            ),
-        )
-        self.assertEqual(
-            [(_COMPOSITE_ID, expected_job_id)],
-            self._document_ids_and_job_ids(
-                ExtractionValidatedResultsBQTable.address(
-                    state_code=_STATE_CODE,
-                    collection_name=self.config.extractor_collection.name,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                )
-            ),
-        )
+        for group_name, composite_id in [
+            ("location", _LOCATION_COMPOSITE_ID),
+            ("assignment", _ASSIGNMENT_COMPOSITE_ID),
+            ("pay_rate", _PAY_RATE_COMPOSITE_ID),
+        ]:
+            expected_job_id = GoldenEvalRunner.build_run_job_id(
+                config=self._er_config(group_name), run_datetime_utc=_RUN_DATETIME
+            )
+            self.assertEqual(
+                [(composite_id, expected_job_id)],
+                self._document_ids_and_job_ids(self._raw_results_address(group_name)),
+            )
+            self.assertEqual(
+                [(composite_id, expected_job_id)],
+                self._document_ids_and_job_ids(
+                    self._validated_results_address(group_name)
+                ),
+            )
 
     def test_entry_partition_check_reads_the_hydrated_map(self) -> None:
-        # The model clusters an entry 2 the composite does not have, which the
-        # entry-partition check rejects against the map the run hydrated.
-        self.clustered_entry_nums = [1, 2]
+        # The model clusters an entry 2 the location composite does not have,
+        # which the entry-partition check rejects against the map the run
+        # hydrated.
+        self.clustered_location_entry_nums = [1, 2]
 
-        self._run_eval(persist_processed_results=True)
+        self._run_eval(persist_processed_results=False)
 
         expected_job_id = GoldenEvalRunner.build_run_job_id(
-            config=self.config, run_datetime_utc=_RUN_DATETIME
+            config=self._er_config("location"), run_datetime_utc=_RUN_DATETIME
         )
         self.assertEqual(
-            [(_COMPOSITE_ID, expected_job_id)],
-            self._document_ids_and_job_ids(
-                ExtractionRawResultsBQTable.address(
-                    state_code=_STATE_CODE,
-                    collection_name=self.config.extractor_collection.name,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                )
-            ),
+            [(_LOCATION_COMPOSITE_ID, expected_job_id)],
+            self._document_ids_and_job_ids(self._raw_results_address("location")),
         )
         self.assertEqual(
             [],
+            self._document_ids_and_job_ids(self._validated_results_address("location")),
+        )
+        # The other groups' composites validate as before.
+        expected_job_id = GoldenEvalRunner.build_run_job_id(
+            config=self._er_config("assignment"), run_datetime_utc=_RUN_DATETIME
+        )
+        self.assertEqual(
+            [(_ASSIGNMENT_COMPOSITE_ID, expected_job_id)],
             self._document_ids_and_job_ids(
-                ExtractionValidatedResultsBQTable.address(
-                    state_code=_STATE_CODE,
-                    collection_name=self.config.extractor_collection.name,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                )
+                self._validated_results_address("assignment")
             ),
         )
 
 
+_RUNNER_MODULE = "recidiviz.tools.documents.golden_eval_runner"
 _ONE_HOUR_MS = 60 * 60 * 1000
 
-# The composite the ER collection's generation query builds from unit_1, the only
-# relevant document in test group 1.
-_COMPOSITE_TEXT = (
+# The composites each ER collection's generation query builds from unit_1, the
+# only relevant document in test group 1.
+_LOCATION_COMPOSITE_TEXT = (
     "=== Source document — 2026-03-01 ===\n"
     "document_text: The record is active. Assigned to dish duty at $12.50/hour.\n"
     "\n"
     "[Entry 1]\n"
     "location: Kitchen"
 )
-# sha256("US_XX|" + _COMPOSITE_TEXT)
-_COMPOSITE_ID = "a9abe39c7b04d682ae4f850a6461c6e99c021aa79e17dc558b187429495cb19a"
+# sha256("US_XX|" + _LOCATION_COMPOSITE_TEXT)
+_LOCATION_COMPOSITE_ID = (
+    "a9abe39c7b04d682ae4f850a6461c6e99c021aa79e17dc558b187429495cb19a"
+)
+_ASSIGNMENT_COMPOSITE_TEXT = (
+    "=== Source document — 2026-03-01 ===\n"
+    "document_text: The record is active. Assigned to dish duty at $12.50/hour.\n"
+    "\n"
+    "[Entry 1]\n"
+    "assignment_name: Dish duty\n"
+    "assignment_type: internal"
+)
+# sha256("US_XX|" + _ASSIGNMENT_COMPOSITE_TEXT)
+_ASSIGNMENT_COMPOSITE_ID = (
+    "e7bde9acf8d9254ea55ce10cba530f9d2485be74b04c083cd9bac31f0d763ab0"
+)
+_PAY_RATE_COMPOSITE_TEXT = (
+    "=== Source document — 2026-03-01 ===\n"
+    "document_text: The record is active. Assigned to dish duty at $12.50/hour.\n"
+    "\n"
+    "[Entry 1]\n"
+    "rate_amount: 12.5"
+)
+# sha256("US_XX|" + _PAY_RATE_COMPOSITE_TEXT)
+_PAY_RATE_COMPOSITE_ID = (
+    "92dc46713a43c41903837062a34e9f09eb86674a439db104c1d985330f964ee7"
+)
 
 _ER_CELLS_UNIT_1 = {
     TEST_TYPE_COLUMN_NAME: "unit",

@@ -109,16 +109,17 @@ def seed_entity_resolution_golden_eval_tables(
     *,
     bq_client: BigQueryClient,
     sandbox_prefix: str,
-    config: LLMExtractorConfig,
+    first_order_config: LLMExtractorConfig,
+    er_configs: Sequence[LLMExtractorConfig],
     documents: Sequence[GoldenEvalEntityResolutionDocument],
     validation_datetime_utc: datetime.datetime,
 ) -> None:
-    """Seeds every sandbox table an entity-resolution golden eval run of |config|
-    reads or writes before extraction: the first-order document contents table and
-    __pre_resolution tables from |documents|, then the composite documents table
-    and the entry→source map that the production composite SQL builds from them.
+    """Seeds every sandbox table an entity-resolution golden eval run of
+    |first_order_config| reads or writes before extraction: the first-order
+    document contents table and __pre_resolution tables from |documents|, then,
+    for each of |er_configs|, the composite documents table and the entry→source
+    map that the production composite SQL builds from them.
     """
-    first_order_config = first_order_config_for(config)
     document_contents_id_by_golden_document_id = seed_golden_eval_document_contents(
         bq_client=bq_client,
         sandbox_prefix=sandbox_prefix,
@@ -133,9 +134,10 @@ def seed_entity_resolution_golden_eval_tables(
         document_contents_id_by_golden_document_id=document_contents_id_by_golden_document_id,
         validation_datetime_utc=validation_datetime_utc,
     )
-    materialize_golden_eval_composite_documents(
-        bq_client=bq_client, sandbox_prefix=sandbox_prefix, config=config
-    )
+    for er_config in er_configs:
+        materialize_golden_eval_composite_documents(
+            bq_client=bq_client, sandbox_prefix=sandbox_prefix, config=er_config
+        )
 
 
 def golden_eval_document_store_sandbox_context(

@@ -34,6 +34,7 @@ from recidiviz.documents.extraction.eval.golden_eval_document import (
 )
 from recidiviz.documents.extraction.eval.golden_eval_entity_resolution_helpers import (
     build_pre_resolution_rows,
+    entity_resolution_collection_for,
     first_order_config_for,
     golden_eval_document_store_sandbox_context,
     load_golden_eval_documents,
@@ -59,6 +60,7 @@ from recidiviz.source_tables.document_store_source_table_collection import (
 )
 from recidiviz.source_tables.extraction_results_source_table_collection import (
     collect_golden_eval_documents_source_table_collection,
+    collect_golden_eval_pre_resolution_source_table_collection,
 )
 from recidiviz.source_tables.source_table_config import SourceTableCollection
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
@@ -70,10 +72,6 @@ from recidiviz.tests.documents.extraction.entity_resolution.entity_resolution_te
     fake_entity_resolution_extractor_config,
     fake_first_order_extractor_config,
     patch_fake_entity_resolution_model_config_name,
-)
-from recidiviz.tools.documents.run_sandbox_golden_eval import (
-    entry_source_map_sandbox_source_table_collection,
-    pre_resolution_sandbox_source_table_collection,
 )
 from recidiviz.utils.types import assert_type
 
@@ -544,16 +542,15 @@ class GoldenEvalEntityResolutionHelpersEmulatorTestCase(BigQueryEmulatorTestCase
         with patch_fake_entity_resolution_model_config_name():
             er_config = fake_entity_resolution_extractor_config("location")
             er_collections = [
-                pre_resolution_sandbox_source_table_collection(
-                    config=er_config,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                    table_expiration_ms=60 * 60 * 1000,
-                ),
-                entry_source_map_sandbox_source_table_collection(
-                    config=er_config,
-                    sandbox_prefix=_SANDBOX_PREFIX,
-                    table_expiration_ms=60 * 60 * 1000,
-                ),
+                collection.as_sandbox_collection(_SANDBOX_PREFIX)
+                for collection in [
+                    collect_golden_eval_pre_resolution_source_table_collection(
+                        first_order_config=fake_first_order_extractor_config()
+                    ),
+                    *collect_document_store_source_tables_for_configs(
+                        [entity_resolution_collection_for(er_config)]
+                    ),
+                ]
             ]
         return [
             collect_golden_eval_documents_source_table_collection(
@@ -1152,7 +1149,8 @@ class SeedEntityResolutionGoldenEvalTablesTest(
         seed_entity_resolution_golden_eval_tables(
             bq_client=self.bq_client,
             sandbox_prefix=_SANDBOX_PREFIX,
-            config=self.er_config,
+            first_order_config=self.config,
+            er_configs=[self.er_config],
             documents=[
                 attr.evolve(
                     _er_document(
