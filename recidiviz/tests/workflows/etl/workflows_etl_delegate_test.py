@@ -169,15 +169,20 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"address": "123 Real St"}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "address": "123 Real St",
+                    },
+                    seed=SEED,
                 )
             )
-        self.assertEqual(1, len(logs.records))
-        self.assertIn(
-            "Failed to create the pseudonymized record. Expected a json dictionary "
-            "string or dictionary for field: address on record {'address': '123 Real "
-            "St'}.",
-            logs.output[0],
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a json "
+                "dictionary string or dictionary for field: address. Pseudonymized ID: "
+                "p_4f2a9c."
+            ],
+            logs.output,
         )
 
     def test_returns_none_when_nested_field_is_not_a_str(self) -> None:
@@ -190,15 +195,20 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"address": {"address_city": "RealCity"}}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "address": {"address_city": "RealCity"},
+                    },
+                    seed=SEED,
                 )
             )
-        self.assertEqual(1, len(logs.records))
-        self.assertIn(
-            "Failed to create the pseudonymized record. Expected a string, integer, "
-            "or double value for field: address on record: {'address': {'address_city': "
-            "'RealCity'}}. Did not expect a dictionary.",
-            logs.output[0],
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a "
+                "string, integer, or double value for field: address. Did not expect "
+                "a dictionary. Pseudonymized ID: p_4f2a9c."
+            ],
+            logs.output,
         )
 
     def test_replaces_fields_nested_in_json_string(self) -> None:
@@ -222,15 +232,21 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"person_name": '["Jane", "Realperson"]'}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "person_id": 1234,
+                        "person_name": '["Jane", "Realperson"]',
+                    },
+                    seed=SEED,
                 )
             )
-        self.assertEqual(1, len(logs.records))
-        self.assertIn(
-            "Failed to create the pseudonymized record. Expected a json dictionary "
-            "string or dictionary for field: person_name on record {'person_name': "
-            '\'["Jane", "Realperson"]\'}.',
-            logs.output[0],
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a json "
+                "dictionary string or dictionary for field: person_name. Pseudonymized "
+                "ID: p_4f2a9c."
+            ],
+            logs.output,
         )
 
     def test_returns_none_when_doubly_nested_field_does_not_match(self) -> None:
@@ -243,15 +259,20 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"metadata": '{"address": "123 Real St"}'}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "metadata": '{"address": "123 Real St"}',
+                    },
+                    seed=SEED,
                 )
             )
-        self.assertEqual(1, len(logs.records))
-        self.assertIn(
-            "Failed to create the pseudonymized record. Expected a json dictionary "
-            "string or dictionary for field: address on record {'address': '123 Real "
-            "St'}.",
-            logs.output[0],
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a json "
+                "dictionary string or dictionary for field: address. Pseudonymized ID: "
+                "p_4f2a9c."
+            ],
+            logs.output,
         )
 
     def test_replaces_fields_in_each_list_element(self) -> None:
@@ -304,13 +325,17 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"case_notes": ["Jane moved."]}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "case_notes": ["Jane moved."],
+                    },
+                    seed=SEED,
                 )
             )
         self.assertEqual(
             [
                 "INFO:root:Failed to create the pseudonymized record. Expected a list "
-                "of dictionaries for field: case_notes."
+                "of dictionaries for field: case_notes. Pseudonymized ID: p_4f2a9c."
             ],
             logs.output,
         )
@@ -325,14 +350,18 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"case_notes": [{"note_body": "Jane moved."}]}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "case_notes": [{"note_body": "Jane moved."}],
+                    },
+                    seed=SEED,
                 )
             )
         self.assertEqual(
             [
                 "INFO:root:Failed to create a pseudonymized record. Expected a "
                 "single-dict list in pseudonymized field config for field "
-                "[case_notes], found [['paragraph']]"
+                "[case_notes], found [['paragraph']]. Pseudonymized ID: p_4f2a9c."
             ],
             logs.output,
         )
@@ -349,7 +378,11 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"case_notes": [{"note_body": "Jane moved."}]}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "case_notes": [{"note_body": "Jane moved."}],
+                    },
+                    seed=SEED,
                 )
             )
         self.assertEqual(
@@ -357,7 +390,7 @@ class TestPseudonymizeRecord(TestCase):
                 "INFO:root:Failed to create a pseudonymized record. Expected a "
                 "single-dict list in pseudonymized field config for field "
                 "[case_notes], found [[{'note_body': 'paragraph'}, {'note_title': "
-                "'word'}]]"
+                "'word'}]]. Pseudonymized ID: p_4f2a9c."
             ],
             logs.output,
         )
@@ -370,13 +403,40 @@ class TestPseudonymizeRecord(TestCase):
         with self.assertLogs(level="INFO") as logs:
             self.assertIsNone(
                 delegate.pseudonymize_record(
-                    record={"phone_number": "1234567890"}, seed=SEED
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "phone_number": "1234567890",
+                    },
+                    seed=SEED,
                 )
             )
         self.assertEqual(
             [
                 "INFO:root:Failed to create a pseudonymized record. Unexpected "
-                "pseudonymized field type [<class 'int'>] for field [phone_number]"
+                "pseudonymized field type [<class 'int'>] for field [phone_number]. "
+                "Pseudonymized ID: p_4f2a9c."
+            ],
+            logs.output,
+        )
+
+    def test_failure_log_shows_none_for_missing_row_ids(self) -> None:
+        class TestETLDelegateWithAddressPseudonymizedField(TestETLDelegate):
+            PSEUDONYMIZED_FIELDS = {"address": {"address_city": "city"}}
+
+        delegate = TestETLDelegateWithAddressPseudonymizedField(
+            StateCode.US_XX, FILENAME
+        )
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={"address": "123 Real St"}, seed=SEED
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a json "
+                "dictionary string or dictionary for field: address. Pseudonymized ID: "
+                "None."
             ],
             logs.output,
         )

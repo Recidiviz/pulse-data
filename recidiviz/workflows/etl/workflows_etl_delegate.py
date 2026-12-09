@@ -128,10 +128,17 @@ class WorkflowsETLDelegate(abc.ABC):
 
         self._faker.seed_instance(seed)
         result = copy.deepcopy(record)
-        return self._pseudonymize_fields_on_record(result, self.PSEUDONYMIZED_FIELDS)
+        return self._pseudonymize_fields_on_record(
+            record=result,
+            pseudonymized_fields=self.PSEUDONYMIZED_FIELDS,
+            pseudonymized_id=record.get(PSEUDONYMIZED_ID),
+        )
 
     def _pseudonymize_fields_on_record(
-        self, record: dict[str, Any], pseudonymized_fields: dict[str, Any]
+        self,
+        record: dict[str, Any],
+        pseudonymized_fields: dict[str, Any],
+        pseudonymized_id: Any | None,
     ) -> dict[str, Any] | None:
         """
         Updates record in place with pseudonymized values for all fields in
@@ -147,10 +154,10 @@ class WorkflowsETLDelegate(abc.ABC):
                 if isinstance(nested_record, dict):
                     logging.info(
                         "Failed to create the pseudonymized record. Expected a string, "
-                        "integer, or double value for field: %s on record: %s. Did not "
-                        "expect a dictionary.",
+                        "integer, or double value for field: %s. Did not expect a "
+                        "dictionary. Pseudonymized ID: %s.",
                         field,
-                        record,
+                        pseudonymized_id,
                     )
                     return None
                 if field in FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID:
@@ -181,15 +188,17 @@ class WorkflowsETLDelegate(abc.ABC):
                 if not isinstance(nested_record, dict):
                     logging.info(
                         "Failed to create the pseudonymized record. Expected a "
-                        "json dictionary string or dictionary for field: %s on record "
-                        "%s.",
+                        "json dictionary string or dictionary for field: %s. "
+                        "Pseudonymized ID: %s.",
                         field,
-                        record,
+                        pseudonymized_id,
                     )
                     return None
                 if (
                     self._pseudonymize_fields_on_record(
-                        record=nested_record, pseudonymized_fields=value
+                        record=nested_record,
+                        pseudonymized_fields=value,
+                        pseudonymized_id=pseudonymized_id,
                     )
                     is None
                 ):
@@ -201,9 +210,10 @@ class WorkflowsETLDelegate(abc.ABC):
                     logging.info(
                         "Failed to create a pseudonymized record. Expected a "
                         "single-dict list in pseudonymized field config for field "
-                        "[%s], found [%s]",
+                        "[%s], found [%s]. Pseudonymized ID: %s.",
                         field,
                         value,
+                        pseudonymized_id,
                     )
                     return None
                 if not isinstance(nested_record, list) or not all(
@@ -211,14 +221,17 @@ class WorkflowsETLDelegate(abc.ABC):
                 ):
                     logging.info(
                         "Failed to create the pseudonymized record. Expected a list of "
-                        "dictionaries for field: %s.",
+                        "dictionaries for field: %s. Pseudonymized ID: %s.",
                         field,
+                        pseudonymized_id,
                     )
                     return None
                 for element in nested_record:
                     if (
                         self._pseudonymize_fields_on_record(
-                            record=element, pseudonymized_fields=value[0]
+                            record=element,
+                            pseudonymized_fields=value[0],
+                            pseudonymized_id=pseudonymized_id,
                         )
                         is None
                     ):
@@ -226,9 +239,10 @@ class WorkflowsETLDelegate(abc.ABC):
             else:
                 logging.info(
                     "Failed to create a pseudonymized record. Unexpected pseudonymized "
-                    "field type [%s] for field [%s]",
+                    "field type [%s] for field [%s]. Pseudonymized ID: %s.",
                     type(value),
                     field,
+                    pseudonymized_id,
                 )
                 return None
         return record
