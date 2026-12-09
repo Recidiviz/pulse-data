@@ -39,6 +39,7 @@ from recidiviz.task_eligibility.utils.us_ix_program_query_fragments import (
     us_ix_completion_event_type_for_program,
     us_ix_intake_lsir_score_at_least_criteria_view_builder,
     us_ix_not_completed_program_criteria_view_builder,
+    us_ix_not_completed_program_this_incarceration_criteria_view_builder,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
@@ -98,6 +99,12 @@ class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
         self.assertEqual(
             TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT,
             us_ix_completion_event_type_for_program(UsIxCoreProgram.CSOT),
+        )
+
+    def test_ap(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.AP),
         )
 
     def test_program_without_a_completion_event_type_raises(self) -> None:
@@ -897,3 +904,141 @@ class UsIxNotCompletedProgramCriteriaTest(BigQueryEmulatorTestCase):
                 },
             ],
         )
+
+
+class UsIxNotCompletedProgramThisIncarcerationCriteriaTest(BigQueryEmulatorTestCase):
+    """Tests for us_ix_not_completed_program_this_incarceration_criteria_view_builder"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.view_builder = (
+            us_ix_not_completed_program_this_incarceration_criteria_view_builder(
+                UsIxCoreProgram.AP
+            )
+        )
+        self.create_mock_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                bigquery.SchemaField("state_code", "STRING"),
+                bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("start_date", "DATE"),
+                bigquery.SchemaField("end_date_exclusive", "DATE"),
+                bigquery.SchemaField("compartment_level_1", "STRING"),
+            ],
+        )
+
+    def _load_sessions(self, sessions: list[tuple[date, date | None, str]]) -> None:
+        """Loads person 1's super sessions, each given as (start_date,
+        end_date_exclusive, compartment_level_1)."""
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": start_date,
+                    "end_date_exclusive": end_date_exclusive,
+                    "compartment_level_1": compartment_level_1,
+                }
+                for start_date, end_date_exclusive, compartment_level_1 in sessions
+            ],
+        )
+
+    def _load_completions(self, completion_dates: list[date]) -> None:
+        load_data_for_task_completion_event_view(
+            emulator=self,
+            completion_event_view_builder=(
+                us_ix_completed_program_completion_event_view_builder(
+                    UsIxCoreProgram.AP
+                )
+            ),
+            task_completion_data=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "completion_event_date": completion_date,
+                }
+                for completion_date in completion_dates
+            ],
+        )
+
+    def _run_criterion_query_test(self, expected_result: list[dict]) -> None:
+        self.run_query_test(
+            f"""
+            SELECT * EXCEPT (reason), TO_JSON_STRING(reason) AS reason
+            FROM ({self.view_builder.build().view_query})
+            ORDER BY start_date
+            """,
+            expected_result=expected_result,
+        )
+
+    def test_completion_span_lasts_until_the_incarceration_ends(self) -> None:
+        """The 2024-03-01 completion is the first during the 2023-11-01
+        incarceration, so the second one doesn't start a new span."""
+        self._load_sessions([(date(2023, 11, 1), date(2025, 2, 1), "INCARCERATION")])
+        self._load_completions([date(2024, 3, 1), date(2024, 9, 1)])
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2024, 3, 1),
+                    "end_date": date(2025, 2, 1),
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2024-03-01"}',
+                    "reason_v2": {"program_completion_date": "2024-03-01"},
+                },
+            ]
+        )
+
+    def test_completion_during_an_earlier_incarceration_does_not_count(self) -> None:
+        """The 2021 completion only covers the earlier incarceration, so the
+        criterion is met again from the 2025-01-10 admission until the 2025-08-04
+        completion."""
+        self._load_sessions(
+            [
+                (date(2020, 6, 1), date(2022, 1, 1), "INCARCERATION"),
+                (date(2022, 1, 1), date(2025, 1, 10), "SUPERVISION"),
+                (date(2025, 1, 10), None, "INCARCERATION"),
+            ]
+        )
+        self._load_completions([date(2021, 5, 3), date(2025, 8, 4)])
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2021, 5, 3),
+                    "end_date": date(2022, 1, 1),
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2021-05-03"}',
+                    "reason_v2": {"program_completion_date": "2021-05-03"},
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 8, 4),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2025-08-04"}',
+                    "reason_v2": {"program_completion_date": "2025-08-04"},
+                },
+            ]
+        )
+
+    def test_completion_outside_incarceration_does_not_count(self) -> None:
+        self._load_sessions([(date(2022, 1, 1), None, "SUPERVISION")])
+        self._load_completions([date(2023, 4, 12)])
+        self._run_criterion_query_test(expected_result=[])
+
+    def test_completion_after_release_does_not_count(self) -> None:
+        """Completing the program on supervision after release doesn't reach back
+        into the incarceration that ended."""
+        self._load_sessions(
+            [
+                (date(2020, 6, 1), date(2022, 1, 1), "INCARCERATION"),
+                (date(2022, 1, 1), None, "SUPERVISION"),
+            ]
+        )
+        self._load_completions([date(2023, 4, 12)])
+        self._run_criterion_query_test(expected_result=[])

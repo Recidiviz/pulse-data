@@ -122,20 +122,13 @@ LEFT JOIN intake_lsirs
     )
 
 
-def us_ix_intake_lsirs_ctes() -> str:
-    """Returns two CTEs for a WITH clause, with no trailing comma. incarcerations
-    has one row per Idaho incarceration (state_code, person_id, start_date,
-    end_date_exclusive). intake_lsirs has the intake LSI-R of each incarceration
-    that has one (state_code, person_id, start_date, assessment_id,
-    assessment_score, assessment_date), keyed by the incarceration's start_date.
-    The intake LSI-R is the one in effect INTAKE_LSIR_DAYS_AFTER_ADMISSION days
-    after the incarceration starts, or on its last day if it's shorter.
+def us_ix_incarcerations_cte() -> str:
+    """Returns an incarcerations CTE for a WITH clause, with no trailing comma. It has
+    one row per Idaho incarceration (state_code, person_id, start_date,
+    end_date_exclusive).
     """
     super_sessions = (
         COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
-    )
-    assessment_score_sessions = (
-        ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
     )
     return f"""incarcerations AS (
     SELECT
@@ -143,30 +136,51 @@ def us_ix_intake_lsirs_ctes() -> str:
         person_id,
         start_date,
         end_date_exclusive,
+    FROM `{super_sessions}`
+    WHERE state_code = 'US_IX'
+        AND compartment_level_1 = 'INCARCERATION'
+)"""
+
+
+def us_ix_intake_lsirs_ctes() -> str:
+    """Returns two CTEs for a WITH clause, with no trailing comma: the incarcerations
+    CTE from us_ix_incarcerations_cte, and intake_lsirs, which has the intake LSI-R
+    of each incarceration that has one (state_code, person_id, start_date,
+    assessment_id, assessment_score, assessment_date), keyed by the incarceration's
+    start_date. The intake LSI-R is the one in effect INTAKE_LSIR_DAYS_AFTER_ADMISSION
+    days after the incarceration starts, or on its last day if it's shorter.
+    """
+    assessment_score_sessions = (
+        ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    return f"""{us_ix_incarcerations_cte()},
+intake_lsir_dates AS (
+    SELECT
+        state_code,
+        person_id,
+        start_date,
         LEAST(
             DATE_ADD(start_date, INTERVAL {INTAKE_LSIR_DAYS_AFTER_ADMISSION} DAY),
             DATE_SUB(IFNULL(end_date_exclusive, "9999-12-31"), INTERVAL 1 DAY)
         ) AS intake_lsir_date,
-    FROM `{super_sessions}`
-    WHERE state_code = 'US_IX'
-        AND compartment_level_1 = 'INCARCERATION'
+    FROM incarcerations
 ),
 intake_lsirs AS (
     SELECT
-        incarcerations.state_code,
-        incarcerations.person_id,
-        incarcerations.start_date,
+        intake_lsir_dates.state_code,
+        intake_lsir_dates.person_id,
+        intake_lsir_dates.start_date,
         lsir.assessment_id,
         lsir.assessment_score,
         lsir.assessment_date,
-    FROM incarcerations
+    FROM intake_lsir_dates
     JOIN `{assessment_score_sessions}` lsir
-        ON lsir.state_code = incarcerations.state_code
-        AND lsir.person_id = incarcerations.person_id
+        ON lsir.state_code = intake_lsir_dates.state_code
+        AND lsir.person_id = intake_lsir_dates.person_id
         AND lsir.assessment_type = 'LSIR'
         AND lsir.assessment_class = 'RISK'
-        AND incarcerations.intake_lsir_date >= lsir.assessment_date
-        AND incarcerations.intake_lsir_date < IFNULL(lsir.score_end_date_exclusive, "9999-12-31")
+        AND intake_lsir_dates.intake_lsir_date >= lsir.assessment_date
+        AND intake_lsir_dates.intake_lsir_date < IFNULL(lsir.score_end_date_exclusive, "9999-12-31")
 )"""
 
 
@@ -188,6 +202,8 @@ def us_ix_completion_event_type_for_program(
         return TaskCompletionEventType.COMPLETE_CHOICES
     if program is UsIxCoreProgram.CSOT:
         return TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT
+    if program is UsIxCoreProgram.AP:
+        return TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES
     raise ValueError(
         f"No completion event type for program [{program.value}]. Add a "
         f"TaskCompletionEventType member for it and return it here."
@@ -267,6 +283,72 @@ GROUP BY state_code, person_id
     )
 
 
+def us_ix_not_completed_program_this_incarceration_criteria_view_builder(
+    program: UsIxCoreProgram,
+) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+    """Returns a criteria builder, named US_IX_NOT_COMPLETED_<program>_THIS_INCARCERATION,
+    for programs IDOC assigns again each prison term. It's met until someone first
+    completes program during their current incarceration, and completions from earlier
+    incarcerations don't count.
+
+    For example, someone who completed the program in 2019 and is incarcerated again
+    from 2025-01-10, completing it on 2025-08-04, doesn't meet the criterion from
+    2025-08-04 until they're released:
+
+        start_date,end_date,meets_criteria,program_completion_date
+        2025-08-04,,False,2025-08-04
+    """
+    completion_events = us_ix_completed_program_completion_event_view_builder(
+        program
+    ).table_for_query.format_address_for_query_template()
+    query_template = f"""
+WITH {us_ix_incarcerations_cte()}
+SELECT
+    incarcerations.state_code,
+    incarcerations.person_id,
+    MIN(completions.completion_event_date) AS start_date,
+    incarcerations.end_date_exclusive AS end_date,
+    FALSE AS meets_criteria,
+    TO_JSON(STRUCT(
+        MIN(completions.completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
+    )) AS reason,
+    MIN(completions.completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
+FROM incarcerations
+JOIN `{completion_events}` completions
+    ON completions.state_code = incarcerations.state_code
+    AND completions.person_id = incarcerations.person_id
+    AND completions.completion_event_date >= incarcerations.start_date
+    AND completions.completion_event_date < IFNULL(incarcerations.end_date_exclusive, "9999-12-31")
+GROUP BY
+    incarcerations.state_code,
+    incarcerations.person_id,
+    incarcerations.start_date,
+    incarcerations.end_date_exclusive
+"""
+    return StateSpecificTaskCriteriaBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        criteria_name=f"US_IX_NOT_COMPLETED_{program.value}_THIS_INCARCERATION",
+        criteria_spans_query_template=query_template,
+        description=(
+            f"Shows the spans of time when someone in Idaho has not yet completed "
+            f"{program.value} during their current incarceration. The span that "
+            f"doesn't meet the criterion starts on their first completion during the "
+            f"incarceration and ends when the incarceration does."
+        ),
+        meets_criteria_default=True,
+        reasons_fields=[
+            ReasonsField(
+                name=PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME,
+                type=bigquery.enums.StandardSqlTypeNames.DATE,
+                description=(
+                    "Date the person first completed the program during the "
+                    "incarceration"
+                ),
+            ),
+        ],
+    )
+
+
 @attr.define(frozen=True, kw_only=True)
 class UsIxProgramAssignmentRule:
     """The criteria under which IDOC assigns someone a core program. Builds that
@@ -293,6 +375,13 @@ class UsIxProgramAssignmentRule:
     """Criteria someone must meet to need the program, such as an intake LSI-R
     score of at least 25 for TFAC."""
 
+    counts_earlier_incarceration_completions: bool = attr.ib(
+        validator=attr_validators.is_bool
+    )
+    """Whether completing the program during an earlier incarceration ends the
+    need. False for programs IDOC assigns again each prison term, such as Advanced
+    Practices."""
+
     @property
     def task_name(self) -> str:
         """Returns the eligibility spans' task name, such as NEEDS_TFAC_FROM_RULES.
@@ -312,9 +401,15 @@ class UsIxProgramAssignmentRule:
     def not_completed_criteria_view_builder(
         self,
     ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
-        """Returns the program's US_IX_NOT_COMPLETED_<program> criterion, which ends
-        a NEEDS_<program>_FROM_RULES span when the person completes the program."""
-        return us_ix_not_completed_program_criteria_view_builder(self.program)
+        """Returns the criterion that ends a NEEDS_<program>_FROM_RULES span when the
+        person completes the program: US_IX_NOT_COMPLETED_<program>, or
+        US_IX_NOT_COMPLETED_<program>_THIS_INCARCERATION when completions from
+        earlier incarcerations don't count."""
+        if self.counts_earlier_incarceration_completions:
+            return us_ix_not_completed_program_criteria_view_builder(self.program)
+        return us_ix_not_completed_program_this_incarceration_criteria_view_builder(
+            self.program
+        )
 
     def eligibility_spans_view_builder(
         self, *, description: str

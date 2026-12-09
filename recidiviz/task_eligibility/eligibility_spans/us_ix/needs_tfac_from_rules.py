@@ -42,6 +42,7 @@ US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25_VIEW_BUILDER = (
 US_IX_TFAC_ASSIGNMENT_RULE = UsIxProgramAssignmentRule(
     program=UsIxCoreProgram.TFAC,
     criteria_view_builders=[US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25_VIEW_BUILDER],
+    counts_earlier_incarceration_completions=True,
 )
 
 VIEW_BUILDER = US_IX_TFAC_ASSIGNMENT_RULE.eligibility_spans_view_builder(

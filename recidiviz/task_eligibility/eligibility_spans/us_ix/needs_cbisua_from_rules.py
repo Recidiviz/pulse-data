@@ -72,6 +72,7 @@ US_IX_CBISUA_ASSIGNMENT_CRITERIA_VIEW_BUILDER = StateSpecificTaskCriteriaGroupBi
 US_IX_CBISUA_ASSIGNMENT_RULE = UsIxProgramAssignmentRule(
     program=UsIxCoreProgram.CBISUA,
     criteria_view_builders=[US_IX_CBISUA_ASSIGNMENT_CRITERIA_VIEW_BUILDER],
+    counts_earlier_incarceration_completions=True,
 )
 
 VIEW_BUILDER = US_IX_CBISUA_ASSIGNMENT_RULE.eligibility_spans_view_builder(

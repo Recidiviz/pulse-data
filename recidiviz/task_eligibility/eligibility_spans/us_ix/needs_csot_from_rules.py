@@ -47,6 +47,7 @@ US_IX_CSOT_ASSIGNMENT_RULE = UsIxProgramAssignmentRule(
         static_99r_score_at_least_4.VIEW_BUILDER,
         not_serving_a_rider_sentence.VIEW_BUILDER,
     ],
+    counts_earlier_incarceration_completions=True,
 )
 
 VIEW_BUILDER = US_IX_CSOT_ASSIGNMENT_RULE.eligibility_spans_view_builder(

@@ -40,6 +40,7 @@ US_IX_CHOICES_ASSIGNMENT_RULE = UsIxProgramAssignmentRule(
         is_female.VIEW_BUILDER,
         serving_for_sex_offense_or_has_sex_offender_alert.VIEW_BUILDER,
     ],
+    counts_earlier_incarceration_completions=True,
 )
 
 VIEW_BUILDER = US_IX_CHOICES_ASSIGNMENT_RULE.eligibility_spans_view_builder(
