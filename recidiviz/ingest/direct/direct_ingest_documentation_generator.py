@@ -304,6 +304,8 @@ class DirectIngestDocumentationGenerator:
         views_by_raw_file = defaultdict(list)
 
         for ingest_view in view_collector.get_query_builders():
+            # TODO(OBT-56907): Also surface identity_export_table_dependency_configs so
+            # generated docs list identity service export dependencies.
             dependency_file_tags = ingest_view.raw_data_table_dependency_file_tags
             for dependency_file_tag in dependency_file_tags:
                 views_by_raw_file[dependency_file_tag].append(

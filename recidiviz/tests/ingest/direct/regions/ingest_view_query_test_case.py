@@ -89,6 +89,8 @@ def lint_ingest_view_query(
             raw_data_source_instance=DirectIngestInstance.PRIMARY,
             raw_data_datetime_upper_bound=raw_data_datetime_upper_bound,
             parent_address_overrides=None,
+            # TODO(OBT-51958): Add fixture-harness support for identity service
+            # export references.
         )
     )
     check_ingest_view_ctes_are_documented(query, ingest_view, state_code)

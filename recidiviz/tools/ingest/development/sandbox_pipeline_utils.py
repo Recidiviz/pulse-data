@@ -128,6 +128,8 @@ def get_raw_data_upper_bound_dates_json_for_sandbox_pipeline(
         expected_ingest_views=launchable_ingest_views,
     )
 
+    # TODO(OBT-56907): Also consider identity_export_table_dependency_configs so sandbox
+    # setup accounts for identity service export dependencies.
     raw_table_dependencies = {
         raw_data_dependency.raw_file_config.file_tag
         for ingest_view in launchable_ingest_views

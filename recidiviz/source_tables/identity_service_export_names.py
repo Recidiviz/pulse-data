@@ -40,5 +40,24 @@ def identity_service_export_dataset_for_tenant(tenant: Tenant) -> str:
     return f"{tenant.value.lower()}_{_IDENTITY_SERVICE_EXPORT_DATASET_SUFFIX}"
 
 
+# Table ids of every table in each tenant's identity service export dataset.
+# Must stay in sync with
+# build_identity_service_export_source_table_collection_for_tenant(); enforced
+# by identity_service_export_source_tables_test.py.
+IDENTITY_SERVICE_EXPORT_TABLE_IDS: frozenset[str] = frozenset(
+    {
+        "identities",
+        "external_ids",
+        "names",
+        "dates_of_birth",
+        "genders",
+        "races",
+        "sexes",
+        "ethnicities",
+        "phone_numbers",
+        "emails",
+    }
+)
+
 LEGACY_PERSON_ID_COLUMN = "legacy_person_id"
 LEGACY_STAFF_ID_COLUMN = "legacy_staff_id"

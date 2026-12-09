@@ -156,6 +156,7 @@ def test_pipeline_dependencies() -> None:
                     "recidiviz.metrics.metric_big_query_view",
                     "recidiviz.monitoring",
                     "recidiviz.persistence",
+                    "recidiviz.source_tables.identity_service_export_names",
                 }
             )
 
@@ -305,6 +306,7 @@ VALID_RAW_DATA_IMPORT_DAG_PREFIXES = {
     "recidiviz.persistence.errors",
     # Pulled in transitively by `IngestPipelineType.pipeline_name`.
     "recidiviz.pipelines.pipeline_names",
+    "recidiviz.source_tables.identity_service_export_names",
     "recidiviz.utils",
     "recidiviz.utils.environment",
 }
@@ -416,6 +418,7 @@ VALID_MONITORING_DAG_PREFIXES = {
     "recidiviz.persistence.entity",
     # Pulled in transitively by `IngestPipelineType.pipeline_name`.
     "recidiviz.pipelines.pipeline_names",
+    "recidiviz.source_tables.identity_service_export_names",
     "recidiviz.github.github_client",
     "recidiviz.github.github_constants",
     "recidiviz.github.github_issue",

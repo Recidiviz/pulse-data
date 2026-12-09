@@ -24,6 +24,7 @@ from recidiviz.common.constants.tenants import Tenant
 from recidiviz.persistence.database.schema.identity import schema
 from recidiviz.source_tables.identity_service_export_names import (
     IDENTITY_SERVICE_EXPORT_DATASET_ID,
+    IDENTITY_SERVICE_EXPORT_TABLE_IDS,
     LEGACY_PERSON_ID_COLUMN,
     LEGACY_STAFF_ID_COLUMN,
     identity_service_export_dataset_for_tenant,
@@ -57,6 +58,22 @@ class IdentityServiceSourceTablesTest(unittest.TestCase):
                 "emails",
             },
             {table.address.table_id for table in collection.source_tables},
+        )
+
+    def test_export_table_ids_constant_matches_collection(self) -> None:
+        """The dependency-light table-id constant (which the ingest view query
+        builder validates export references against) names exactly the tables
+        each per-tenant collection defines. Checked against a per-tenant
+        collection rather than the legacy shared one, which is slated for
+        deletion (OBT-57755)."""
+        self.assertEqual(
+            IDENTITY_SERVICE_EXPORT_TABLE_IDS,
+            {
+                table.address.table_id
+                for table in build_identity_service_export_source_table_collection_for_tenant(
+                    Tenant.US_XX
+                ).source_tables
+            },
         )
 
     def test_every_identity_table_is_classified(self) -> None:
