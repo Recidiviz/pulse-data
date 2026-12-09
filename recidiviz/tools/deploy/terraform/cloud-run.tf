@@ -172,6 +172,28 @@ resource "google_service_account_iam_member" "case_triage_act_as_self" {
   member             = "serviceAccount:${google_service_account.cloud_run.email}"
 }
 
+# Lets Case Triage write the co_contact_note pause marker in the configs bucket
+# when eOMIS refuses the US_CO contact note login (see recidiviz/eomis/kill_switch.py).
+# Its project-wide gcs-object-and-bucket-viewer role already lets it read the marker.
+#
+# Granted on the project rather than the bucket because GCS allows IAM conditions
+# only on buckets with uniform bucket-level access, which the configs bucket lacks.
+# The condition limits the grant to that one marker object, so Case Triage can't
+# pause the batch eOMIS flows, whose markers share its directory. The object name
+# must match pause_marker_path for CO_CONTACT_NOTE_FLOW_KEY. objectCreator can't
+# delete or overwrite, so it can't clear a marker.
+resource "google_project_iam_member" "case_triage_eomis_pause_marker_creator" {
+  project = var.project_id
+  role    = "roles/storage.objectCreator"
+  member  = "serviceAccount:${google_service_account.cloud_run.email}"
+
+  condition {
+    title       = "co_contact_note_pause_marker_only"
+    description = "Only the co_contact_note pause marker in the configs bucket"
+    expression  = "resource.name == \"projects/_/buckets/${module.configs.name}/objects/eomis_writeback_pause/co_contact_note\""
+  }
+}
+
 # Env vars from secrets
 data "google_secret_manager_secret_version" "segment_write_key" { secret = "case_triage_segment_backend_key" }
 
