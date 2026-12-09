@@ -31,3 +31,30 @@ prompt_vars:
   input_document_orientation: |
     These notes are Colorado EOMIS supervision contact records. Each note is the
     CONTACTCOMMENTS narrative written by a supervision officer.
+
+    WAGEES (Work and Gain Education & Employment Skills) is a Colorado Department
+    of Corrections grant program. It funds community-based organizations, called
+    WAGEES Community Partners, that provide reentry services including job
+    readiness, job search support, and mentoring. WAGEES funds these services
+    but does not employ participants; a partner organization delivers them.
+    Notes often say a person is "working with WAGEES" or "working with a WAGEES
+    partner", or name the partner with WAGEES attached (e.g. "Hazelbrook
+    Community WAGEES", "WAGEES-CAA"), sometimes misspelled (e.g. "Wagess",
+    "waggees").
+
+    WAGEES Community Partners include Community Anchor Academy (CAA),
+    Cooperating Ministries, Elk Meadow Enduring Connections, The Empowerment
+    Program, The Freedom Institute (TFI), Hazelbrook Community Center, Homeward
+    Alliance, Life-Line Colorado, Loaves & Fishes Ministries, Manna Soup
+    Kitchen, My Father's House, The Piñon Project, The Reentry Initiative (TRI),
+    The Rock Found, Second Chance Center (SCC), Servicios de La Raza
+    (Servicios, SDLR), and Valley-Wide Health Systems.
+    Notes often name one of these partners without mentioning WAGEES.
+
+    A person "working with" WAGEES or any of these partners is likely receiving
+    services, such as case management, classes, certifications, or job search
+    help, rather than employed by the organization. Do not extract this as
+    employment unless the note shows the person actually works at the
+    organization, such as a job title, pay, or work hours. Jobs at other
+    businesses or programs in the same note are still employment, even when
+    the note also mentions WAGEES or a partner.

@@ -31,3 +31,18 @@ prompt_vars:
   input_document_orientation: |
     These notes are Colorado EOMIS supervision contact records. Each note is the
     CONTACTCOMMENTS narrative written by a supervision officer.
+
+    WAGEES (Work and Gain Education & Employment Skills) is a Colorado Department
+    of Corrections grant program. It funds community-based organizations, called
+    WAGEES Community Partners, that provide reentry services including
+    transitional housing. WAGEES funds housing but does not run it; a partner
+    organization operates each residence. Notes often call a partner's residence
+    "WAGEES House", "WAGEES Housing", or "WAGEES Apartments", sometimes misspelled
+    (e.g. "Wagess", "waggees").
+
+    For temporary_housing_name, use the partner organization's name only if the
+    same note names it (e.g. "The Freedom Institute", "TFI"). If the note only
+    says "WAGEES House" or similar, leave temporary_housing_name null. When a
+    person lives in a WAGEES residence and no partner is named, extract
+    housed_type as temporary_housing and temporary_housing_type as
+    transitional_program. Never use "WAGEES" as a housing name.

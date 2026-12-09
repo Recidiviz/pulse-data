@@ -137,6 +137,32 @@ entries:
     organization_type: nonresidential_program
   - name: "Homeward Alliance"
     organization_type: nonresidential_program
+  - name: "Community Anchor Academy"
+    organization_type: nonresidential_program
+    aliases: ["CAA"]
+  - name: "The Empowerment Program"
+    organization_type: nonresidential_program
+  - name: "Elk Meadow Enduring Connections"
+    organization_type: nonresidential_program
+    aliases: ["Elk Meadow"]
+  - name: "Life-Line Colorado"
+    organization_type: nonresidential_program
+    aliases: ["Lifeline Colorado"]
+  - name: "Manna Soup Kitchen"
+    organization_type: nonresidential_program
+    aliases: ["Manna"]
+  - name: "The Piñon Project"
+    organization_type: nonresidential_program
+    aliases: ["Pinon Project"]
+  - name: "The Reentry Initiative"
+    organization_type: nonresidential_program
+    aliases: ["TRI"]
+  - name: "Valley-Wide Health Systems"
+    organization_type: nonresidential_program
+    aliases: ["Valley-Wide"]
+  - name: "The Don't Look Back Center"
+    organization_type: nonresidential_program
+    aliases: ["TDLBC"]
   - name: "Oxford House"
     organization_type: sober_living
   - name: "Aurora Sober Living"
@@ -191,11 +217,17 @@ entries:
     organization_type: sober_living
   - name: "The Rock Transitional House"
     organization_type: halfway_house
-    aliases: ["The Rock Foundation"]
+    aliases: ["The Rock Foundation", "The Rock Found", "Rock Found"]
   - name: "My Father's House"
     organization_type: halfway_house
   - name: "Denver Rescue Mission"
     organization_type: shelter
+  - name: "Cooperating Ministries"
+    organization_type: shelter
+    aliases: ["Cooperating Ministry", "Cooperating Ministry of Logan County"]
+  - name: "Loaves & Fishes Ministries"
+    organization_type: shelter
+    aliases: ["Loaves and Fishes", "Chayah House"]
   - name: "Springs Rescue Mission"
     organization_type: shelter
     aliases: ["SRM", "5 W. Las Vegas Shelter"]
