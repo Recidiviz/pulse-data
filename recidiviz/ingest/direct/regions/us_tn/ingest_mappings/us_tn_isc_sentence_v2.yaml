@@ -71,6 +71,7 @@ output:
               $mappings:
                 StateSentenceType.PROBATION:
                   - PROB
+                  - DIV
                 StateSentenceType.PAROLE:
                   - PAR
                 StateSentenceType.STATE_PRISON:

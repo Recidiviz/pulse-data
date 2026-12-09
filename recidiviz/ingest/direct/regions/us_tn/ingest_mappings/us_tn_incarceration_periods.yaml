@@ -674,6 +674,7 @@ output:
                   - FAOJ-RTOUT # no legacy crosswalk found -- true long-tail code, not yet root-caused
                   - FAOJ-RTOUT-T
                   - FAOJ-RTOUT-P
+                  - FAOJ-REGPA # movement code (other jurisdiction) conflicts with reason (regular parole); true long-tail code, not yet root-caused
                   - FAPA-NEWAD # no legacy crosswalk found -- true long-tail code, not yet root-caused
                   - FAPA-NEWAD-T
                   - FAPA-NEWAD-P

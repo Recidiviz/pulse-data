@@ -177,6 +177,7 @@ output:
                                   - "Written Warning - Officer Intervention" # WSI2
                                 StateSupervisionViolationResponseType.INTERNAL_UNKNOWN:
                                   - "NABO - NOT ADDRESSED BY OFFICER" # NABO
+                                  - "TEST" # placeholder/test row in CS_OMS_SANCTION_CODE, not a real sanction code
                                 StateSupervisionViolationResponseType.PERMANENT_DECISION:
                                   - "USNP - USE OF SANCTION NOT PERMITTED BY JUDGE" # USNP
                                 StateSupervisionViolationResponseType.VIOLATION_REPORT:
@@ -205,6 +206,8 @@ output:
                                   $key: ProposedSanction
                                   $json: $iter_item
                               $mappings:
+                                StateSupervisionViolationResponseDecision.INTERNAL_UNKNOWN:
+                                  - "TEST" # placeholder/test row in CS_OMS_SANCTION_CODE, not a real sanction code
                                 StateSupervisionViolationResponseDecision.CONTINUANCE:
                                   - "CSLN - CSL VIOLATION - NO SANCTION AVAILABLE" # CSLN
                                 StateSupervisionViolationResponseDecision.COMMUNITY_SERVICE:
