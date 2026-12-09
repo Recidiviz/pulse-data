@@ -16,10 +16,12 @@
 # =============================================================================
 """Tests for the Identity Service import's create pass."""
 import datetime
+import uuid
 from unittest import TestCase
 
 import pytest
 from freezegun import freeze_time
+from more_itertools import one
 
 from recidiviz.common import demographics
 from recidiviz.common.constants.identity import (
@@ -73,8 +75,10 @@ def _email_rows_in(rows: list[schema.IdentityBase]) -> list[schema.Email]:
     return [row for row in rows if isinstance(row, schema.Email)]
 
 
-class BuildIdentityRowsEmailExclusionTest(TestCase):
-    """Tests for build_identity_rows' email exclusion, which needs no database."""
+class BuildIdentityRowsContestedEmailTest(TestCase):
+    """Tests for build_identity_rows' contested-email invariant, which needs
+    no database: the create pass holds a conflicting cluster before calling
+    it, so a contested email reaching this function is a bug and raises."""
 
     def _snapshot_with_email(
         self, *, external_id: str, address: str = "shared@fake.com"
@@ -92,67 +96,95 @@ class BuildIdentityRowsEmailExclusionTest(TestCase):
             )
         )
 
-    def test_email_already_committed_is_excluded_and_logged(self) -> None:
+    def test_email_already_committed_raises(self) -> None:
         snapshot = self._snapshot_with_email(external_id="A1")
-        committed = {normalized_email_hash("shared@fake.com")}
+        committed = {normalized_email_hash("shared@fake.com"): uuid.uuid4()}
 
-        with self.assertLogs(level="WARNING") as logs:
-            rows = build_identity_rows(
+        with self.assertRaisesRegex(
+            ValueError,
+            rf"^Cluster \[{snapshot.cluster.identity_cluster_id}\] carries an "
+            rf"email another identity owns\. The create pass should have held "
+            rf"this cluster instead of creating it; this is a bug in the "
+            rf"cluster_has_contested_email check or its callers\.$",
+        ):
+            build_identity_rows(
                 snapshot=snapshot,
                 now=_NOW,
-                committed_email_hashes=committed,
-                staged_email_hashes=set(),
+                existing_email_owners=committed,
+                email_owners_to_be_added={},
             )
 
-        self.assertEqual([], _email_rows_in(rows))
-        self.assertEqual(1, len(logs.records))
-        # The log names the cluster but never the address.
-        self.assertIn(
-            snapshot.cluster.identity_cluster_id, logs.records[0].getMessage()
-        )
-        self.assertNotIn("shared@fake.com", logs.records[0].getMessage())
-
-    def test_email_differing_only_in_case_from_committed_is_excluded(self) -> None:
-        snapshot = self._snapshot_with_email(
-            external_id="A1", address="SHARED@Fake.com"
-        )
-        committed = {normalized_email_hash("shared@fake.com")}
-
-        with self.assertLogs(level="WARNING"):
-            rows = build_identity_rows(
-                snapshot=snapshot,
-                now=_NOW,
-                committed_email_hashes=committed,
-                staged_email_hashes=set(),
+    def test_two_addresses_normalizing_to_one_hash_create_one_row(self) -> None:
+        """The pipeline dedupes a cluster's emails on a looser rule than
+        normalized_email_hash, so a cluster can carry two raw addresses that
+        hash identically. The identity is created with one email row; its own
+        duplicate is not a conflict."""
+        snapshot = _snapshot_for(
+            IdentityCluster(
+                tenant=_TENANT,
+                person_type=PersonType.JII,
+                external_ids=(
+                    IdentityClusterExternalId(
+                        tenant=_TENANT, external_id="A1", id_type=_ID_TYPE.value
+                    ),
+                ),
+                emails=(
+                    IdentityClusterEmail(tenant=_TENANT, address="shared@fake.com"),
+                    IdentityClusterEmail(tenant=_TENANT, address="SHARED@Fake.com"),
+                ),
             )
+        )
 
-        self.assertEqual([], _email_rows_in(rows))
+        rows = build_identity_rows(
+            snapshot=snapshot,
+            now=_NOW,
+            existing_email_owners={},
+            email_owners_to_be_added={},
+        )
 
-    def test_email_staged_earlier_in_transaction_is_excluded(self) -> None:
+        email_rows = _email_rows_in(rows)
+        self.assertEqual(1, len(email_rows))
+        self.assertEqual("shared@fake.com", email_rows[0].address)
+
+    def test_email_staged_earlier_in_transaction_raises(self) -> None:
         first = self._snapshot_with_email(external_id="A1")
         second = self._snapshot_with_email(external_id="B2")
-        committed: set[str] = set()
-        staged: set[str] = set()
+        committed: dict[str, uuid.UUID] = {}
+        staged: dict[str, uuid.UUID] = {}
 
         first_rows = build_identity_rows(
             snapshot=first,
             now=_NOW,
-            committed_email_hashes=committed,
-            staged_email_hashes=staged,
+            existing_email_owners=committed,
+            email_owners_to_be_added=staged,
         )
-        with self.assertLogs(level="WARNING"):
-            second_rows = build_identity_rows(
+        with self.assertRaisesRegex(
+            ValueError,
+            rf"^Cluster \[{second.cluster.identity_cluster_id}\] carries an "
+            rf"email another identity owns\. The create pass should have held "
+            rf"this cluster instead of creating it; this is a bug in the "
+            rf"cluster_has_contested_email check or its callers\.$",
+        ):
+            build_identity_rows(
                 snapshot=second,
                 now=_NOW,
-                committed_email_hashes=committed,
-                staged_email_hashes=staged,
+                existing_email_owners=committed,
+                email_owners_to_be_added=staged,
             )
 
         self.assertEqual(1, len(_email_rows_in(first_rows)))
-        self.assertEqual([], _email_rows_in(second_rows))
-        # The first cluster's email hash is staged for the rest of the transaction;
-        # the literal is normalized_email_hash("shared@fake.com").
-        self.assertEqual({"1H4+9uzAJodib5XgFW2La+HgK3PeQtU8CVUl4ziIlJs="}, staged)
+        # The first cluster's email hash is staged for the rest of the
+        # transaction, mapped to the first identity's recidiviz_id; the literal
+        # is normalized_email_hash("shared@fake.com").
+        first_identity = one(
+            row for row in first_rows if isinstance(row, schema.Identity)
+        )
+        self.assertEqual(
+            {
+                "1H4+9uzAJodib5XgFW2La+HgK3PeQtU8CVUl4ziIlJs=": first_identity.recidiviz_id
+            },
+            staged,
+        )
 
 
 class BuildIdentityRowsFlagResolutionTest(TestCase):
@@ -184,8 +216,8 @@ class BuildIdentityRowsFlagResolutionTest(TestCase):
             build_identity_rows(
                 snapshot=_snapshot_for(cluster),
                 now=_NOW,
-                committed_email_hashes=set(),
-                staged_email_hashes=set(),
+                existing_email_owners={},
+                email_owners_to_be_added={},
             )
 
 
@@ -203,8 +235,8 @@ class BuildIdentityRowsMappingTest(IdentityDatabaseTestCase):
                 build_identity_rows(
                     snapshot=snapshot,
                     now=_NOW,
-                    committed_email_hashes=set(),
-                    staged_email_hashes=set(),
+                    existing_email_owners={},
+                    email_owners_to_be_added={},
                 )
             )
 

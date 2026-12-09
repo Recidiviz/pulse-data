@@ -32,6 +32,7 @@ from recidiviz.services.identity.import_processing.stale_candidate_cleanup_pass 
 )
 from recidiviz.tests.services.identity.test_utils import (
     IdentityDatabaseTestCase,
+    insert_create_candidate,
     insert_identity,
     insert_merge_candidate,
     insert_split_candidate,
@@ -85,6 +86,15 @@ class RetireStaleCandidatesTest(IdentityDatabaseTestCase):
                 .all()
             ]
 
+    def _create_candidate_statuses(self) -> list[CandidateStatus]:
+        with SessionFactory.using_database(self.database_key) as session:
+            return [
+                candidate.status
+                for candidate in session.query(schema.CreateCandidate)
+                .order_by(schema.CreateCandidate.id)
+                .all()
+            ]
+
     def _split_candidate_statuses(self) -> list[CandidateStatus]:
         with SessionFactory.using_database(self.database_key) as session:
             return [
@@ -104,12 +114,14 @@ class RetireStaleCandidatesTest(IdentityDatabaseTestCase):
         insert_split_candidate(
             recidiviz_id=self._new_identity(), detected_at_utc=_STALE_TIME
         )
+        insert_create_candidate(cluster_id="held-cluster", detected_at_utc=_STALE_TIME)
 
         self._retire()
 
         self.assertEqual([CandidateStatus.STALE], self._update_candidate_statuses())
         self.assertEqual([CandidateStatus.STALE], self._merge_candidate_statuses())
         self.assertEqual([CandidateStatus.STALE], self._split_candidate_statuses())
+        self.assertEqual([CandidateStatus.STALE], self._create_candidate_statuses())
 
     def test_redetected_candidates_are_kept_pending(self) -> None:
         # A candidate refreshed this run carries detected_at_utc == the run's
@@ -123,12 +135,14 @@ class RetireStaleCandidatesTest(IdentityDatabaseTestCase):
         insert_split_candidate(
             recidiviz_id=self._new_identity(), detected_at_utc=_RUN_TIME
         )
+        insert_create_candidate(cluster_id="held-cluster", detected_at_utc=_RUN_TIME)
 
         self._retire()
 
         self.assertEqual([CandidateStatus.PENDING], self._update_candidate_statuses())
         self.assertEqual([CandidateStatus.PENDING], self._merge_candidate_statuses())
         self.assertEqual([CandidateStatus.PENDING], self._split_candidate_statuses())
+        self.assertEqual([CandidateStatus.PENDING], self._create_candidate_statuses())
 
     def test_resolved_and_stale_candidates_are_left_untouched(self) -> None:
         # A reviewer has already acted on these (or an earlier run retired them),
@@ -149,12 +163,18 @@ class RetireStaleCandidatesTest(IdentityDatabaseTestCase):
             status=CandidateStatus.STALE,
             detected_at_utc=_STALE_TIME,
         )
+        insert_create_candidate(
+            cluster_id="held-cluster",
+            status=CandidateStatus.RESOLVED,
+            detected_at_utc=_STALE_TIME,
+        )
 
         self._retire()
 
         self.assertEqual([CandidateStatus.RESOLVED], self._update_candidate_statuses())
         self.assertEqual([CandidateStatus.STALE], self._merge_candidate_statuses())
         self.assertEqual([CandidateStatus.STALE], self._split_candidate_statuses())
+        self.assertEqual([CandidateStatus.RESOLVED], self._create_candidate_statuses())
 
     def test_retiring_stamps_status_updated_at(self) -> None:
         # Two candidates differing only in detected_at_utc: the stale one gets
@@ -213,9 +233,13 @@ class RetireStaleCandidatesTest(IdentityDatabaseTestCase):
             tenant=Tenant.US_ND,
             detected_at_utc=_STALE_TIME,
         )
+        insert_create_candidate(
+            cluster_id="held-cluster", tenant=Tenant.US_ND, detected_at_utc=_STALE_TIME
+        )
 
         self._retire(tenant=Tenant.US_OZ)
 
         self.assertEqual([CandidateStatus.PENDING], self._update_candidate_statuses())
         self.assertEqual([CandidateStatus.PENDING], self._merge_candidate_statuses())
         self.assertEqual([CandidateStatus.PENDING], self._split_candidate_statuses())
+        self.assertEqual([CandidateStatus.PENDING], self._create_candidate_statuses())

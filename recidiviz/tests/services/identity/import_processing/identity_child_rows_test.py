@@ -104,8 +104,8 @@ class AttributeRowTypesTest(TestCase):
             _FULLY_POPULATED_CLUSTER,
             recidiviz_id=_RECIDIVIZ_ID,
             now=_NOW,
-            committed_email_hashes=set(),
-            staged_email_hashes=set(),
+            emails_to_add=_FULLY_POPULATED_CLUSTER.emails,
+            email_owners_to_be_added={},
         )
         self.assertEqual(set(ATTRIBUTE_ROW_TYPES), {type(row) for row in rows})
 
@@ -135,8 +135,8 @@ class CanonicalFlagTest(TestCase):
             cluster,
             recidiviz_id=_RECIDIVIZ_ID,
             now=_NOW,
-            committed_email_hashes=set(),
-            staged_email_hashes=set(),
+            emails_to_add=cluster.emails,
+            email_owners_to_be_added={},
         )
 
     @staticmethod

@@ -100,7 +100,8 @@ class ClusterSnapshot:
 
 def read_cluster_snapshots(tenant: Tenant) -> list[ClusterSnapshot]:
     """Returns one ClusterSnapshot per cluster in the tenant's identity cluster
-    dataset.
+    dataset, sorted by identity_cluster_id so import outcomes never depend on
+    BigQuery row order.
 
     Every entity's tenant comes from its own row's tenant column rather than the
     requested tenant, so IdentityCluster's tenant-agreement validation checks the
@@ -192,7 +193,7 @@ def read_cluster_snapshots(tenant: Tenant) -> list[ClusterSnapshot]:
             f"[{len(malformed_cluster_errors)}] malformed clusters; reporting the "
             f"first [{len(reported)}]:\n{details}"
         )
-    return snapshots
+    return sorted(snapshots, key=lambda snapshot: snapshot.cluster.identity_cluster_id)
 
 
 def _read_table(client: bigquery.Client, dataset: str, table_id: str) -> list[_Row]:

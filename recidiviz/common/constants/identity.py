@@ -149,19 +149,6 @@ class CandidateStatus(enum.Enum):
     candidate no longer reflects an actionable proposal."""
 
 
-class CreateCandidateStatus(enum.Enum):
-    """Review status of a create_candidates row.
-
-    Create candidates have no STALE state because they are deleted if they become invalid.
-    """
-
-    PENDING = "PENDING"
-    """Awaiting human review."""
-
-    RESOLVED = "RESOLVED"
-    """A reviewer has acted on the candidate."""
-
-
 class MergeTrigger(enum.Enum):
     """What initiated a merge event."""
 

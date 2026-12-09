@@ -19,12 +19,13 @@ tenant's PENDING candidate rows that the current run did not re-detect, so the
 review queues hold only proposals the latest clustering results still support.
 
 Each flagger stamps a candidate it files or refreshes with the run's start time
-(see merge_candidate_flagger.py and split_candidate_flagger.py), so once every
-pass has run, a PENDING candidate still carrying an earlier detected_at_utc is
-one no cluster proposed this run. This pass marks those STALE, across the
-update-attribute, merge, and split candidate tables, logging the retired ids
-and stamping each row's status_updated_at_utc so an accidental mass retirement
-can be traced to the exact rows.
+(see merge_candidate_flagger.py, split_candidate_flagger.py, and
+create_candidate_flagger.py), so once every pass has run, a PENDING candidate
+still carrying an earlier detected_at_utc is one no cluster proposed this run.
+This pass marks those STALE, across the update-attribute, merge, split, and
+create candidate tables, logging the retired ids and stamping each row's
+status_updated_at_utc so an accidental mass retirement can be traced to the
+exact rows.
 """
 import datetime
 import logging
@@ -74,13 +75,20 @@ def retire_stale_candidates(
         tenant=tenant,
         run_started_at=run_started_at,
     )
+    stale_create_count = _retire_stale_candidates_in_table(
+        session=session,
+        candidate_table=schema.CreateCandidate,
+        tenant=tenant,
+        run_started_at=run_started_at,
+    )
     logging.info(
-        "Retired stale candidates for tenant [%s]: [%s] update, [%s] merge, and "
-        "[%s] split candidates marked STALE.",
+        "Retired stale candidates for tenant [%s]: [%s] update, [%s] merge, "
+        "[%s] split, and [%s] create candidates marked STALE.",
         tenant.value,
         stale_update_count,
         stale_merge_count,
         stale_split_count,
+        stale_create_count,
     )
 
 
@@ -89,7 +97,8 @@ def _retire_stale_candidates_in_table(
     session: Session,
     candidate_table: type[schema.UpdateAttributeCandidate]
     | type[schema.MergeCandidate]
-    | type[schema.SplitCandidate],
+    | type[schema.SplitCandidate]
+    | type[schema.CreateCandidate],
     tenant: Tenant,
     run_started_at: datetime.datetime,
 ) -> int:

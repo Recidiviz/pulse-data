@@ -31,7 +31,6 @@ from sqlalchemy.orm import DeclarativeMeta, declarative_base, relationship
 from recidiviz.common.constants.identity import (
     AttributeType,
     CandidateStatus,
-    CreateCandidateStatus,
     IdentifierType,
     IdentityStatus,
     MergeTrigger,
@@ -841,6 +840,12 @@ class CreateCandidate(IdentityBase):
             unique=True,
             postgresql_where=sql.text("status = 'PENDING'"),
         ),
+        Index(
+            "ix_create_candidates_pending_cleanup",
+            "tenant",
+            "detected_at_utc",
+            postgresql_where=sql.text("status = 'PENDING'"),
+        ),
     )
 
     id = Column(
@@ -878,24 +883,49 @@ class CreateCandidate(IdentityBase):
         ),
     )
 
-    conflicting_attributes = Column(
+    review_context = Column(
         JSONB,
         nullable=False,
         comment=(
-            "JSONB description of why the cluster was held back — e.g., which "
-            "attributes disagreed."
+            "JSONB review context for this candidate. Includes the "
+            "contested addresses that blocked the cluster's creation "
+            "(each with its address_hash, the owning identity's "
+            "recidiviz_id, and that identity's official name and active "
+            "external ids as review evidence) plus the uncreated "
+            "cluster's own name. Never holds raw email addresses, only "
+            "hashes."
         ),
     )
 
     detected_at_utc = Column(
-        UTCDateTime, nullable=False, comment="When the import run flagged this cluster."
+        UTCDateTime,
+        nullable=False,
+        comment=(
+            "Start time of the most recent import run that held this cluster. "
+            "Refreshed on re-detection, so stale-candidate cleanup can retire "
+            "candidates that no current cluster proposes."
+        ),
     )
 
     status = Column(
-        StringBackedEnum(CreateCandidateStatus),
+        StringBackedEnum(CandidateStatus),
         nullable=False,
         server_default="PENDING",
-        comment="PENDING until a reviewer acts; RESOLVED afterwards.",
+        comment=(
+            "PENDING / RESOLVED / STALE — STALE if the conflict stopped being "
+            "detected (e.g. the owning identity dropped the address)."
+        ),
+    )
+
+    status_updated_at_utc = Column(
+        UTCDateTime,
+        nullable=True,
+        comment=(
+            "When the status last changed, stamped on every status "
+            "transition (e.g. marked STALE by the import's stale-candidate "
+            "cleanup, or RESOLVED by a reviewer). NULL while the row has "
+            "never left PENDING."
+        ),
     )
 
 

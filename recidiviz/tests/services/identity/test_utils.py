@@ -612,6 +612,34 @@ def insert_update_attribute_candidate(
         )
 
 
+def insert_create_candidate(
+    *,
+    cluster_id: str,
+    tenant: Tenant = Tenant.US_OZ,
+    status: CandidateStatus = CandidateStatus.PENDING,
+    detected_at_utc: datetime.datetime = CREATED,
+    cluster_external_ids: list[dict[str, str]] | None = None,
+    review_context: dict[str, object] | None = None,
+) -> None:
+    """Inserts a CreateCandidate row directly into the identity schema. The
+    default review_context carries an empty contested_addresses list so code
+    that reads the candidate's conflict back can parse it."""
+    with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
+        session.add(
+            schema.CreateCandidate(
+                cluster_id=cluster_id,
+                tenant=tenant,
+                cluster_external_ids=cluster_external_ids or [],
+                review_context=(
+                    review_context
+                    or {"contested_addresses": [], "uncreated_cluster_name": None}
+                ),
+                detected_at_utc=detected_at_utc,
+                status=status,
+            )
+        )
+
+
 def insert_no_merge(*, recidiviz_id_a: uuid.UUID, recidiviz_id_b: uuid.UUID) -> None:
     """Inserts a NoMerge row directly into the identity schema, putting the
     pair in the table's canonical (lower UUID first) order."""

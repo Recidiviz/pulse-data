@@ -57,6 +57,7 @@ from recidiviz.services.identity.import_processing.split_pass import (
 )
 from recidiviz.tests.services.identity.test_utils import (
     IdentityDatabaseTestCase,
+    insert_create_candidate,
     insert_date_of_birth,
     insert_email,
     insert_external_id,
@@ -67,7 +68,7 @@ from recidiviz.tests.services.identity.test_utils import (
     insert_phone_number,
     insert_split_candidate,
 )
-from recidiviz.utils.user_hash import generate_user_hash
+from recidiviz.utils.user_hash import normalized_email_hash
 
 _SNAPSHOT = datetime.datetime(2026, 8, 8, tzinfo=datetime.timezone.utc)
 _RUN_START = datetime.datetime(2026, 9, 10, 12, 0, tzinfo=datetime.timezone.utc)
@@ -210,16 +211,48 @@ class ClearFirstImportTest(ImportProcessorTestCase):
 
         self.assertEqual({"US_OZ": surnames}, self._surnames_by_tenant())
 
-    def test_email_shared_across_clusters_is_written_once(self) -> None:
-        self._run(
-            _named_snapshot(external_id="A1", surname="First", email="dup@fake.com"),
-            _named_snapshot(external_id="B2", surname="Second", email="dup@fake.com"),
-            should_clear_first=True,
+    def test_cluster_sharing_an_email_is_held_as_a_create_candidate(self) -> None:
+        """Even on a clear-first run, the second cluster claiming an address is
+        not created: the shared address may mean both clusters describe the
+        same person, so the second waits on review as a create candidate."""
+        first = _named_snapshot(external_id="A1", surname="First", email="dup@fake.com")
+        second = _named_snapshot(
+            external_id="B2", surname="Second", email="dup@fake.com"
         )
+        self._run(first, second, should_clear_first=True)
 
-        self.assertEqual({"US_OZ": ["First", "Second"]}, self._surnames_by_tenant())
-        # Both identities land, but the shared address is attached only once.
+        self.assertEqual({"US_OZ": ["First"]}, self._surnames_by_tenant())
         self.assertEqual(1, self._email_count())
+        with SessionFactory.using_database(self.database_key) as session:
+            candidate = one(session.query(schema.CreateCandidate).all())
+            first_identity_id = one(
+                recidiviz_id
+                for (recidiviz_id,) in session.query(schema.Identity.recidiviz_id)
+            )
+            self.assertEqual(CandidateStatus.PENDING, candidate.status)
+            self.assertEqual(second.cluster.identity_cluster_id, candidate.cluster_id)
+            self.assertEqual(
+                {
+                    "contested_addresses": [
+                        {
+                            "address_hash": normalized_email_hash("dup@fake.com"),
+                            "owning_identity_recidiviz_id": str(first_identity_id),
+                            "owning_identity_official_name": {
+                                "given_name": "Ada",
+                                "surname": "First",
+                            },
+                            "owning_identity_external_ids": [
+                                {"id_type": _ID_TYPE.value, "external_id": "A1"}
+                            ],
+                        }
+                    ],
+                    "uncreated_cluster_name": {
+                        "given_name": "Ada",
+                        "surname": "Second",
+                    },
+                },
+                candidate.review_context,
+            )
 
     def test_clear_removes_the_tenants_candidates_and_no_merge_pairs(
         self,
@@ -233,6 +266,7 @@ class ClearFirstImportTest(ImportProcessorTestCase):
         insert_identity(recidiviz_id=second_id)
         insert_merge_candidate(recidiviz_ids=[first_id, second_id])
         insert_split_candidate(recidiviz_id=first_id)
+        insert_create_candidate(cluster_id="held-cluster")
         insert_no_merge(recidiviz_id_a=first_id, recidiviz_id_b=second_id)
         other_tenant_id = uuid.uuid4()
         insert_identity(recidiviz_id=other_tenant_id, tenant=Tenant.US_XX)
@@ -243,6 +277,9 @@ class ClearFirstImportTest(ImportProcessorTestCase):
             tenant=Tenant.US_XX,
         )
         insert_split_candidate(recidiviz_id=other_tenant_id, tenant=Tenant.US_XX)
+        insert_create_candidate(
+            cluster_id="other-tenant-held-cluster", tenant=Tenant.US_XX
+        )
         insert_no_merge(
             recidiviz_id_a=other_tenant_id, recidiviz_id_b=second_other_tenant_id
         )
@@ -266,6 +303,9 @@ class ClearFirstImportTest(ImportProcessorTestCase):
                 recidiviz_id
                 for (recidiviz_id,) in session.query(schema.SplitCandidate.recidiviz_id)
             ]
+            create_candidate_tenants = [
+                tenant for (tenant,) in session.query(schema.CreateCandidate.tenant)
+            ]
             no_merge_pairs = list(
                 session.query(
                     schema.NoMerge.recidiviz_id_a, schema.NoMerge.recidiviz_id_b
@@ -277,6 +317,8 @@ class ClearFirstImportTest(ImportProcessorTestCase):
         )
         # The cleared tenant's split candidate is gone; US_XX's survives.
         self.assertEqual([other_tenant_id], split_candidate_recidiviz_ids)
+        # Likewise the cleared tenant's create candidate.
+        self.assertEqual([Tenant.US_XX], create_candidate_tenants)
         # The cleared tenant's pair is gone; the other tenant's pair survives.
         lower_id, higher_id = sorted([other_tenant_id, second_other_tenant_id])
         self.assertEqual([(lower_id, higher_id)], no_merge_pairs)
@@ -446,6 +488,7 @@ class ImportWithoutClearFirstTest(ImportProcessorTestCase):
             recidiviz_ids=[first_merge_id, second_merge_id],
             detected_at_utc=_SNAPSHOT,
         )
+        insert_create_candidate(cluster_id="held-cluster", detected_at_utc=_SNAPSHOT)
 
         self._run(
             _named_snapshot(external_id="NEW1", surname="Newcomer"),
@@ -455,8 +498,10 @@ class ImportWithoutClearFirstTest(ImportProcessorTestCase):
         with SessionFactory.using_database(self.database_key) as session:
             split_candidate = one(session.query(schema.SplitCandidate).all())
             merge_candidate = one(session.query(schema.MergeCandidate).all())
+            create_candidate = one(session.query(schema.CreateCandidate).all())
             self.assertEqual(CandidateStatus.STALE, split_candidate.status)
             self.assertEqual(CandidateStatus.STALE, merge_candidate.status)
+            self.assertEqual(CandidateStatus.STALE, create_candidate.status)
 
     def test_retired_identitys_external_id_does_not_block_creation(self) -> None:
         # A RETIRED identity must point at the identity it was merged into, and
@@ -544,13 +589,15 @@ class ImportWithoutClearFirstTest(ImportProcessorTestCase):
 
         self.assertEqual({"US_OZ": ["Good"]}, self._surnames_by_tenant())
 
-    def test_email_owned_by_an_existing_identity_is_excluded(self) -> None:
+    def test_cluster_with_an_email_owned_by_an_existing_identity_is_held(
+        self,
+    ) -> None:
         existing_id = uuid.uuid4()
         insert_identity(recidiviz_id=existing_id)
         insert_name(recidiviz_id=existing_id, given_name="Grace", surname="Owner")
         insert_external_id(recidiviz_id=existing_id, external_id="A1", id_type=_ID_TYPE)
         insert_email(
-            recidiviz_id=existing_id, address_hash=generate_user_hash("dup@fake.com")
+            recidiviz_id=existing_id, address_hash=normalized_email_hash("dup@fake.com")
         )
 
         self._run(
@@ -558,10 +605,41 @@ class ImportWithoutClearFirstTest(ImportProcessorTestCase):
             should_clear_first=False,
         )
 
-        # The new identity lands, but the address stays attached only to its
-        # existing owner.
-        self.assertEqual({"US_OZ": ["Owner", "Imported"]}, self._surnames_by_tenant())
+        # No new identity lands; the conflict waits on review as a create
+        # candidate naming the address's existing owner.
+        self.assertEqual({"US_OZ": ["Owner"]}, self._surnames_by_tenant())
         self.assertEqual(1, self._email_count())
+        with SessionFactory.using_database(self.database_key) as session:
+            candidate = one(session.query(schema.CreateCandidate).all())
+            self.assertEqual(CandidateStatus.PENDING, candidate.status)
+            self.assertEqual(
+                str(existing_id),
+                candidate.review_context["contested_addresses"][0][
+                    "owning_identity_recidiviz_id"
+                ],
+            )
+
+    def test_cluster_without_a_conflicting_email_is_created(self) -> None:
+        existing_id = uuid.uuid4()
+        insert_identity(recidiviz_id=existing_id)
+        insert_name(recidiviz_id=existing_id, given_name="Grace", surname="Owner")
+        insert_external_id(recidiviz_id=existing_id, external_id="A1", id_type=_ID_TYPE)
+        insert_email(
+            recidiviz_id=existing_id,
+            address_hash=normalized_email_hash("owned@fake.com"),
+        )
+
+        self._run(
+            _named_snapshot(
+                external_id="B2", surname="Imported", email="free@fake.com"
+            ),
+            should_clear_first=False,
+        )
+
+        self.assertEqual({"US_OZ": ["Owner", "Imported"]}, self._surnames_by_tenant())
+        self.assertEqual(2, self._email_count())
+        with SessionFactory.using_database(self.database_key) as session:
+            self.assertEqual(0, session.query(schema.CreateCandidate).count())
 
 
 @pytest.mark.uses_db
@@ -859,7 +937,8 @@ class ImportUpdateTest(ImportProcessorTestCase):
         insert_name(recidiviz_id=existing_id, given_name="Grace", surname="Original")
         insert_external_id(recidiviz_id=existing_id, external_id="A1", id_type=_ID_TYPE)
         insert_email(
-            recidiviz_id=existing_id, address_hash=generate_user_hash("keep@fake.com")
+            recidiviz_id=existing_id,
+            address_hash=normalized_email_hash("keep@fake.com"),
         )
 
         self._run(
@@ -878,7 +957,7 @@ class ImportUpdateTest(ImportProcessorTestCase):
         insert_name(recidiviz_id=owner_id, given_name="Grace", surname="Owner")
         insert_external_id(recidiviz_id=owner_id, external_id="A1", id_type=_ID_TYPE)
         insert_email(
-            recidiviz_id=owner_id, address_hash=generate_user_hash("dup@fake.com")
+            recidiviz_id=owner_id, address_hash=normalized_email_hash("dup@fake.com")
         )
         target_id = uuid.uuid4()
         insert_identity(recidiviz_id=target_id, last_cluster_hash="stale-hash")
@@ -893,6 +972,64 @@ class ImportUpdateTest(ImportProcessorTestCase):
         # The update lands, but the address stays attached only to its owner.
         self.assertEqual({"US_OZ": ["Owner", "Updated"]}, self._surnames_by_tenant())
         self.assertEqual(1, self._email_count())
+
+    def test_update_that_excluded_an_email_retries_once_the_address_frees(
+        self,
+    ) -> None:
+        """An update that had to exclude an email is not recorded as applied,
+        so the same (unchanged) cluster is reprocessed on the next run and
+        picks the address up once its owner no longer holds it. Without that,
+        the address would stay lost until the cluster's content happened to
+        change."""
+        owner_id = uuid.uuid4()
+        insert_identity(recidiviz_id=owner_id)
+        insert_external_id(recidiviz_id=owner_id, external_id="A1", id_type=_ID_TYPE)
+        insert_email(
+            recidiviz_id=owner_id, address_hash=normalized_email_hash("dup@fake.com")
+        )
+        target_id = uuid.uuid4()
+        insert_identity(recidiviz_id=target_id, last_cluster_hash="stale-hash")
+        insert_external_id(recidiviz_id=target_id, external_id="B2", id_type=_ID_TYPE)
+        snapshot = _named_snapshot(
+            external_id="B2", surname="Updated", email="dup@fake.com"
+        )
+
+        self._run(snapshot, should_clear_first=False)
+
+        with SessionFactory.using_database(self.database_key) as session:
+            target_hash = (
+                session.query(schema.Identity.last_cluster_hash)
+                .filter(schema.Identity.recidiviz_id == target_id)
+                .scalar()
+            )
+        # The excluded email keeps the cluster from being recorded as
+        # applied; the hash is cleared rather than left, so a cluster that
+        # later reverts to previously applied content cannot falsely match.
+        self.assertIsNone(target_hash)
+
+        # The owner drops the address (as a later import's update could).
+        with SessionFactory.using_database(self.database_key) as session:
+            session.query(schema.Email).filter(
+                schema.Email.recidiviz_id == owner_id
+            ).delete(synchronize_session=False)
+
+        self._run(snapshot, should_clear_first=False)
+
+        with SessionFactory.using_database(self.database_key) as session:
+            email_owner_ids = [
+                recidiviz_id
+                for (recidiviz_id,) in session.query(schema.Email.recidiviz_id)
+            ]
+            target_hash = (
+                session.query(schema.Identity.last_cluster_hash)
+                .filter(schema.Identity.recidiviz_id == target_id)
+                .scalar()
+            )
+        self.assertEqual([target_id], email_owner_ids)
+        self.assertEqual(snapshot.stored_cluster_hash, target_hash)
+        # Unlike a held create, an update-side exclusion files no candidate.
+        with SessionFactory.using_database(self.database_key) as session:
+            self.assertEqual(0, session.query(schema.CreateCandidate).count())
 
     def test_canonical_locked_date_of_birth_survives_update(self) -> None:
         existing_id = uuid.uuid4()
@@ -1016,7 +1153,8 @@ class ImportUpdateTest(ImportProcessorTestCase):
         insert_external_id(recidiviz_id=existing_id, external_id="A1", id_type=_ID_TYPE)
         insert_external_id(recidiviz_id=existing_id, external_id="B2", id_type=_ID_TYPE)
         insert_email(
-            recidiviz_id=existing_id, address_hash=generate_user_hash("keep@fake.com")
+            recidiviz_id=existing_id,
+            address_hash=normalized_email_hash("keep@fake.com"),
         )
 
         self._run(

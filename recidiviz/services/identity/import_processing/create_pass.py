@@ -24,6 +24,9 @@ from recidiviz.persistence.database.schema.identity import schema
 from recidiviz.services.identity.import_processing.bq_snapshot_reader import (
     ClusterSnapshot,
 )
+from recidiviz.services.identity.import_processing.create_candidate_flagger import (
+    cluster_has_contested_email,
+)
 from recidiviz.services.identity.import_processing.external_id_flag_resolver import (
     resolve_display_and_stable_id_flags,
 )
@@ -37,8 +40,8 @@ def build_identity_rows(
     *,
     snapshot: ClusterSnapshot,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
+    existing_email_owners: dict[str, uuid.UUID],
+    email_owners_to_be_added: dict[str, uuid.UUID],
 ) -> list[schema.IdentityBase]:
     """Builds the rows for a new identity from a cluster.
 
@@ -57,22 +60,32 @@ def build_identity_rows(
     building ORM rows directly. Unify the two creation paths without giving up
     this pass's chunked commits and in-memory email dedupe.
 
-    An email whose address hash is already committed or staged is excluded, since
-    an address is expected to reach at most one person.
-
     The caller adds the returned rows to a session and controls the transaction
     boundary.
 
     Args:
         snapshot: The cluster to build rows for, carrying the pipeline's hash.
         now: Timestamp stamped on the identity and its attribute rows.
-        committed_email_hashes: Hashes of emails written in prior transactions;
-            read only here.
-        staged_email_hashes: Hashes used earlier in this transaction; this
-            function adds each email it keeps, and the caller folds these into
-            committed_email_hashes once the transaction commits.
+        existing_email_owners: A map that links the hash of each email attached
+            to the tenant's non-RETIRED identities to the recidiviz_id of
+            the identity that owns it.
+            Grows as transactions commit.
+        email_owners_to_be_added: A map that links address hashes claimed in the
+            current, not-yet-committed transaction to their owners'
+            recidiviz_ids.
     """
     cluster = snapshot.cluster
+    if cluster_has_contested_email(
+        cluster,
+        existing_email_owners=existing_email_owners,
+        email_owners_to_be_added=email_owners_to_be_added,
+    ):
+        raise ValueError(
+            f"Cluster [{cluster.identity_cluster_id}] carries an email "
+            f"another identity owns. The create pass should have held this "
+            f"cluster instead of creating it; this is a bug in the "
+            f"cluster_has_contested_email check or its callers."
+        )
     recidiviz_id = uuid.uuid4()
     rows: list[schema.IdentityBase] = [
         schema.Identity(
@@ -96,8 +109,8 @@ def build_identity_rows(
             cluster,
             recidiviz_id=recidiviz_id,
             now=now,
-            committed_email_hashes=committed_email_hashes,
-            staged_email_hashes=staged_email_hashes,
+            emails_to_add=cluster.emails,
+            email_owners_to_be_added=email_owners_to_be_added,
         )
     )
     return rows

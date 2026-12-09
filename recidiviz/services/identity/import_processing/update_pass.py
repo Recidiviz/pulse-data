@@ -26,6 +26,7 @@ from recidiviz.common.constants.identity import SourceType
 from recidiviz.persistence.database.schema.identity import schema
 from recidiviz.persistence.entity.identity.identity_cluster_entities import (
     IdentityCluster,
+    IdentityClusterEmail,
 )
 from recidiviz.services.identity.import_processing.bq_snapshot_reader import (
     ClusterSnapshot,
@@ -38,6 +39,7 @@ from recidiviz.services.identity.import_processing.identity_child_rows import (
     build_attribute_rows,
     build_external_id_rows,
 )
+from recidiviz.utils.user_hash import normalized_email_hash
 
 # The attribute tables whose rows carry canonical/canonical_locked flags, derived
 # from the schema so a table that gains the flags is never missed here; missing
@@ -57,8 +59,8 @@ def apply_identity_update(
     identity: schema.Identity,
     snapshot: ClusterSnapshot,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
+    existing_email_owners: dict[str, uuid.UUID],
+    email_owners_to_be_added: dict[str, uuid.UUID],
 ) -> None:
     """Brings an identity up to date with its matching cluster snapshot.
 
@@ -72,19 +74,22 @@ def apply_identity_update(
 
     Stages every change on the given session; the caller controls the
     transaction boundary. Writes the snapshot's stored cluster hash to
-    last_cluster_hash so the next run skips the cluster if it is unchanged.
+    last_cluster_hash so the next run skips the cluster if it is unchanged,
+    unless an email had to be excluded: a partially applied cluster is not
+    recorded as applied, so the next run retries it.
 
     Args:
         session: Session the identity is attached to and changes are staged on.
         identity: The identity to bring up to date.
         snapshot: The cluster whose values the identity should carry.
         now: Timestamp stamped on the identity and its new attribute rows.
-        committed_email_hashes: Hashes of emails the tenant's identities own as
-            of prior transactions; the identity's own hashes are ignored so it
-            keeps addresses it already owns. Read only here.
-        staged_email_hashes: Hashes used earlier in this transaction; this
-            function adds each email it keeps, and the caller folds these into
-            committed_email_hashes once the transaction commits.
+        existing_email_owners: A map that links the hash of each email attached
+            to the tenant's non-RETIRED identities to the recidiviz_id of
+            the identity that owns it.
+            Grows as transactions commit.
+        email_owners_to_be_added: A map that links address hashes claimed in the
+            current, not-yet-committed transaction to their owners'
+            recidiviz_ids.
     """
     cluster = snapshot.cluster
     external_id_rows = _add_missing_external_ids(
@@ -102,13 +107,13 @@ def apply_identity_update(
     resolve_display_and_stable_id_flags(
         tenant=cluster.tenant, external_id_rows=external_id_rows
     )
-    _replace_external_data_system_attributes(
+    excluded_contested_email = _replace_external_data_system_attributes(
         session=session,
         cluster=cluster,
         recidiviz_id=identity.recidiviz_id,
         now=now,
-        committed_email_hashes=committed_email_hashes,
-        staged_email_hashes=staged_email_hashes,
+        existing_email_owners=existing_email_owners,
+        email_owners_to_be_added=email_owners_to_be_added,
     )
     if identity.person_type is not cluster.person_type:
         # A flip means the tenant's ingest views reclassified the person; apply
@@ -120,7 +125,23 @@ def apply_identity_update(
             cluster.person_type.value,
         )
         identity.person_type = cluster.person_type
-    identity.last_cluster_hash = snapshot.stored_cluster_hash
+    if excluded_contested_email:
+        # The cluster was only partially applied, so do not record it as
+        # applied: the next run then reprocesses it against a freshly built
+        # ownership map, picking up a since-freed address or excluding (and
+        # logging) a still-contested one again. Clearing the hash, rather
+        # than leaving the previous run's, matters because cluster contents
+        # can revert: a cluster that returns to exactly its previously
+        # applied form would match the leftover hash and be skipped, even
+        # though the identity still carries this run's partial result.
+        identity.last_cluster_hash = None
+        logging.info(
+            "Not recording cluster [%s] as applied: an email was excluded, "
+            "so the next run retries it.",
+            cluster.identity_cluster_id,
+        )
+    else:
+        identity.last_cluster_hash = snapshot.stored_cluster_hash
     identity.last_updated_utc = now
 
 
@@ -157,11 +178,12 @@ def _replace_external_data_system_attributes(
     cluster: IdentityCluster,
     recidiviz_id: uuid.UUID,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
-) -> None:
+    existing_email_owners: dict[str, uuid.UUID],
+    email_owners_to_be_added: dict[str, uuid.UUID],
+) -> bool:
     """Replaces the identity's EXTERNAL_DATA_SYSTEM attribute rows with the
-    cluster's values.
+    cluster's values. Returns whether any of the cluster's emails was
+    excluded because another identity owns it.
 
     A canonical_locked row is preserved and no replacement row of its type is
     written; the lock protects the human's selection in either direction, so a
@@ -173,13 +195,12 @@ def _replace_external_data_system_attributes(
     canonical selection, which is deferred until PRODUCT_APP or ADMIN_OVERRIDE
     writers exist and there is more than one source to arbitrate between.
     """
-    own_email_hashes = {
-        row.address_hash
-        for row in session.query(schema.Email).filter(
-            schema.Email.recidiviz_id == recidiviz_id,
-            schema.Email.source_type == SourceType.EXTERNAL_DATA_SYSTEM,
-        )
-    }
+    emails_to_add, excluded_contested_email = _split_off_contested_emails(
+        cluster,
+        recidiviz_id=recidiviz_id,
+        existing_email_owners=existing_email_owners,
+        email_owners_to_be_added=email_owners_to_be_added,
+    )
     locked_tables = {
         table
         for table in _CANONICAL_LOCKABLE_TABLES
@@ -198,16 +219,55 @@ def _replace_external_data_system_attributes(
         if table in _CANONICAL_LOCKABLE_TABLES:
             delete_query = delete_query.filter(table.canonical_locked.is_(False))
         delete_query.delete(synchronize_session=False)
-    session.add_all(
-        [
-            row
-            for row in build_attribute_rows(
-                cluster,
-                recidiviz_id=recidiviz_id,
-                now=now,
-                committed_email_hashes=committed_email_hashes - own_email_hashes,
-                staged_email_hashes=staged_email_hashes,
-            )
-            if type(row) not in locked_tables
-        ]
+    attribute_rows = build_attribute_rows(
+        cluster,
+        recidiviz_id=recidiviz_id,
+        now=now,
+        emails_to_add=emails_to_add,
+        email_owners_to_be_added=email_owners_to_be_added,
     )
+    session.add_all([row for row in attribute_rows if type(row) not in locked_tables])
+    return excluded_contested_email
+
+
+def _split_off_contested_emails(
+    cluster: IdentityCluster,
+    *,
+    recidiviz_id: uuid.UUID,
+    existing_email_owners: dict[str, uuid.UUID],
+    email_owners_to_be_added: dict[str, uuid.UUID],
+) -> tuple[tuple[IdentityClusterEmail, ...], bool]:
+    """Returns the cluster emails this identity may take, plus whether any
+    email was excluded because a different identity owns it.
+
+    An address the identity itself owns is not contested; it keeps what it
+    already has, under any source type. Excluding a contested address
+    leaves this identity slightly incomplete, never duplicated, so it is only
+    logged; the caller also declines to record the cluster as applied, so the
+    next run retries it. TODO(OBT-57812): Revisit once durable address
+    dispositions (pinning/suppression) exist for reviewers to record.
+    """
+    emails_to_add: list[IdentityClusterEmail] = []
+    excluded_contested_email = False
+    seen_hashes: set[str] = set()
+    for email in cluster.emails:
+        address_hash = normalized_email_hash(email.address)
+        if address_hash in seen_hashes:
+            continue
+        seen_hashes.add(address_hash)
+        if address_hash in existing_email_owners:
+            owner = existing_email_owners[address_hash]
+        elif address_hash in email_owners_to_be_added:
+            owner = email_owners_to_be_added[address_hash]
+        else:
+            owner = None
+        if owner is not None and owner != recidiviz_id:
+            logging.warning(
+                "Email on cluster [%s] already belongs to another identity in "
+                "the tenant; excluding it from this identity.",
+                cluster.identity_cluster_id,
+            )
+            excluded_contested_email = True
+            continue
+        emails_to_add.append(email)
+    return tuple(emails_to_add), excluded_contested_email

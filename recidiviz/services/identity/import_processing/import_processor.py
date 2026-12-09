@@ -42,6 +42,11 @@ from recidiviz.services.identity.import_processing.bq_snapshot_reader import (
     ClusterSnapshot,
     read_cluster_snapshots,
 )
+from recidiviz.services.identity.import_processing.create_candidate_flagger import (
+    IdentityInConflict,
+    cluster_has_contested_email,
+    flag_create_candidates,
+)
 from recidiviz.services.identity.import_processing.create_pass import (
     build_identity_rows,
 )
@@ -145,15 +150,19 @@ def process_import(
     clusters have changed up to date, and creates identities for new clusters.
 
     The update pass runs before the create pass so both draw on one
-    email-ownership set. The set only grows within a run, so an address an
-    update drops stays unavailable for the rest of the run; a cluster that lost
-    an address to the exclusion only picks it up once the cluster's own content
-    changes, since the import skips unchanged clusters. TODO(OBT-49081) tracks
-    recording these exclusions as reviewable conflicts.
+    email-ownership map. The map only grows within a run, so an address an
+    update drops stays unavailable for the rest of the run. An update that had
+    to exclude an address does not record its cluster as applied, so the next
+    run retries the cluster against a freshly built map and picks the address
+    up once it is free.
 
-    A cluster matching two or more identities is never applied; the run records
-    it as a PENDING merge candidate for human review instead (see
-    merge_candidate_flagger.py).
+    Never creates an identity for a cluster carrying an email another identity
+    already owns. Instead, records it as a PENDING create candidate for human
+    review (see create_candidate_flagger.py).
+
+    Does not merge identities when a cluster matches two or more identities.
+    Instead, records a PENDING merge candidate for human review
+    (see merge_candidate_flagger.py).
 
     An existing identity whose active external ids appear in two or more
     clusters may represent two actual people. Before planning (the
@@ -168,8 +177,9 @@ def process_import(
     Once every pass has run, the run retires the tenant's PENDING candidates
     that no cluster proposed this time, so the review queues hold only live
     proposals (see stale_candidate_cleanup_pass.py). A clear-first run skips
-    this: it cleared the tenant's existing candidates up front and its passes
-    file none of their own.
+    this: it cleared the tenant's existing candidates up front, and the only
+    candidates its passes file (create candidates) carry this run's
+    detected_at_utc, so none can be stale.
 
     Args:
         tenant: The tenant whose clustering results to load.
@@ -199,7 +209,7 @@ def process_import(
         ]
         identities_to_update: list[IdentityToUpdate] = []
         # The tenant was just cleared, so it has no pre-existing emails.
-        existing_email_hashes: set[str] = set()
+        existing_email_owners: dict[str, uuid.UUID] = {}
     else:
         splits_to_consider = _splits_to_consider(tenant=tenant, snapshots=snapshots)
         blocked_splits = _split_identities(
@@ -226,21 +236,29 @@ def process_import(
                     detected_at=run_started_at,
                     merges_to_consider=merges_to_consider,
                 )
-        existing_email_hashes = _existing_email_hashes(tenant)
+        existing_email_owners = _existing_email_owners(tenant)
     _update_identities(
         tenant=tenant,
         identities_to_update=identities_to_update,
-        committed_email_hashes=existing_email_hashes,
+        existing_email_owners=existing_email_owners,
     )
-    _create_identities(
+    identities_in_conflict = _create_identities(
         tenant=tenant,
         identities_to_create=identities_to_create,
-        committed_email_hashes=existing_email_hashes,
+        existing_email_owners=existing_email_owners,
     )
+    if identities_in_conflict:
+        with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
+            flag_create_candidates(
+                session=session,
+                tenant=tenant,
+                detected_at=run_started_at,
+                identities_in_conflict=identities_in_conflict,
+            )
     if not should_clear_first:
         # A clear-first run rebuilt the tenant from scratch, so there are no
-        # candidates left over from a prior run to retire; the flaggers and
-        # attribute passes that file candidates only run when clear_first is off.
+        # candidates left over from a prior run to retire; every candidate it
+        # files (only create candidates) carries this run's detected_at_utc.
         with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
             retire_stale_candidates(
                 session=session,
@@ -519,13 +537,13 @@ def _drop_unchanged_clusters(
     ]
 
 
-def _existing_email_hashes(tenant: Tenant) -> set[str]:
-    """Returns the address hashes of the emails attached to the tenant's
-    non-RETIRED identities, used to exclude an address a new identity would
-    otherwise duplicate."""
+def _existing_email_owners(tenant: Tenant) -> dict[str, uuid.UUID]:
+    """Returns a map that links the hash of each email attached to the
+    tenant's non-RETIRED identities to the recidiviz_id of the identity that
+    owns it."""
     with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
         rows = (
-            session.query(schema.Email.address_hash)
+            session.query(schema.Email.address_hash, schema.Email.recidiviz_id)
             .join(
                 schema.Identity,
                 schema.Identity.recidiviz_id == schema.Email.recidiviz_id,
@@ -536,14 +554,14 @@ def _existing_email_hashes(tenant: Tenant) -> set[str]:
             )
             .all()
         )
-    return {address_hash for (address_hash,) in rows}
+    return dict(rows)
 
 
 def _update_identities(
     *,
     tenant: Tenant,
     identities_to_update: list[IdentityToUpdate],
-    committed_email_hashes: set[str],
+    existing_email_owners: dict[str, uuid.UUID],
 ) -> None:
     """Brings each identity up to date with its cluster.
 
@@ -556,10 +574,9 @@ def _update_identities(
         identities_to_update: The updates to apply. _plan_cluster_actions has
             already dropped clusters unchanged since their last import, so
             every entry here needs work.
-        committed_email_hashes: Hashes of addresses the tenant's identities
-            already own; the pass excludes any address whose hash is here, and
-            each committed chunk folds in the addresses it used, so an address
-            reaches at most one identity.
+        existing_email_owners: A map that links the hash of each email attached
+            to the tenant's non-RETIRED identities to the recidiviz_id of
+            the identity that owns it.
     """
     if not identities_to_update:
         return
@@ -569,8 +586,8 @@ def _update_identities(
     def apply_update(
         session: Session,
         identity_to_update: IdentityToUpdate,
-        committed_email_hashes: set[str],
-        staged_email_hashes: set[str],
+        existing_email_owners: dict[str, uuid.UUID],
+        email_owners_to_be_added: dict[str, uuid.UUID],
     ) -> None:
         _update_identity_in_session(
             session=session,
@@ -578,15 +595,15 @@ def _update_identities(
             recidiviz_id=identity_to_update.recidiviz_id,
             guard=guard,
             now=now,
-            committed_email_hashes=committed_email_hashes,
-            staged_email_hashes=staged_email_hashes,
+            existing_email_owners=existing_email_owners,
+            email_owners_to_be_added=email_owners_to_be_added,
         )
 
     _apply_clusters_in_chunks(
         tenant=tenant,
         import_pass=_ImportPass.UPDATE,
         items=identities_to_update,
-        committed_email_hashes=committed_email_hashes,
+        existing_email_owners=existing_email_owners,
         apply_item=apply_update,
         cluster_id_of=lambda identity_to_update: (
             identity_to_update.snapshot.cluster.identity_cluster_id
@@ -601,8 +618,8 @@ def _update_identity_in_session(
     recidiviz_id: uuid.UUID,
     guard: DemographicGuard,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
+    existing_email_owners: dict[str, uuid.UUID],
+    email_owners_to_be_added: dict[str, uuid.UUID],
 ) -> None:
     """Applies one cluster's update to its identity on the given session,
     unless the demographic guard blocks it.
@@ -628,8 +645,8 @@ def _update_identity_in_session(
         identity=identity,
         snapshot=snapshot,
         now=now,
-        committed_email_hashes=committed_email_hashes,
-        staged_email_hashes=staged_email_hashes,
+        existing_email_owners=existing_email_owners,
+        email_owners_to_be_added=email_owners_to_be_added,
     )
     if identity.skip_demographic_guard:
         # Only apply_identity_split sets this flag, so an auto-split left this
@@ -642,33 +659,53 @@ def _create_identities(
     *,
     tenant: Tenant,
     identities_to_create: list[IdentityToCreate],
-    committed_email_hashes: set[str],
-) -> None:
+    existing_email_owners: dict[str, uuid.UUID],
+) -> list[IdentityInConflict]:
     """Creates one identity per cluster through _apply_clusters_in_chunks,
     which chunks the transactions and isolates failing clusters.
+
+    Does not create an identity if the cluster carries an email another
+    identity already owns, as the new identity might represent the same
+    person. Instead, it returns it as an IdentityInConflict for
+    flag_create_candidates to record, which recomputes the conflict from
+    committed state.
 
     Args:
         tenant: The tenant the clusters belong to, named in failure logs.
         identities_to_create: The clusters to create identities from.
-        committed_email_hashes: Hashes of addresses the tenant's existing
-            identities already own; the pass excludes any address whose hash is
-            here, and each committed chunk folds in the addresses it used, so an
-            address reaches at most one identity.
+        existing_email_owners: A map that links the hash of each email attached
+            to the tenant's non-RETIRED identities to the recidiviz_id of
+            the identity that owns it.
     """
     now = datetime.datetime.now(tz=datetime.timezone.utc)
+    identities_in_conflict: list[IdentityInConflict] = []
 
     def apply_creation(
         session: Session,
         identity_to_create: IdentityToCreate,
-        committed_email_hashes: set[str],
-        staged_email_hashes: set[str],
+        existing_email_owners: dict[str, uuid.UUID],
+        email_owners_to_be_added: dict[str, uuid.UUID],
     ) -> None:
+        if cluster_has_contested_email(
+            identity_to_create.snapshot.cluster,
+            existing_email_owners=existing_email_owners,
+            email_owners_to_be_added=email_owners_to_be_added,
+        ):
+            # This list lives outside the database transaction, so if the
+            # transaction later rolls back the entry stays, and the
+            # cluster-by-cluster retry can append the same cluster a second
+            # time. flag_create_candidates dedupes and recomputes the
+            # conflicts from committed state.
+            identities_in_conflict.append(
+                IdentityInConflict(snapshot=identity_to_create.snapshot)
+            )
+            return
         session.add_all(
             build_identity_rows(
                 snapshot=identity_to_create.snapshot,
                 now=now,
-                committed_email_hashes=committed_email_hashes,
-                staged_email_hashes=staged_email_hashes,
+                existing_email_owners=existing_email_owners,
+                email_owners_to_be_added=email_owners_to_be_added,
             )
         )
 
@@ -676,12 +713,13 @@ def _create_identities(
         tenant=tenant,
         import_pass=_ImportPass.CREATE,
         items=identities_to_create,
-        committed_email_hashes=committed_email_hashes,
+        existing_email_owners=existing_email_owners,
         apply_item=apply_creation,
         cluster_id_of=lambda identity_to_create: (
             identity_to_create.snapshot.cluster.identity_cluster_id
         ),
     )
+    return identities_in_conflict
 
 
 def _apply_clusters_in_chunks(
@@ -689,8 +727,10 @@ def _apply_clusters_in_chunks(
     tenant: Tenant,
     import_pass: _ImportPass,
     items: list[_ClusterItemT],
-    committed_email_hashes: set[str],
-    apply_item: Callable[[Session, _ClusterItemT, set[str], set[str]], None],
+    existing_email_owners: dict[str, uuid.UUID],
+    apply_item: Callable[
+        [Session, _ClusterItemT, dict[str, uuid.UUID], dict[str, uuid.UUID]], None
+    ],
     cluster_id_of: Callable[[_ClusterItemT], str],
 ) -> None:
     """Applies one pass's per-cluster items, _IMPORT_CHUNK_SIZE items per
@@ -698,29 +738,31 @@ def _apply_clusters_in_chunks(
     transaction, so a single bad cluster is isolated and logged while the rest
     of the chunk still lands.
 
-    Each committed transaction folds the email hashes it staged into
-    committed_email_hashes so later transactions exclude them; a failed
-    transaction rolls back and leaves the set untouched.
+    Each committed transaction folds the email owners it staged into
+    existing_email_owners so later transactions exclude them; a failed
+    transaction rolls back and leaves the map untouched.
 
     Args:
         tenant: The tenant the clusters belong to, named in failure logs.
         import_pass: The import pass the items belong to, named in failure logs.
         items: The pass's per-cluster units of work.
-        committed_email_hashes: Hashes of addresses the tenant's identities
-            already own; grows as transactions commit.
+        existing_email_owners: A map that links the hash of each email attached
+            to the tenant's non-RETIRED identities to the recidiviz_id of
+            the identity that owns it.
+            Grows as transactions commit.
         apply_item: Stages one item's writes; called with the session, the
-            item, committed_email_hashes, and the transaction's staged email
-            hash set.
+            item, existing_email_owners, and the transaction's staged email
+            owner map.
         cluster_id_of: Returns the item's cluster id, named in failure logs.
     """
     for chunk_start in range(0, len(items), _IMPORT_CHUNK_SIZE):
         chunk = items[chunk_start : chunk_start + _IMPORT_CHUNK_SIZE]
-        staged_email_hashes: set[str] = set()
+        email_owners_to_be_added: dict[str, uuid.UUID] = {}
         try:
             with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
                 for item in chunk:
                     apply_item(
-                        session, item, committed_email_hashes, staged_email_hashes
+                        session, item, existing_email_owners, email_owners_to_be_added
                     )
         except Exception:
             logging.exception(
@@ -735,12 +777,12 @@ def _apply_clusters_in_chunks(
                 tenant=tenant,
                 import_pass=import_pass,
                 chunk=chunk,
-                committed_email_hashes=committed_email_hashes,
+                existing_email_owners=existing_email_owners,
                 apply_item=apply_item,
                 cluster_id_of=cluster_id_of,
             )
             continue
-        committed_email_hashes |= staged_email_hashes
+        existing_email_owners |= email_owners_to_be_added
 
 
 def _apply_clusters_individually(
@@ -748,16 +790,20 @@ def _apply_clusters_individually(
     tenant: Tenant,
     import_pass: _ImportPass,
     chunk: list[_ClusterItemT],
-    committed_email_hashes: set[str],
-    apply_item: Callable[[Session, _ClusterItemT, set[str], set[str]], None],
+    existing_email_owners: dict[str, uuid.UUID],
+    apply_item: Callable[
+        [Session, _ClusterItemT, dict[str, uuid.UUID], dict[str, uuid.UUID]], None
+    ],
     cluster_id_of: Callable[[_ClusterItemT], str],
 ) -> None:
     """Applies each item in its own transaction, isolating a failing cluster."""
     for item in chunk:
-        staged_email_hashes: set[str] = set()
+        email_owners_to_be_added: dict[str, uuid.UUID] = {}
         try:
             with SessionFactory.using_database(_IDENTITY_DATABASE_KEY) as session:
-                apply_item(session, item, committed_email_hashes, staged_email_hashes)
+                apply_item(
+                    session, item, existing_email_owners, email_owners_to_be_added
+                )
         except Exception:
             logging.exception(
                 "Failed to apply cluster [%s] in the [%s] pass for tenant [%s]; "
@@ -767,12 +813,13 @@ def _apply_clusters_individually(
                 tenant.value,
             )
             continue
-        committed_email_hashes |= staged_email_hashes
+        existing_email_owners |= email_owners_to_be_added
 
 
 def _clear_tenant_identities(tenant: Tenant) -> None:
     """Deletes the tenant's identities, all of their child rows (including
-    split candidates), the tenant's merge candidates, and its no-merge pairs.
+    split candidates), the tenant's merge and create candidates, and its
+    no-merge pairs.
 
     Runs when an import is processed with should_clear_first, so that the
     create pass alone rebuilds the tenant's identities from its clustering
@@ -780,7 +827,9 @@ def _clear_tenant_identities(tenant: Tenant) -> None:
     regenerates the tenant's recidiviz_ids, so no caller may persist them
     across one. Merge candidates and no-merge pairs reference identity rows the
     clear deletes, so the clear deletes them too — including human-recorded
-    no-merge pairs, one more reason clear-first is temporary.
+    no-merge pairs, one more reason clear-first is temporary. Create candidates
+    name owning identities in their review_context, so they go for the
+    same reason; the run's flagging pass re-files the conflicts that still exist.
 
     The update_attribute_candidates table is left untouched; it stays empty
     until the pass that writes it exists.
@@ -799,6 +848,9 @@ def _clear_tenant_identities(tenant: Tenant) -> None:
         # identity link rows, so the candidate rows themselves can go.
         session.query(schema.MergeCandidate).filter(
             schema.MergeCandidate.tenant == tenant
+        ).delete(synchronize_session=False)
+        session.query(schema.CreateCandidate).filter(
+            schema.CreateCandidate.tenant == tenant
         ).delete(synchronize_session=False)
         session.query(schema.NoMerge).filter(
             or_(

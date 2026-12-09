@@ -16,7 +16,6 @@
 # =============================================================================
 """Builders for an identity's child rows (external ids and attribute values)."""
 import datetime
-import logging
 import uuid
 
 from recidiviz.common import entity_enum_strings
@@ -25,6 +24,7 @@ from recidiviz.common.entity_enum import EntityEnum
 from recidiviz.persistence.database.schema.identity import schema
 from recidiviz.persistence.entity.identity.identity_cluster_entities import (
     IdentityCluster,
+    IdentityClusterEmail,
 )
 from recidiviz.utils.user_hash import normalized_email_hash
 
@@ -72,32 +72,25 @@ def build_attribute_rows(
     *,
     recidiviz_id: uuid.UUID,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
+    emails_to_add: tuple[IdentityClusterEmail, ...],
+    email_owners_to_be_added: dict[str, uuid.UUID],
 ) -> list[schema.IdentityBase]:
-    """Returns one attribute row per cluster value for the given identity.
-    Each returned row is an instance of one of ATTRIBUTE_ROW_TYPES.
+    """Returns the list of attribute rows that represent the given
+    IdentityCluster.
 
-    An email whose address hash is already committed or staged is excluded,
-    since an address is expected to reach at most one person.
-
-    All attribute rows carry source_type EXTERNAL_DATA_SYSTEM because the
-    cluster's values come from the identity ingest pipeline. Canonical selection
-    is trivial while that is the only source type writing to the service, so
-    each single-valued attribute row is marked canonical. A gender, sex, or
-    ethnicity whose value is an internal or external unknown is the one
-    exception, left non-canonical because an unknown is not an authoritative
-    value to surface.
+    All attribute rows are instances of ATTRIBUTE_ROW_TYPES and have
+    source_type equal to EXTERNAL_DATA_SYSTEM because the cluster's values come
+    from the identity ingest pipeline.
 
     Args:
         cluster: The cluster whose values become attribute rows.
         recidiviz_id: The identity the rows belong to.
         now: Timestamp stamped on the attribute rows.
-        committed_email_hashes: Hashes of emails written in prior transactions;
-            read only here.
-        staged_email_hashes: Hashes used earlier in this transaction; this
-            function adds each email it keeps, and the caller folds these into
-            committed_email_hashes once the transaction commits.
+        emails_to_add: The cluster emails to build rows for, deduplicated
+            here by normalized hash.
+        email_owners_to_be_added: A map that links address hashes claimed in
+            the current, not-yet-committed transaction to their owners'
+            recidiviz_ids; each built email is recorded in it.
     """
     rows: list[schema.IdentityBase] = []
     rows.extend(_build_name_rows(cluster, recidiviz_id=recidiviz_id, now=now))
@@ -173,11 +166,10 @@ def build_attribute_rows(
     )
     rows.extend(
         _build_email_rows(
-            cluster,
+            emails_to_add,
             recidiviz_id=recidiviz_id,
             now=now,
-            committed_email_hashes=committed_email_hashes,
-            staged_email_hashes=staged_email_hashes,
+            email_owners_to_be_added=email_owners_to_be_added,
         )
     )
     return rows
@@ -251,33 +243,29 @@ def _is_canonical_attribute_value(value: EntityEnum) -> bool:
 
 
 def _build_email_rows(
-    cluster: IdentityCluster,
+    emails_to_add: tuple[IdentityClusterEmail, ...],
     *,
     recidiviz_id: uuid.UUID,
     now: datetime.datetime,
-    committed_email_hashes: set[str],
-    staged_email_hashes: set[str],
+    email_owners_to_be_added: dict[str, uuid.UUID],
 ) -> list[schema.Email]:
-    """Returns the Email rows for the cluster, excluding already-seen addresses.
+    """Returns one Email row per given email, deduplicated by normalized
+    hash, recording each built address's owner in email_owners_to_be_added.
 
-    See build_attribute_rows for how the two hash sets are used.
+    A cluster can list one address twice: the pipeline dedupes emails on
+    address.upper(), while this hash normalizes with strip().casefold(), so
+    e.g. two spellings differing only in surrounding whitespace arrive as
+    separate entries and hash identically. TODO(OBT-58232): make both use
+    the same rule.
     """
     rows: list[schema.Email] = []
-    for email in cluster.emails:
+    seen_hashes: set[str] = set()
+    for email in emails_to_add:
         address_hash = normalized_email_hash(email.address)
-        if (
-            address_hash in committed_email_hashes
-            or address_hash in staged_email_hashes
-        ):
-            # TODO(OBT-49081): Record this exclusion as a reviewable email
-            # conflict instead of only logging it.
-            logging.warning(
-                "Email on cluster [%s] already belongs to another identity in the "
-                "tenant; excluding it from this identity.",
-                cluster.identity_cluster_id,
-            )
+        if address_hash in seen_hashes:
             continue
-        staged_email_hashes.add(address_hash)
+        seen_hashes.add(address_hash)
+        email_owners_to_be_added[address_hash] = recidiviz_id
         rows.append(
             schema.Email(
                 recidiviz_id=recidiviz_id,

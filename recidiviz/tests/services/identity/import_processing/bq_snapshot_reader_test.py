@@ -195,6 +195,17 @@ class ReadClusterSnapshotsTest(TestCase):
             ),
         )
 
+    def test_returns_snapshots_sorted_regardless_of_row_order(self) -> None:
+        rich = _rich_cluster(Tenant.US_OZ)
+        minimal = _minimal_cluster(Tenant.US_OZ)
+        expected_ids = sorted([rich.identity_cluster_id, minimal.identity_cluster_id])
+
+        for clusters in [(rich, minimal), (minimal, rich)]:
+            snapshots = self._read(_bq_rows(*clusters))
+            self.assertEqual(
+                expected_ids, [s.cluster.identity_cluster_id for s in snapshots]
+            )
+
     def test_empty_snapshot_returns_no_clusters(self) -> None:
         self.assertEqual([], self._read({}))
 
