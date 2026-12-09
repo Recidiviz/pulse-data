@@ -267,18 +267,19 @@ class UsTnSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
     ) -> bool:
         """Close the sentence_serving_period at the latest
         projected_completion_date_max_external when that date is in the past,
-        for TN sentences whose current raw SentenceStatus is NOT 'AC' (Active).
+        for TN sentences whose current raw status is not active.
 
         Why: TN's raw SentenceStatus is unreliable — sentences frequently lack
         a COMPLETED snapshot even after the projected end date has passed,
         leaving the v2 sentence_serving_period open indefinitely. The legacy
         v1 sessions logic coalesced projected_completion_date_max into the
-        effective completion_date only when raw status was not 'AC'; for
-        sentences still raw-marked Active, it kept the serving period open.
-        This delegate method replicates that gating.
+        effective completion_date only when raw status was not active; for
+        sentences still raw-marked active, it kept the serving period open.
+        This delegate method replicates that gating, recognizing active as
+        AC in 1.0 or ACT + CUST in 2.0
 
         Net effect:
-          - Raw status = 'AC' + past projected date → don't fire (matches v1
+          - Raw status active + past projected date → don't fire (matches v1
             keeping the sentence active; person is still considered serving
             per TN raw, often because they're on parole/probation that
             extends past the original projected end).
@@ -289,9 +290,9 @@ class UsTnSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
             TN no longer considers authoritative would undo the work of
             carry-forward; we let the sentence stay open with the carried-
             forward date so it can surface in person_projected_date_sessions.
-          - Raw status non-'AC' (IN, PB, CC, etc.) + past projected date,
+          - Raw status non-active (IN, PB, CC, etc. or non-CUST) + past projected date,
             carry-forward NOT firing → fire (matches v1 closing these stale
-            sentences). Raw 'IN' is already handled via raw COMPLETED
+            sentences). Raw IN/INACT is already handled via raw COMPLETED
             snapshot at ingest, so this method effectively only injects for
             PB/CC/other statuses.
           - Diversion sentences (no CURRENT_SENTENCE_STATUS in metadata) →
@@ -300,9 +301,20 @@ class UsTnSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
         """
         if sentence.sentence_id is None:
             return True
+        sentences_source = self._sentences_source_version(sentence)
         current_raw_status = self._current_sentence_status_raw(sentence)
-        if current_raw_status == "AC":
-            return False
+        current_sentence_type = self._current_sentence_type(sentence)
+        # TODO(TN-3185): remove 1.0 legacy branch
+        if sentences_source == "TOMIS_1_0":
+            if current_raw_status == "AC":
+                return False
+        elif sentences_source == "TOMIS_2_0":
+            # TODO(TN-1945): figure out if we should also be filtering to both ILLINC and
+            # ACT here. right now, we dont think so as this status means that it is likely
+            # that it is being adjudicated in courts and not automatically closed
+            if current_raw_status == "ACT" and current_sentence_type == "CUST":
+                return False
+
         if self.should_carry_forward_projected_dates(
             sentence
         ) and self._latest_length_has_null_projected_date(sentence):
@@ -332,10 +344,13 @@ class UsTnSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
         """Returns the CURRENT_SENTENCE_STATUS value stored in this sentence's
         sentence_metadata JSON dict, or None if not present.
 
-        Populated by `us_tn_sentence_and_charge.yaml` from the latest known
-        raw SentenceStatus value for non-diversion sentences. Diversion
-        sentences don't carry this field; for them the method returns None
-        and past-date hygiene fires as a fallback.
+        Populated by us_tn_sentence_and_charge.yaml (from the latest known
+        raw SentenceStatus) and us_tn_sentence_and_charge_v2.yaml (from
+        SC_SENTENCESTATUSCHANGE.SENTENCESTATUS) for non-diversion sentences; the two
+        sources use different raw status vocabularies.
+
+        Diversion sentences don't carry this field; for them the method
+        returns None and past-date hygiene fires as a fallback.
         """
         if sentence.sentence_metadata is None:
             return None
@@ -346,6 +361,41 @@ class UsTnSentenceNormalizationDelegate(StateSpecificSentenceNormalizationDelega
         if not isinstance(metadata, dict):
             return None
         value = metadata.get("CURRENT_SENTENCE_STATUS")
+        return value if isinstance(value, str) else None
+
+    @staticmethod
+    def _sentences_source_version(sentence: StateSentence) -> str | None:
+        """Returns the sentences version value stored in this sentence's
+        sentence_metadata JSON dict, or None if not present.
+        """
+        if sentence.sentence_metadata is None:
+            return None
+        try:
+            metadata = json.loads(sentence.sentence_metadata)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(metadata, dict):
+            return None
+        value = metadata.get("SENTENCES_SOURCE_VERSION")
+        return value if isinstance(value, str) else None
+
+    @staticmethod
+    def _current_sentence_type(sentence: StateSentence) -> str | None:
+        """Returns the SC_CURRENT_SENTENCE_TYPE value stored in this sentence's
+        sentence_metadata JSON dict, or None if not present.
+
+        Populated by us_tn_sentence_and_charge_v2.yaml from
+        SC_SENTENCE.SENTENCE_TYPE
+        """
+        if sentence.sentence_metadata is None:
+            return None
+        try:
+            metadata = json.loads(sentence.sentence_metadata)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(metadata, dict):
+            return None
+        value = metadata.get("SC_CURRENT_SENTENCE_TYPE")
         return value if isinstance(value, str) else None
 
     def update_sentence_status_snapshot(

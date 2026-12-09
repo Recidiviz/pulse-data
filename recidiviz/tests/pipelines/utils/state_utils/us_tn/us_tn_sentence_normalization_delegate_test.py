@@ -659,7 +659,7 @@ class TestUsTnSentenceNormalizationDelegate(unittest.TestCase):
 
     # ---- Past-date hygiene ----
 
-    def test_close_serving_at_passed_projected_date_fires_for_non_ac_status(
+    def test_close_serving_at_passed_projected_date_fires_for_non_ac_status_tomis_1_0(
         self,
     ) -> None:
         """Past-date hygiene fires when sentence_metadata's
@@ -672,7 +672,12 @@ class TestUsTnSentenceNormalizationDelegate(unittest.TestCase):
             sentence_lengths=[
                 self._build_length(date(2020, 1, 1), date(2024, 1, 1)),
             ],
-            sentence_metadata=json.dumps({"CURRENT_SENTENCE_STATUS": "PB"}),
+            sentence_metadata=json.dumps(
+                {
+                    "CURRENT_SENTENCE_STATUS": "PB",
+                    "SENTENCES_SOURCE_VERSION": "TOMIS_1_0",
+                }
+            ),
         )
         delegate = UsTnSentenceNormalizationDelegate(
             incarceration_periods=[],
@@ -683,7 +688,37 @@ class TestUsTnSentenceNormalizationDelegate(unittest.TestCase):
             delegate.close_serving_period_at_passed_projected_date(sentence)
         )
 
-    def test_close_serving_at_passed_projected_date_skipped_for_ac_status(
+    def test_close_serving_at_passed_projected_date_fires_for_non_act_status_tomis_2_0(
+        self,
+    ) -> None:
+        """Past-date hygiene fires when sentence_metadata's
+        CURRENT_SENTENCE_STATUS is not 'AC' (e.g., PB for probation)."""
+        sp = self._build_supervision_period(date(2020, 1, 1), None)
+        sentence = self._build_sentence(
+            1,
+            [self._build_status(StateSentenceStatus.SERVING, date(2020, 1, 1))],
+            imposed_date=date(2020, 1, 1),
+            sentence_lengths=[
+                self._build_length(date(2020, 1, 1), date(2024, 1, 1)),
+            ],
+            sentence_metadata=json.dumps(
+                {
+                    "CURRENT_SENTENCE_STATUS": "ACT",
+                    "SENTENCES_SOURCE_VERSION": "TOMIS_2_0",
+                    "SC_CURRENT_SENTENCE_TYPE": "PROB",
+                }
+            ),
+        )
+        delegate = UsTnSentenceNormalizationDelegate(
+            incarceration_periods=[],
+            supervision_periods=[sp],
+            sentences=[sentence],
+        )
+        self.assertTrue(
+            delegate.close_serving_period_at_passed_projected_date(sentence)
+        )
+
+    def test_close_serving_at_passed_projected_date_skipped_for_ac_status_tomis_1_0(
         self,
     ) -> None:
         """Past-date hygiene is gated off for sentences whose current raw
@@ -701,7 +736,47 @@ class TestUsTnSentenceNormalizationDelegate(unittest.TestCase):
             sentence_lengths=[
                 self._build_length(date(2020, 1, 1), date(2024, 1, 1)),
             ],
-            sentence_metadata=json.dumps({"CURRENT_SENTENCE_STATUS": "AC"}),
+            sentence_metadata=json.dumps(
+                {
+                    "CURRENT_SENTENCE_STATUS": "AC",
+                    "SENTENCES_SOURCE_VERSION": "TOMIS_1_0",
+                }
+            ),
+        )
+        delegate = UsTnSentenceNormalizationDelegate(
+            incarceration_periods=[],
+            supervision_periods=[sp],
+            sentences=[sentence],
+        )
+        self.assertFalse(
+            delegate.close_serving_period_at_passed_projected_date(sentence)
+        )
+
+    def test_close_serving_at_passed_projected_date_skipped_for_act_status(
+        self,
+    ) -> None:
+        """Past-date hygiene is gated off for sentences whose current raw
+        SentenceStatus is 'AC' (Active). This matches v1's behavior — for
+        sentences TN still considers Active, v1 keeps them open in
+        projected_date_spans even past the projected end. Common case:
+        person paroled into a probation tail; raw status stays AC and the
+        sentence is operationally still being served past the original
+        projected end."""
+        sp = self._build_supervision_period(date(2020, 1, 1), None)
+        sentence = self._build_sentence(
+            1,
+            [self._build_status(StateSentenceStatus.SERVING, date(2020, 1, 1))],
+            imposed_date=date(2020, 1, 1),
+            sentence_lengths=[
+                self._build_length(date(2020, 1, 1), date(2024, 1, 1)),
+            ],
+            sentence_metadata=json.dumps(
+                {
+                    "CURRENT_SENTENCE_STATUS": "ACT",
+                    "SENTENCES_SOURCE_VERSION": "TOMIS_2_0",
+                    "SC_CURRENT_SENTENCE_TYPE": "CUST",
+                }
+            ),
         )
         delegate = UsTnSentenceNormalizationDelegate(
             incarceration_periods=[],

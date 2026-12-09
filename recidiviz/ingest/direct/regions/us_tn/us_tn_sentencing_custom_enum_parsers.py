@@ -51,6 +51,7 @@ class TnSentencedTo(Enum):
     COMMUNITY_CORRECTIONS = "CC"
     LOCAL_JAIL = "LJ"
     WORKHOUSE = "WK"  # Workhouse is a jail for short sentences.
+    COUNTY_JAIL = "CJ"  # TOMIS 2.0 (MiCase) only; never appears in TOMIS 1.0 data.
 
     @classmethod
     def from_raw_text(cls, raw_text: str) -> Optional["TnSentencedTo"]:

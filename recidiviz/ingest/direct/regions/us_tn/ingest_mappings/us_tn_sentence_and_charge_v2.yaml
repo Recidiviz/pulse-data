@@ -1,0 +1,200 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in
+# `view_sentence_and_charge_v2` (MiCase / TOMIS 2.0 source tables) to the same
+# StateSentence/StateChargeV2 fields as `us_tn_sentence_and_charge.yaml` (TOMIS 1.0).
+manifest_language: 1.0.0
+# Runs in tests/local only until this view is deliberately promoted to staging/production.
+launch_env:
+  $env: feature__tomis_2_0_enabled
+input_columns:
+  # Stable PK for the sentence itself -- replaces the five-column composite key
+  # TOMIS 1.0 needed, so it doubles as the external_id for both StateSentence and
+  # StateChargeV2 below.
+  SENTENCEID: STRING
+
+  PERSON_ID: STRING
+  OffenderID: STRING
+
+  # Legacy composite key. SENTENCEID is the real external_id now; these are only used
+  # to reconstruct the TOMIS 1.0 external_id into sentence_metadata for validation.
+  ConvictionCounty: STRING
+  CaseYear: STRING
+  CaseNumber: STRING
+  CountNumber: STRING
+
+  # StateSentence information
+  SentenceImposedDate: DATE
+  OriginalSentenceImposedDate: DATE
+  IMPOSED_SENTENCE_TYPE: STRING
+  CURRENT_SENTENCE_TYPE: STRING
+  lifetime_flag: STRING
+  LifePrisonFlag: STRING
+  CslFlag: STRING
+  ConditionsText: STRING
+  earliest_known_sentenced_to: STRING
+  current_sentenced_to: STRING
+  earliest_known_sentence_to_cc: STRING
+  current_sentence_to_cc: STRING
+  current_sentence_status: STRING
+  PARENT_SENTENCEID_ARRAY: STRING
+  EFFECTIVEDATEOFSENTENCE: DATE
+  terminating_status_date: DATE
+
+  # StateChargeV2 information
+  OffenseDate: DATE
+  ConvictionOffense: STRING
+  CRIME_TYPE: STRING
+  CONVICTION_CLASS: STRING
+  VIOLENCE_FLAG: STRING
+  SEX_OFFENSE_FLAG: STRING
+  OFFENSE_DESCRIPTION: STRING
+  JUDICIAL_DISTRICT: STRING
+
+unused_columns:
+  # might be useful for sentence imposed type later on, not clear that they are needed now
+  - current_sentenced_to
+  - current_sentence_to_cc
+  - earliest_known_sentence_to_cc
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: PERSON_ID
+          id_type: $literal("US_TN_PERSON_ID")
+      - $conditional:
+          - $if:
+              $not_null: OffenderID
+            $then:
+              StatePersonExternalId:
+                external_id: OffenderID
+                id_type: $literal("US_TN_DOC")
+    sentences:
+      - StateSentence:
+          external_id: SENTENCEID
+          # TODO(TN-2078): SC_SENTENCE.SENTENCE_TYPE maps directly to StateSentenceType
+          # for PROB/SPLT/COMM; only CUST needs earliest_known_sentenced_to to
+          # disambiguate STATE_PRISON vs COUNTY_JAIL. Confirmed 2026-11-30 at 97.19%
+          # match vs. deployed v1 (full population). Remaining gaps: PROBATION-coded
+          # legacy sentences where SENTENCE_TYPE is CUST and earliest_known_sentenced_to
+          # doesn't flag jail/workhouse (16,583 sentences), and the same
+          # STATE_PRISON <-> COUNTY_JAIL confusion as before (~9,628 sentences).
+          sentence_type:
+            $conditional:
+              - $if:
+                  $equal:
+                    - IMPOSED_SENTENCE_TYPE
+                    - $literal("PROB")
+                $then: $literal_enum(StateSentenceType.PROBATION)
+              - $else_if:
+                  $equal:
+                    - IMPOSED_SENTENCE_TYPE
+                    - $literal("SPLT")
+                $then: $literal_enum(StateSentenceType.SPLIT)
+              - $else_if:
+                  $equal:
+                    - IMPOSED_SENTENCE_TYPE
+                    - $literal("COMM")
+                $then: $literal_enum(StateSentenceType.COMMUNITY_CORRECTIONS)
+              - $else_if:
+                  $equal:
+                    - IMPOSED_SENTENCE_TYPE
+                    - $literal("CUST")
+                $then:
+                  $conditional:
+                    - $if:
+                        $in:
+                          $value: earliest_known_sentenced_to
+                          $options:
+                            - $literal("LJ")
+                            - $literal("WK")
+                            - $literal("CJ")
+                      $then: $literal_enum(StateSentenceType.COUNTY_JAIL)
+                    - $else: $literal_enum(StateSentenceType.STATE_PRISON)
+              - $else: $literal_enum(StateSentenceType.INTERNAL_UNKNOWN)
+          imposed_date: SentenceImposedDate
+          current_state_provided_start_date: EFFECTIVEDATEOFSENTENCE
+          county_code: ConvictionCounty
+          sentencing_authority: $literal_enum(StateSentencingAuthority.COUNTY)
+          conditions: ConditionsText
+          # SENTENCE_SOURCE tags these as originating from SC_SENTENCE so downstream
+          # consumers can distinguish them from other TN sentence types.
+          # SENTENCE_IMPOSED_DATE preserves the original SC_SENTENCE.SENTENCE_IMPOSED_DATE,
+          # since imposed_date may fall back to ALT_SENTENCE_IMPOSED_DATE above. CSL_FLAG
+          # and Life_Prison_Flag capture TN-specific concepts not represented by other
+          # StateSentence fields. CASE_NUMBER is stored for consumers that read it
+          # directly from sentence_metadata, matching the TOMIS 1.0 mapping's convention.
+          # TOMIS1_SENTENCE_EXTERNAL_ID reconstructs us_tn_sentence_and_charge.yaml's
+          # (TOMIS 1.0) StateSentence.external_id for the same real-world sentence, so a
+          # validator can join a TOMIS 2.0 sentence straight to its TOMIS 1.0 counterpart
+          # without re-deriving the composite key itself.
+          sentence_metadata:
+            $normalized_values_json_dict:
+              SENTENCE_SOURCE: $literal("SENTENCE")
+              SENTENCES_SOURCE_VERSION: $literal("TOMIS_2_0")
+              SENTENCE_IMPOSED_DATE: OriginalSentenceImposedDate
+              CSL_FLAG: CslFlag
+              Life_Prison_Flag: LifePrisonFlag
+              CASE_NUMBER: CaseNumber
+              CURRENT_SENTENCE_STATUS: current_sentence_status
+              SC_CURRENT_SENTENCE_TYPE: CURRENT_SENTENCE_TYPE
+              TOMIS1_SENTENCE_EXTERNAL_ID:
+                $concat:
+                  $separator: "@@"
+                  $values:
+                    - OffenderID
+                    - ConvictionCounty
+                    - CaseYear
+                    - CaseNumber
+                    - CountNumber
+          is_life:
+            # lifetime_flag resolves from either LOOKUPS (LIFE_OR_DEATH category, codes
+            # LTN/WTN/HBT/MTN/DTN -- MiCase's own vocabulary, not the legacy TOMIS 1.0
+            # single-letter codes) or COMMUNITYSUPERVISIONFORLIFE (a plain Y/N flag;
+            # legacy's "R" variant has no MiCase equivalent).
+            $in:
+              $value: lifetime_flag
+              $options:
+                - $literal("LTN") # Life
+                - $literal("HBT") # Habitual, an old value equivalent to life
+                - $literal("WTN") # Life without parole
+                - $literal("Y") # Lifetime supervision
+                - $literal("R") # Lifetime supervision variant
+          is_capital_punishment:
+            $equal:
+              - lifetime_flag
+              - $literal("DTN")
+          parent_sentence_external_id_array: PARENT_SENTENCEID_ARRAY
+          sentence_status_snapshots:
+            - $conditional:
+                - $if:
+                    $not_null: terminating_status_date
+                  $then:
+                    StateSentenceStatusSnapshot:
+                      status_update_datetime: terminating_status_date
+                      status: $literal_enum(StateSentenceStatus.COMPLETED)
+          charges:
+            - StateChargeV2:
+                external_id: SENTENCEID
+                status: $literal_enum(StateChargeV2Status.CONVICTED)
+                offense_date: OffenseDate
+                county_code: ConvictionCounty
+                statute: ConvictionOffense
+                description: OFFENSE_DESCRIPTION
+                classification_type:
+                  $enum_mapping:
+                    $raw_text: CRIME_TYPE
+                    $mappings:
+                      StateChargeV2ClassificationType.FELONY:
+                        - Felony
+                      StateChargeV2ClassificationType.MISDEMEANOR:
+                        - Misdemeanor
+                classification_subtype: CONVICTION_CLASS
+                is_violent:
+                  $equal:
+                    - VIOLENCE_FLAG
+                    - $literal("Y")
+                is_sex_offense:
+                  $equal:
+                    - SEX_OFFENSE_FLAG
+                    - $literal("Y")
+                judicial_district_code: JUDICIAL_DISTRICT

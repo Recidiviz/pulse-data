@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in
+# `view_sentence_length_v2` (MiCase / TOMIS 2.0 source tables) to the same
+# StateSentenceLength shape as `us_tn_sentence_length.yaml` (TOMIS 1.0).
+manifest_language: 1.0.0
+launch_env:
+  $env: feature__tomis_2_0_enabled
+input_columns:
+  SENTENCEID: STRING
+
+  # Person identity, resolved the same way as
+  # view_sentence_and_charge_v2.yaml's matching columns, so the two views'
+  # StatePerson subtrees merge under the same person.
+  PERSON_ID: STRING
+  OffenderID: STRING
+
+  LastUpdateDate: DATE
+  ReleaseEligibilityDate: DATE
+  EarliestPossibleReleaseDate: DATE
+  ExpirationDate: DATE
+
+  # ENGINE, LEGACY, or MANUAL -- which of view_sentence_length_v2's three
+  # source branches this row came from. Not mapped onto StateSentenceLength
+  # (no metadata field exists there), but queryable directly against this
+  # view's materialized results for downstream filtering.
+  Source: STRING
+
+unused_columns:
+  - Source
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: PERSON_ID
+          id_type: $literal("US_TN_PERSON_ID")
+      - $conditional:
+          - $if:
+              $not_null: OffenderID
+            $then:
+              StatePersonExternalId:
+                external_id: OffenderID
+                id_type: $literal("US_TN_DOC")
+    sentences:
+      - StateSentence:
+          external_id: SENTENCEID
+          sentence_lengths:
+            - StateSentenceLength:
+                length_update_datetime: LastUpdateDate
+                # All of these can change over time and can be null.
+                parole_eligibility_date_external: ReleaseEligibilityDate
+                projected_completion_date_min_external: EarliestPossibleReleaseDate
+                projected_completion_date_max_external: ExpirationDate

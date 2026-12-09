@@ -50,6 +50,6 @@ US_TN_INGEST_VIEW_MIGRATION_PAIRS: dict[str, list[str] | None] = {
     "drug_screen": None,
     "isc_sentence": ["isc_sentence_v2"],
     "isc_sentence_length": ["isc_sentence_length_v2"],
-    "sentence_and_charge": None,
-    "sentence_length": None,
+    "sentence_and_charge": ["sentence_and_charge_v2"],
+    "sentence_length": ["sentence_length_v2"],
 }
