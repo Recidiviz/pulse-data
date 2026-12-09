@@ -35,6 +35,29 @@ input_columns:
   Trustee_Question11: STRING
   Trustee_Question12: STRING
   Trustee_Question13: STRING
+  TrusteeFormVersion: STRING
+  Trustee_Has10YearsOrLessRemaining: STRING
+  Trustee_NotConvictedOfFirstDegreeMurder: STRING
+  Trustee_NotServingForSexualOffense: STRING
+  Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody: STRING
+  Trustee_NotOnClinicalAlertStatus: STRING
+  Trustee_NotOnLevelOfCare3Or4Or5: STRING
+  Trustee_NoViolentFelonyConvictionPast5YearsIncarceration: STRING
+  Trustee_NoEscapeFromMediumCloseMaxPast10Years: STRING
+  Trustee_NoEscapeFromLowTrusteePast5Years: STRING
+  Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years: STRING
+  Trustee_NoDetainersOrWarrants: STRING
+  Trustee_NoPendingFelonyCharges: STRING
+  Trustee_NoPendingImmigrationActions: STRING
+  Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo: STRING
+  Trustee_NotScoredHighForViolence: STRING
+  Trustee_Has7YearsOrLessRemaining: STRING
+  TrusteeOutcome: STRING
+  TrusteeAnnexOutcome: STRING
+  Warden_TrusteeApproved: STRING
+  Warden_AnnexApproved: STRING
+  ContractMonitor_TrusteeApproved: STRING
+  AC_TrusteeApproved: STRING
   DateOfApprovalAndEntry_CAF: STRING
   DateOfApprovalAndEntry_Trustee: STRING
   CounselorRecommendedOverride: STRING
@@ -167,6 +190,29 @@ output:
               Trustee_Question11: Trustee_Question11
               Trustee_Question12: Trustee_Question12
               Trustee_Question13: Trustee_Question13
+              TrusteeFormVersion: TrusteeFormVersion
+              Trustee_Has10YearsOrLessRemaining: Trustee_Has10YearsOrLessRemaining
+              Trustee_NotConvictedOfFirstDegreeMurder: Trustee_NotConvictedOfFirstDegreeMurder
+              Trustee_NotServingForSexualOffense: Trustee_NotServingForSexualOffense
+              Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody: Trustee_NotConvictedOfViolentOffenseOr12MonthsInCustody
+              Trustee_NotOnClinicalAlertStatus: Trustee_NotOnClinicalAlertStatus
+              Trustee_NotOnLevelOfCare3Or4Or5: Trustee_NotOnLevelOfCare3Or4Or5
+              Trustee_NoViolentFelonyConvictionPast5YearsIncarceration: Trustee_NoViolentFelonyConvictionPast5YearsIncarceration
+              Trustee_NoEscapeFromMediumCloseMaxPast10Years: Trustee_NoEscapeFromMediumCloseMaxPast10Years
+              Trustee_NoEscapeFromLowTrusteePast5Years: Trustee_NoEscapeFromLowTrusteePast5Years
+              Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years: Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryLast5Years
+              Trustee_NoDetainersOrWarrants: Trustee_NoDetainersOrWarrants
+              Trustee_NoPendingFelonyCharges: Trustee_NoPendingFelonyCharges
+              Trustee_NoPendingImmigrationActions: Trustee_NoPendingImmigrationActions
+              Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo: Trustee_NoAssaultiveDisciplinaryWithSeriousInjuryOver5YearsAgo
+              Trustee_NotScoredHighForViolence: Trustee_NotScoredHighForViolence
+              Trustee_Has7YearsOrLessRemaining: Trustee_Has7YearsOrLessRemaining
+              TrusteeOutcome: TrusteeOutcome
+              TrusteeAnnexOutcome: TrusteeAnnexOutcome
+              Warden_TrusteeApproved: Warden_TrusteeApproved
+              Warden_AnnexApproved: Warden_AnnexApproved
+              ContractMonitor_TrusteeApproved: ContractMonitor_TrusteeApproved
+              AC_TrusteeApproved: AC_TrusteeApproved
               DateOfApprovalAndEntry_CAF: DateOfApprovalAndEntry_CAF
               DateOfApprovalAndEntry_Trustee: DateOfApprovalAndEntry_Trustee
               CounselorRecommendedOverride: CounselorRecommendedOverride
