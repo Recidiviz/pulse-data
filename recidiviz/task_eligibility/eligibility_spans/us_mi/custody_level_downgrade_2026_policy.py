@@ -21,7 +21,9 @@ from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.candidate_populations.general import (
     incarceration_population_state_prison_exclude_safekeeping,
 )
-from recidiviz.task_eligibility.completion_events.general import custody_level_downgrade
+from recidiviz.task_eligibility.completion_events.state_specific.us_mi import (
+    custody_level_downgrade_2026_policy,
+)
 from recidiviz.task_eligibility.criteria.general import (
     in_state_prison_custody_at_least_4_months,
 )
@@ -77,8 +79,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         custody_level_higher_than_recommended_2026_policy.VIEW_BUILDER,
         US_MI_NO_WAIVER_OR_BEDSPACE_WAIVER_ABOVE_RECOMMENDED_CRITERIA_VIEW_BUILDER,
     ],
-    # TODO(MI-7429): Replace with a US_MI-specific completion event for the 2026 policy.
-    completion_event_builder=custody_level_downgrade.VIEW_BUILDER,
+    completion_event_builder=custody_level_downgrade_2026_policy.VIEW_BUILDER,
 )
 
 if __name__ == "__main__":

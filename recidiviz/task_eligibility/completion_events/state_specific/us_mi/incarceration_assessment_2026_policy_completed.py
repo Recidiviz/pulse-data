@@ -18,16 +18,15 @@
 occurred for someone in Michigan, under the 2026 classification policy. Someone's first
 classification in a state prison custody stay also counts once they have been in the
 stay at least 4 months, since by then they are due for an annual classification review
-rather than an initial one.
-
-TODO(MI-7750): This currently marks every non-intake classification decision as an
-event under the 2026 policy, since MI's classification data doesn't yet distinguish
-which policy version a decision was made under (unlike TN, whose equivalent completion
-event additionally filters on assessment_type = "RCAF" to isolate 2026-policy
-reclassification decisions). Add an equivalent filter here once MI's data supports it,
-so this doesn't fire for pre-2026-policy reclassifications. Same root cause as the
-identical caveat on incarceration_intake_assessment_2026_policy_completed.py.
+rather than an initial one. Only screens finalized in the Recidiviz Workflows tool
+(initial_2026_policy and review_2026_policy) count, since those are the screens made
+under the 2026 policy. Initial screens are included because a first classification
+after 4 months completes the annual review.
 """
+from recidiviz.calculator.query.state.views.classification.classification_assessment_events.us_mi import (
+    initial_2026_policy,
+    review_2026_policy,
+)
 from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.criteria.general.in_state_prison_custody_at_least_4_months import (
     MIN_MONTHS_IN_STATE_PRISON_CUSTODY,
@@ -47,6 +46,11 @@ VIEW_BUILDER: StateSpecificTaskCompletionEventBigQueryViewBuilder = non_intake_c
     # The initial classification review ends once someone reaches this many months
     # in custody (see initial_classification_review_2026_policy).
     intake_window_months=MIN_MONTHS_IN_STATE_PRISON_CUSTODY,
+    additional_where_clause=(
+        "c.assessment_instrument IN ("
+        f"'{initial_2026_policy.VIEW_BUILDER.assessment_instrument}', "
+        f"'{review_2026_policy.VIEW_BUILDER.assessment_instrument}')"
+    ),
 )
 
 if __name__ == "__main__":

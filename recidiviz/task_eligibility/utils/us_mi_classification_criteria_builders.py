@@ -26,13 +26,19 @@ from recidiviz.calculator.query.state.views.analyst_data.us_mi.us_mi_state_priso
     US_MI_STATE_PRISON_SECURITY_ASSESSMENT_SPANS_VIEW_BUILDER,
     us_mi_state_prison_assessment_spans_query,
 )
+from recidiviz.calculator.query.state.views.classification.all_classification_assessment_events import (
+    state_classification_assessment_events_query,
+)
+from recidiviz.calculator.query.state.views.classification.classification_assessment_events.us_mi import (
+    initial_2026_policy,
+    review_2026_policy,
+)
 from recidiviz.calculator.query.state.views.classification.recommended_classification_spans_big_query_view_builder import (
     RECOMMENDED_CUSTODY_LEVEL_COLUMN_NAME,
     CustodyLevelVsRecommended,
     RecommendedClassificationSpansBigQueryViewBuilder,
 )
 from recidiviz.common.constants.states import StateCode
-from recidiviz.ingest.views.dataset_config import NORMALIZED_STATE_DATASET
 from recidiviz.task_eligibility.reasons_field import ReasonsField
 from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
     StateSpecificTaskCriteriaBigQueryViewBuilder,
@@ -41,16 +47,6 @@ from recidiviz.task_eligibility.utils.us_mi_query_fragments import (
     custody_level_to_security_level_val_clause,
 )
 from recidiviz.utils.string_formatting import fix_indent
-
-# TODO(MI-7750): Once MI's classification data distinguishes which policy version an
-# assessment was made under, read 2026 policy assessments from the US_MI classification
-# assessment event views (state_classification_assessment_events_query) instead of
-# state_assessment, and drop these placeholder values. No ingested assessment has these
-# subtypes yet, so criteria built on them are currently never met.
-_2026_POLICY_ASSESSMENT_SUBTYPES = [
-    "INITIAL_2026_POLICY",
-    "REASSESSMENT_2026_POLICY",
-]
 
 
 def _true_level_vs_recommended_operator(comparison: CustodyLevelVsRecommended) -> str:
@@ -191,20 +187,22 @@ def has_2026_policy_assessment_in_state_prison_custody_criteria_view_builder(
         lookback_months: How many months a 2026 policy assessment keeps the criteria
             met, or None to keep it met for the rest of the stay.
     """
-    subtypes_clause = ", ".join(f"'{s}'" for s in _2026_POLICY_ASSESSMENT_SUBTYPES)
+    instruments_str = ", ".join(
+        f"'{view_builder.assessment_instrument}'"
+        for view_builder in [
+            initial_2026_policy.VIEW_BUILDER,
+            review_2026_policy.VIEW_BUILDER,
+        ]
+    )
     policy_2026_assessments_query = f"""
 SELECT DISTINCT
     state_code,
     person_id,
     assessment_date,
-FROM `{{project_id}}.{{normalized_state_dataset}}.state_assessment`
-WHERE state_code = 'US_MI'
-    AND assessment_type = 'MI_SECURITY_CLASS'
-    AND assessment_date IS NOT NULL
---  AND assessment_subtype IN ({subtypes_clause})
--- TODO(MI-7750): Once we add enums for _2026_POLICY_ASSESSMENT_SUBTYPES, pull from those instead of the below
-    AND assessment_subtype IN ('INITIAL', 'REASSESSMENT')
-    AND assessment_subtype_raw_text IN ('INITIAL', 'ANNUAL', 'SPECIAL_CUSTODY_LEVEL_UPGRADE', 'CUSTODY_LEVEL_DOWNGRADE')
+FROM (
+{fix_indent(state_classification_assessment_events_query(state_code=StateCode.US_MI), indent_level=4)}
+)
+WHERE assessment_instrument IN ({instruments_str})
 """
     query_template = f"""
     WITH assessment_spans AS (
@@ -234,7 +232,6 @@ WHERE state_code = 'US_MI'
         criteria_name=criteria_name,
         description=description,
         criteria_spans_query_template=query_template,
-        normalized_state_dataset=NORMALIZED_STATE_DATASET,
         meets_criteria_default=False,
         reasons_fields=[
             ReasonsField(

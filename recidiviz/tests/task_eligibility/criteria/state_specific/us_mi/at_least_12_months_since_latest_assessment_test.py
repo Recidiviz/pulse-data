@@ -39,6 +39,14 @@ _REVIEW_ASSESSMENTS_ADDRESS = BigQueryAddress(
     dataset_id="classification_assessment_events_us_mi",
     table_id="review_materialized",
 )
+_INITIAL_2026_POLICY_ASSESSMENTS_ADDRESS = BigQueryAddress(
+    dataset_id="classification_assessment_events_us_mi",
+    table_id="initial_2026_policy_materialized",
+)
+_REVIEW_2026_POLICY_ASSESSMENTS_ADDRESS = BigQueryAddress(
+    dataset_id="classification_assessment_events_us_mi",
+    table_id="review_2026_policy_materialized",
+)
 _ASSESSMENT_EVENTS_SCHEMA = [
     column.as_schema_field() for column in classification_assessment_event_schema()
 ]
@@ -65,11 +73,19 @@ class TestAtLeast12MonthsSinceLatestAssessment(BigQueryEmulatorTestCase):
             {
                 _INITIAL_ASSESSMENTS_ADDRESS,
                 _REVIEW_ASSESSMENTS_ADDRESS,
+                _INITIAL_2026_POLICY_ASSESSMENTS_ADDRESS,
+                _REVIEW_2026_POLICY_ASSESSMENTS_ADDRESS,
                 _CUSTODIAL_AUTHORITY_SESSIONS_ADDRESS,
             },
         )
         self.create_mock_table(_INITIAL_ASSESSMENTS_ADDRESS, _ASSESSMENT_EVENTS_SCHEMA)
         self.create_mock_table(_REVIEW_ASSESSMENTS_ADDRESS, _ASSESSMENT_EVENTS_SCHEMA)
+        self.create_mock_table(
+            _INITIAL_2026_POLICY_ASSESSMENTS_ADDRESS, _ASSESSMENT_EVENTS_SCHEMA
+        )
+        self.create_mock_table(
+            _REVIEW_2026_POLICY_ASSESSMENTS_ADDRESS, _ASSESSMENT_EVENTS_SCHEMA
+        )
         self.create_mock_table(
             _CUSTODIAL_AUTHORITY_SESSIONS_ADDRESS, _CUSTODIAL_AUTHORITY_SESSIONS_SCHEMA
         )

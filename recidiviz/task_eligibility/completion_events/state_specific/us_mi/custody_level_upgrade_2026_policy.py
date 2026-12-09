@@ -14,43 +14,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Defines a view that shows all custody level upgrade events, specifically for upgrades
-happening under the new 2026 classification policy in MI.
+"""Defines a view that shows custody level upgrades in MI made under the 2026
+classification policy, dated on the security screen that led to them. A screen counts
+when it was finalized in the Recidiviz Workflows tool, is the resident's latest screen
+before an upgrade, and came no more than 45 days before that upgrade.
 """
-from recidiviz.calculator.query.state import dataset_config
-from recidiviz.common.constants.states import StateCode
 from recidiviz.task_eligibility.task_completion_event_big_query_view_builder import (
     StateSpecificTaskCompletionEventBigQueryViewBuilder,
     TaskCompletionEventType,
 )
+from recidiviz.task_eligibility.utils.us_mi_classification_completion_event_builders import (
+    custody_level_change_2026_policy_completed_view_builder,
+)
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 
-# TODO(MI-7750): This currently marks every CLU as an event under the 2026 policy,
-# since MI's classification data doesn't yet distinguish which policy version a
-# decision was made under (unlike TN, whose equivalent completion event additionally
-# filters on assessment_type = "RCAF" to isolate 2026-policy reclassification
-# decisions). Add an equivalent filter here once MI's data supports it, so this
-# doesn't fire for pre-2026-policy reclassifications.
-_QUERY_TEMPLATE = """
-SELECT
-    state_code,
-    person_id,
-    start_date AS completion_event_date,
-FROM
-    `{project_id}.{sessions_dataset}.custody_level_sessions_materialized`
-WHERE
-    state_code = "US_MI"
-    AND custody_upgrade = 1
-"""
-
 VIEW_BUILDER: StateSpecificTaskCompletionEventBigQueryViewBuilder = (
-    StateSpecificTaskCompletionEventBigQueryViewBuilder(
-        state_code=StateCode.US_MI,
-        completion_event_type=TaskCompletionEventType.CUSTODY_LEVEL_UPGRADE_2026_POLICY,
+    custody_level_change_2026_policy_completed_view_builder(
         description=__doc__,
-        completion_event_query_template=_QUERY_TEMPLATE,
-        sessions_dataset=dataset_config.SESSIONS_DATASET,
+        completion_event_type=TaskCompletionEventType.CUSTODY_LEVEL_UPGRADE_2026_POLICY,
+        custody_change_column="custody_upgrade",
     )
 )
 
