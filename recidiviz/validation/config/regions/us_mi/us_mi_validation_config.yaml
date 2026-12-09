@@ -77,6 +77,19 @@ num_allowed_rows_overrides:
       As of 7/12/24, failing at 1379 rows because we fixed the sorting coming out of normalization (which had previous led to some failing rows not being flagged).
       No immediate impact because the most recent row it's failing for is a period from 2020, and our tools don't use data that far back.
       TODO(#26444)
+  - validation_name: unidentified_supervision_officer_supervisors
+    hard_num_allowed_rows_override: 1
+    override_reason:
+      As of 12/9/26, 1 failing row, the supervisor of an Interstate Compact Unit team.
+      This team has always supervised only interstate clients, but OMNI does not mark
+      them as interstate. Before the 10/22/26 COMS cutover, their periods came in as
+      in-state parole at INGHAM/LANSING/CENTRAL OFFICE, so the officers built up active
+      caseloads and still qualify for include_in_outcomes in the trailing 12-month
+      period. COMS correctly maps the Interstate Compact Unit to custodial authority
+      OTHER_STATE, so the officers now have no active caseload and the supervisor is
+      not flagged as a supervision officer supervisor. No product impact, since these
+      officers do not appear under any supervisor on the supervisor homepage. This
+      should clear once the pre-cutover caseload ages out of the 12-month window.
   - validation_name: officer_monthly_usage_report_actions_without_logins
     hard_num_allowed_rows_override: 10
     override_reason: Will be resolved with the Polaris segment ad blocker work around
