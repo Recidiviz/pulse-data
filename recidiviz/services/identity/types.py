@@ -230,12 +230,22 @@ class Email:
     """Normalized hash of the email address used for the application-layer
     uniqueness check."""
 
+    preferred: bool | None = attr.ib(validator=attr_validators.is_opt(bool))
+    """True if this is the person's preferred email, None if not specified."""
+
     @classmethod
-    def from_dict(cls, data: dict[str, str]) -> "Email":
+    def from_dict(cls, data: dict[str, str | bool | None]) -> "Email":
         """Builds an Email from its JSONB-stored dict form."""
         return cls(
             address=assert_type(data["address"], str),
             address_hash=assert_type(data["address_hash"], str),
+            # Audit rows stored before emails carried a preferred marker lack
+            # the key entirely; treat those as unspecified.
+            preferred=(
+                assert_type(v, bool)
+                if (v := data.get("preferred")) is not None
+                else None
+            ),
         )
 
 
@@ -687,6 +697,7 @@ class Identity:
                         Email(
                             address=email["address"],
                             address_hash=normalized_email_hash(email["address"]),
+                            preferred=email["preferred"],
                         )
                     )
                     for email in params["emails"]

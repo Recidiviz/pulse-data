@@ -271,6 +271,9 @@ def _build_email_rows(
                 recidiviz_id=recidiviz_id,
                 address=email.address,
                 address_hash=address_hash,
+                # TODO(OBT-46729): Write the cluster's value once the identity
+                # pipeline supplies a preferred marker.
+                preferred=None,
                 source_type=SourceType.EXTERNAL_DATA_SYSTEM,
                 source_product_app=None,
                 last_updated_utc=now,

@@ -94,12 +94,31 @@ class BuildingBlockSchemaTest(unittest.TestCase):
             api_schemas.SourcedPhoneNumberSchema().dump(value),
         )
 
+    def test_sourced_email_schema(self) -> None:
+        value = make_sourced_attribute(
+            types.Email(
+                address="frodo@fake.com",
+                address_hash="hashfrodofakecom",
+                preferred=True,
+            )
+        )
+        self.assertEqual(
+            {"address": "frodo@fake.com", "preferred": True},
+            api_schemas.SourcedEmailSchema().dump(value)["value"],
+        )
+
     def test_sourced_value_null_product_app(self) -> None:
         value = make_sourced_attribute(
-            types.Email(address="frodo@fake.com", address_hash="hashfrodofakecom")
+            types.Email(
+                address="frodo@fake.com",
+                address_hash="hashfrodofakecom",
+                preferred=None,
+            )
         )
         dumped = api_schemas.SourcedEmailSchema().dump(value)
-        self.assertEqual({"address": "frodo@fake.com"}, dumped["value"])
+        self.assertEqual(
+            {"address": "frodo@fake.com", "preferred": None}, dumped["value"]
+        )
         self.assertEqual("EXTERNAL_DATA_SYSTEM", dumped["sourceType"])
         self.assertIsNone(dumped["sourceProductApp"])
 
@@ -124,11 +143,12 @@ class DefaultIdentityAttributesSchemaTest(unittest.TestCase):
             {"ethnicity": "NOT_HISPANIC"}, self.dumped["ethnicities"][0]["value"]
         )
 
-    def test_keeps_full_lists_and_phone_preferred(self) -> None:
+    def test_keeps_full_lists_and_contact_preferred(self) -> None:
         self.assertEqual("Frodo", self.dumped["names"][0]["value"]["givenName"])
         self.assertEqual({"race": "WHITE"}, self.dumped["races"][0]["value"])
         self.assertTrue(self.dumped["phoneNumbers"][0]["value"]["preferred"])
         self.assertEqual("test@fake.com", self.dumped["emails"][0]["value"]["address"])
+        self.assertTrue(self.dumped["emails"][0]["value"]["preferred"])
 
     def test_canonical_date_of_birth_is_null_when_absent(self) -> None:
         attributes = types.IdentityAttributes(
@@ -344,7 +364,7 @@ class CreateIdentityRequestSchemaTest(unittest.TestCase):
             "phone_numbers": [
                 {"number": "5551234567", "type": "CELL", "preferred": True}
             ],
-            "emails": [{"address": "dorothy@fake.com"}],
+            "emails": [{"address": "dorothy@fake.com", "preferred": True}],
         }
 
     def test_load_full_body(self) -> None:
@@ -372,7 +392,9 @@ class CreateIdentityRequestSchemaTest(unittest.TestCase):
             [{"number": "5551234567", "type": PhoneType.CELL, "preferred": True}],
             loaded["phone_numbers"],
         )
-        self.assertEqual([{"address": "dorothy@fake.com"}], loaded["emails"])
+        self.assertEqual(
+            [{"address": "dorothy@fake.com", "preferred": True}], loaded["emails"]
+        )
 
     def test_load_minimal_body(self) -> None:
         loaded = api_schemas.CreateIdentityRequestSchema().load(

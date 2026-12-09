@@ -88,6 +88,7 @@ class PhoneNumberSchema(CamelCaseSchema):
 
 class EmailSchema(CamelCaseSchema):
     address = fields.Str()
+    preferred = fields.Bool(allow_none=True)
 
 
 class SourcedAttributeValueSchema(CamelCaseSchema):
@@ -424,6 +425,7 @@ class EmailInputSchema(marshmallow.Schema):
     """One email address in a POST /identities request body."""
 
     address = fields.Email(required=True)
+    preferred = fields.Bool(load_default=None, allow_none=True)
 
 
 class CreateIdentityRequestSchema(marshmallow.Schema):

@@ -265,7 +265,11 @@ def build_full_identity() -> types.IdentityHistory:
             ],
             emails=[
                 make_sourced_attribute(
-                    types.Email(address="test@fake.com", address_hash="hashtestfakecom")
+                    types.Email(
+                        address="test@fake.com",
+                        address_hash="hashtestfakecom",
+                        preferred=True,
+                    )
                 )
             ],
         ),
@@ -327,6 +331,7 @@ def build_full_identity() -> types.IdentityHistory:
                                 types.Email(
                                     address="test@fake.com",
                                     address_hash="hashtestfakecom",
+                                    preferred=True,
                                 )
                             )
                         ],

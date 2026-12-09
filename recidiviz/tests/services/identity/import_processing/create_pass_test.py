@@ -411,6 +411,7 @@ class BuildIdentityRowsMappingTest(IdentityDatabaseTestCase):
                             types.Email(
                                 address="frodo@fake.com",
                                 address_hash="bP+aE9fr5aEDYU9byX+Dcerca+uB2+Y3tUTygk8DInY=",
+                                preferred=None,
                             ),
                             last_updated_utc=_NOW,
                         )

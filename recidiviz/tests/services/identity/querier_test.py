@@ -177,7 +177,11 @@ def _new_identity_to_create(
             ],
             emails=[
                 make_sourced_attribute(
-                    Email(address="dorothy@fake.com", address_hash="hash-new"),
+                    Email(
+                        address="dorothy@fake.com",
+                        address_hash="hash-new",
+                        preferred=True,
+                    ),
                     source_type=SourceType.PRODUCT_APP,
                     source_product_app=ProductApp.ADMIN_PANEL,
                     last_updated_utc=CREATED,
@@ -273,7 +277,11 @@ class IdentityServiceQuerierTest(IdentityDatabaseTestCase):
         self.assertEqual(
             [
                 make_sourced_attribute(
-                    Email(address="dorothy@fake.com", address_hash="hash123"),
+                    Email(
+                        address="dorothy@fake.com",
+                        address_hash="hash123",
+                        preferred=True,
+                    ),
                     last_updated_utc=ts,
                 )
             ],
@@ -364,9 +372,13 @@ class IdentityServiceQuerierTest(IdentityDatabaseTestCase):
                                 ],
                                 attributes=[
                                     make_sourced_attribute(
+                                        # The fixture JSONB predates the
+                                        # preferred marker and lacks the key,
+                                        # covering the legacy decode path.
                                         Email(
                                             address="dot@fake.com",
                                             address_hash="hashdotfakecom",
+                                            preferred=None,
                                         ),
                                         last_updated_utc=ts,
                                     )

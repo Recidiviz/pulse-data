@@ -118,7 +118,7 @@ MIRRORED_TABLES_TO_DESCRIPTIONS: dict[Table, str] = {
     assert_type(schema.Email.__table__, Table): (
         "Email address attributes attached to identities, one row per "
         "address per source, including the normalized address hash used by "
-        "auth."
+        "auth. The preferred column marks the person's preferred address."
     ),
 }
 

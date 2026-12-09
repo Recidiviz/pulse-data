@@ -125,6 +125,27 @@ class AttributeRowTypesTest(TestCase):
             )
 
 
+class EmailPreferredMarkerTest(TestCase):
+    """Tests that the built Email rows leave the preferred marker unset while
+    the identity pipeline does not yet supply one.
+
+    TODO(OBT-46729): Remove once the identity pipeline supplies the marker and
+    the import writes it.
+    """
+
+    def test_email_row_preferred_is_none(self) -> None:
+        rows = build_attribute_rows(
+            _FULLY_POPULATED_CLUSTER,
+            recidiviz_id=_RECIDIVIZ_ID,
+            now=_NOW,
+            emails_to_add=_FULLY_POPULATED_CLUSTER.emails,
+            email_owners_to_be_added={},
+        )
+        email_rows = [row for row in rows if isinstance(row, schema.Email)]
+        self.assertEqual(1, len(email_rows))
+        self.assertIsNone(email_rows[0].preferred)
+
+
 class CanonicalFlagTest(TestCase):
     """Tests which single-valued attribute rows build_attribute_rows marks
     canonical."""

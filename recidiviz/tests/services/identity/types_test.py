@@ -228,10 +228,23 @@ class PhoneNumberTest(unittest.TestCase):
 
 
 class EmailTest(unittest.TestCase):
-    def test_constructs(self) -> None:
-        email = Email(address="frodo@fake.com", address_hash="hashfrodofakecom")
+    def test_constructs_with_optional_fields(self) -> None:
+        email = Email(
+            address="frodo@fake.com",
+            address_hash="hashfrodofakecom",
+            preferred=True,
+        )
         self.assertEqual("frodo@fake.com", email.address)
         self.assertEqual("hashfrodofakecom", email.address_hash)
+        self.assertTrue(email.preferred)
+
+    def test_constructs_with_null_optional_fields(self) -> None:
+        email = Email(
+            address="frodo@fake.com",
+            address_hash="hashfrodofakecom",
+            preferred=None,
+        )
+        self.assertIsNone(email.preferred)
 
 
 class CanonicalAttributeMixinTest(unittest.TestCase):
@@ -270,7 +283,7 @@ class CanonicalAttributeMixinTest(unittest.TestCase):
             ),
             Race(race=demographics.Race.WHITE),
             PhoneNumber(number="5551234567", type=None, preferred=None),
-            Email(address="a@fake.com", address_hash="hashafakecom"),
+            Email(address="a@fake.com", address_hash="hashafakecom", preferred=None),
         ):
             with self.subTest(value_type=type(value).__name__):
                 self.assertNotIsInstance(value, CanonicalAttributeMixin)
@@ -301,7 +314,9 @@ class SourcedAttributeValueTest(unittest.TestCase):
         self.assertIsNone(sv.source_product_app)
 
     def test_wraps_email(self) -> None:
-        email = Email(address="test@fake.com", address_hash="hashtestfakecom")
+        email = Email(
+            address="test@fake.com", address_hash="hashtestfakecom", preferred=True
+        )
         sv = _sourced(email)
         self.assertIs(email, sv.value)
 
@@ -322,7 +337,9 @@ class SourcedAttributeValueTest(unittest.TestCase):
             ValueError, r"Expected timezone value to not be empty"
         ):
             SourcedAttributeValue(
-                value=Email(address="a@fake.com", address_hash="hashafakecom"),
+                value=Email(
+                    address="a@fake.com", address_hash="hashafakecom", preferred=None
+                ),
                 source_type=SourceType.EXTERNAL_DATA_SYSTEM,
                 source_product_app=None,
                 last_updated_utc=datetime.datetime(2026, 1, 1),
@@ -409,8 +426,16 @@ class SourcedAttributeValueFromDictTest(unittest.TestCase):
             ),
             (
                 AttributeType.EMAIL,
-                {"address": "frodo@fake.com", "address_hash": "hashfrodofakecom"},
-                Email(address="frodo@fake.com", address_hash="hashfrodofakecom"),
+                {
+                    "address": "frodo@fake.com",
+                    "address_hash": "hashfrodofakecom",
+                    "preferred": True,
+                },
+                Email(
+                    address="frodo@fake.com",
+                    address_hash="hashfrodofakecom",
+                    preferred=True,
+                ),
             ),
         ]
         for attribute_type, value_dict, expected_value in cases:
@@ -500,7 +525,11 @@ class IdentityDomainTypesTest(unittest.TestCase):
             is_stable_id_for_type=False,
         )
         email_sv = _sourced(
-            Email(address="frodo@fake.com", address_hash="hashfrodofakecom")
+            Email(
+                address="frodo@fake.com",
+                address_hash="hashfrodofakecom",
+                preferred=None,
+            )
         )
         identity = Identity(
             recidiviz_id=_RECIDIVIZ_ID,
@@ -635,10 +664,18 @@ class MergeEventTest(unittest.TestCase):
         conflict = AttributeConflict(
             attribute_type=AttributeType.EMAIL,
             retired_value=_sourced(
-                Email(address="old@fake.com", address_hash="hasholdfakecom")
+                Email(
+                    address="old@fake.com",
+                    address_hash="hasholdfakecom",
+                    preferred=None,
+                )
             ),
             surviving_value=_sourced(
-                Email(address="new@fake.com", address_hash="hashnewfakecom")
+                Email(
+                    address="new@fake.com",
+                    address_hash="hashnewfakecom",
+                    preferred=None,
+                )
             ),
         )
         event = MergeEvent(
@@ -668,7 +705,13 @@ class SplitEventTest(unittest.TestCase):
                 )
             ],
             attributes=[
-                _sourced(Email(address="sam@fake.com", address_hash="hashsamfakecom"))
+                _sourced(
+                    Email(
+                        address="sam@fake.com",
+                        address_hash="hashsamfakecom",
+                        preferred=None,
+                    )
+                )
             ],
         )
         event = SplitEvent(
@@ -832,7 +875,7 @@ class IdentityFromRequestDictTest(unittest.TestCase):
             "phone_numbers": [
                 {"number": "5551234567", "type": PhoneType.CELL, "preferred": True}
             ],
-            "emails": [{"address": "Dorothy@fake.com"}],
+            "emails": [{"address": "Dorothy@fake.com", "preferred": True}],
         }
         with mock.patch(
             "recidiviz.services.identity.types.uuid.uuid4",
@@ -906,6 +949,7 @@ class IdentityFromRequestDictTest(unittest.TestCase):
                         Email(
                             address="Dorothy@fake.com",
                             address_hash=generate_user_hash("dorothy@fake.com"),
+                            preferred=True,
                         )
                     )
                 ],

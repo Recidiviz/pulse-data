@@ -807,6 +807,18 @@ class Email(IdentityBase):
         ),
     )
 
+    preferred = Column(
+        Boolean,
+        nullable=True,
+        comment=(
+            "TRUE if this is the person's preferred email. NULL means the "
+            "source said nothing about preference; FALSE means it said this "
+            "address is not preferred. Readers that need one address take the "
+            "row marked TRUE, which may not exist. Keeping at most one row "
+            "marked is a writer's job, not a schema constraint."
+        ),
+    )
+
     source_type = Column(
         StringBackedEnum(SourceType),
         nullable=False,

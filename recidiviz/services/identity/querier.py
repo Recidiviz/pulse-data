@@ -152,7 +152,12 @@ def _to_sourced_phone_number(row: schema.PhoneNumber) -> types.SourcedAttributeV
 
 def _to_sourced_email(row: schema.Email) -> types.SourcedAttributeValue:
     return _to_sourced_row(
-        row, types.Email(address=row.address, address_hash=row.address_hash)
+        row,
+        types.Email(
+            address=row.address,
+            address_hash=row.address_hash,
+            preferred=row.preferred,
+        ),
     )
 
 
@@ -307,6 +312,7 @@ def _to_child_rows(identity: types.Identity) -> list[DatabaseEntity]:
                 recidiviz_id=identity.recidiviz_id,
                 address=email.address,
                 address_hash=email.address_hash,
+                preferred=email.preferred,
                 **_sourced_row_kwargs(sourced_email),
             )
         )
