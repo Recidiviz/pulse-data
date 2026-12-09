@@ -85,6 +85,14 @@ dependencies = [
     "cryptography",
     "progress",
     "pandas-gbq",
+    # pyarrow 25.0.1+aikido.1 is the Aikido/TuxCare patched build that fixes
+    # AIKIDO-2026-507165. Aikido publishes it only as manylinux wheels, so every
+    # other platform installs the unpatched 25.0.1 wheel from PyPI.
+    # TODO(OBT-19426): Remove these pins, the aikido-pypi-repo index, and the
+    # pyarrow entry in [tool.uv.sources] once we upgrade to numpy 2 and can
+    # upgrade to pyarrow > 26.
+    "pyarrow==25.0.1+aikido.1 ; sys_platform == 'linux'",
+    "pyarrow==25.0.1 ; sys_platform != 'linux'",
     "sendgrid",
     "psycogreen",
     "marshmallow",
@@ -146,10 +154,11 @@ dependencies = [
     # pipeline) and v1.78.0-v1.82.6 (pre-compromise) are clean; see
     # https://docs.litellm.ai/blog/security-update-march-2026. Resolves #66748.
     # Exact-pinned (rather than a floor) given this package's CVE/compromise
-    # track record — bump deliberately, don't let it silently drift. 1.100.4
+    # track record — bump deliberately, don't let it silently drift. 1.109.1
     # clears CVEs AIKIDO-2026-775316 (critical), GHSA-g5ff-637f-6q2m (high),
-    # and AIKIDO-2026-626680 (medium).
-    "litellm==1.100.4",
+    # AIKIDO-2026-626680 (medium), AIKIDO-2026-31520 (critical),
+    # AIKIDO-2026-538050 (high), and AIKIDO-2026-652241 (high).
+    "litellm==1.109.1",
     "nest_asyncio",
 ]
 
@@ -266,6 +275,14 @@ force-exclude = '''
   | /nbautoexport-scripts/
 )
 '''
+
+[[tool.uv.index]]
+name = "aikido-pypi-repo"
+url = "https://pypi.aikido.io/1326bf85f9e9b41fadc66"
+explicit = true
+
+[tool.uv.sources]
+pyarrow = [{ index = "aikido-pypi-repo", marker = "sys_platform == 'linux'" }]
 
 [tool.uv]
 required-version = ">=0.11.8"

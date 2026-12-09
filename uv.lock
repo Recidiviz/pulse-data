@@ -3,7 +3,8 @@ revision = 5
 requires-python = ">=3.11.5, <3.12"
 resolution-markers = [
     "sys_platform == 'emscripten'",
-    "sys_platform != 'emscripten'",
+    "sys_platform == 'linux'",
+    "sys_platform != 'emscripten' and sys_platform != 'linux'",
 ]
 
 [options]
@@ -195,7 +196,8 @@ dependencies = [
     { name = "pillow" },
     { name = "proto-plus" },
     { name = "protobuf" },
-    { name = "pyarrow" },
+    { name = "pyarrow", version = "25.0.1", source = { registry = "https://registry.stepsecurity.io/python/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "pyarrow", version = "25.0.1+aikido.1", source = { registry = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" }, marker = "sys_platform == 'linux'" },
     { name = "pymongo" },
     { name = "python-dateutil" },
     { name = "pytz" },
@@ -1124,7 +1126,8 @@ dependencies = [
     { name = "numpy" },
     { name = "packaging" },
     { name = "pandas" },
-    { name = "pyarrow" },
+    { name = "pyarrow", version = "25.0.1", source = { registry = "https://registry.stepsecurity.io/python/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "pyarrow", version = "25.0.1+aikido.1", source = { registry = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" }, marker = "sys_platform == 'linux'" },
 ]
 sdist = { url = "https://registry.stepsecurity.io/python/packages/2d/76/e62b02f975356f14f2895b424f4174476bc7eb9ab417173f9f10ab86349b/db_dtypes-1.9.0.tar.gz", hash = "sha256:52bbe6131b9920ead9e5e8def8f9ab6c3a6c05076d4947ff7e18101ef04f1fdc", upload-time = "2026-10-23T00:38:09.034Z" }
 wheels = [
@@ -2417,6 +2420,19 @@ wheels = [
 ]
 
 [[package]]
+name = "h2"
+version = "4.4.1"
+source = { registry = "https://registry.stepsecurity.io/python/simple" }
+dependencies = [
+    { name = "hpack" },
+    { name = "hyperframe" },
+]
+sdist = { url = "https://registry.stepsecurity.io/python/packages/e7/85/7c366e69d84c17bb778fe41419e1fbcce3033d5b7ce29bbffff0a98b859f/h2-4.4.1.tar.gz", hash = "sha256:4e866ffb1a869ae14dd9b5e6beb5c24a13da0495ad72b65925ded182521c1516", upload-time = "2026-08-03T11:45:09.509Z" }
+wheels = [
+    { url = "https://registry.stepsecurity.io/python/packages/7e/22/e85faf23bd72a92d1921e37d674ca56eb298a3c8be31fdecef0ff2b3aaac/h2-4.4.1-py3-none-any.whl", hash = "sha256:0e25f1462b23c9cb82d9eb02e28bc706dac2a68cb457c6a0d74d63c8a2a5d0e6", upload-time = "2026-08-03T11:44:59.164Z" },
+]
+
+[[package]]
 name = "hf-xet"
 version = "1.8.0"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
@@ -2430,6 +2446,15 @@ wheels = [
     { url = "https://registry.stepsecurity.io/python/packages/48/77/886f09e91a5eadb054ce03b8855323cd2a72f20db76ab4119e0ecda65eef/hf_xet-1.8.0-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:1ebaf248c9bef8bb0c9d1d8d71db1fdf0cac14f922cc7a936a81adbf12eb5f01", upload-time = "2026-10-30T10:04:28.394Z" },
     { url = "https://registry.stepsecurity.io/python/packages/97/4d/2c76a992b370ff77d0b5219275779f8c9a7dabb8ee649deb265dfed84d0f/hf_xet-1.8.0-cp38-abi3-win_amd64.whl", hash = "sha256:92188598dedc1e1f5609bd718d4db8687a6c89915553912571e2f587892eecec", upload-time = "2026-10-30T10:04:30.165Z" },
     { url = "https://registry.stepsecurity.io/python/packages/87/91/fdb1454a43eff8011047d176ada2f0fb4926cf3d74b87357ff35793f6d98/hf_xet-1.8.0-cp38-abi3-win_arm64.whl", hash = "sha256:42b66fdc688eaa4ff3eb77dc9275e5a0f1258ecc9fdd083ddaf43bb49bec925b", upload-time = "2026-10-30T10:04:31.882Z" },
+]
+
+[[package]]
+name = "hpack"
+version = "4.2.0"
+source = { registry = "https://registry.stepsecurity.io/python/simple" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/26/5b/fcabf6028144a8723726318b07a32c2f3314acdff6265743cf08a344b18e/hpack-4.2.0.tar.gz", hash = "sha256:0895cfa3b5531fc65fe439c05eb65144f123bf7a394fcaa56aa423548d8e45c0", upload-time = "2026-06-23T18:34:46.667Z" }
+wheels = [
+    { url = "https://registry.stepsecurity.io/python/packages/71/b4/4a9fcfb2aef6ba44d9073ecd301443aa00b3dac95de5619f2a7de7ec8a91/hpack-4.2.0-py3-none-any.whl", hash = "sha256:858ac0b02280fa582b5080d68db0899c62a80375e0e5413a74970c5e518b6986", upload-time = "2026-06-23T18:34:45.472Z" },
 ]
 
 [[package]]
@@ -2485,6 +2510,11 @@ wheels = [
     { url = "https://registry.stepsecurity.io/python/packages/82/c6/dddba524648da23345e446e6413530474e19e44122dba752d34ae7c4ae57/httpx-0.29.0-py3-none-any.whl", hash = "sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1", upload-time = "2026-11-26T15:58:35.703Z" },
 ]
 
+[package.optional-dependencies]
+http2 = [
+    { name = "h2" },
+]
+
 [[package]]
 name = "httpx-sse"
 version = "0.4.3"
@@ -2512,22 +2542,31 @@ wheels = [
 
 [[package]]
 name = "huggingface-hub"
-version = "2.5.0"
+version = "1.33.0"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
-    { name = "httpx2" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
+    { name = "httpx" },
     { name = "packaging" },
     { name = "pyyaml" },
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://registry.stepsecurity.io/python/packages/75/2a/b00ccb0cb53e46f2d1fef791bab4daefcdea5ec8deae478efee52a67b988/huggingface_hub-2.5.0.tar.gz", hash = "sha256:6ad8a9ea6f7e7b193f16cd94616cd2291fcde073bd20c28a73b567bfcc2ed94d", upload-time = "2026-11-26T15:42:21.504Z" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/25/2a/484d112c0d8fc5f665d7b65137ac9cdb2953c982391598c3597968a12ee7/huggingface_hub-1.33.0.tar.gz", hash = "sha256:367be21a201db9523eddf8aeac7048f2602c1b308691c97640d5e72ed188007e", upload-time = "2026-09-24T09:49:29.971Z" }
 wheels = [
-    { url = "https://registry.stepsecurity.io/python/packages/2f/fa/918231dbefebfee731685a29f7677c7105bf59901532c416aa333a91959f/huggingface_hub-2.5.0-py3-none-any.whl", hash = "sha256:f8565260f2031f5a62301d01d8d80bf6f889390f3c3f1b1cfe6d7e10b5a02db8", upload-time = "2026-11-26T15:42:19.807Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/fc/16/963096d224b80909432dc16561a615fd33d2d13beef3ce4c63fa25e40867/huggingface_hub-1.33.0-py3-none-any.whl", hash = "sha256:04e434b06e100eddbce9a6e817d72693a7884b10a79bd67ab48080d5c07eb899", upload-time = "2026-09-24T09:49:28.059Z" },
+]
+
+[[package]]
+name = "hyperframe"
+version = "6.1.0"
+source = { registry = "https://registry.stepsecurity.io/python/simple" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/02/e7/94f8232d4a74cc99514c13a9f995811485a6903d48e5d952771ef6322e30/hyperframe-6.1.0.tar.gz", hash = "sha256:f630908a00854a7adeabd6382b43923a4c4cd4b821fcb527e6ab9e15382a3b08", upload-time = "2025-01-22T21:41:49.302Z" }
+wheels = [
+    { url = "https://registry.stepsecurity.io/python/packages/48/30/47d0bf6072f7252e6521f3447ccfa40b421b6824517f82854703d0f5a98b/hyperframe-6.1.0-py3-none-any.whl", hash = "sha256:b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5", upload-time = "2025-01-22T21:41:47.295Z" },
 ]
 
 [[package]]
@@ -3307,33 +3346,40 @@ wheels = [
 
 [[package]]
 name = "litellm"
-version = "1.100.4"
+version = "1.109.1"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "anyio" },
     { name = "boto3" },
+    { name = "certifi" },
     { name = "click" },
     { name = "fastuuid" },
-    { name = "httpx" },
+    { name = "filelock" },
+    { name = "httpx", extra = ["http2"] },
+    { name = "huggingface-hub" },
     { name = "importlib-metadata" },
     { name = "jinja2" },
     { name = "jsonschema" },
     { name = "openai" },
+    { name = "packaging" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "tiktoken" },
     { name = "tokenizers" },
+    { name = "typing-extensions" },
 ]
-sdist = { url = "https://registry.stepsecurity.io/python/packages/71/63/28fb5696e52f40f4bafd096a3d0ed2c8679a24311ed89c200a280ee3b68a/litellm-1.100.4.tar.gz", hash = "sha256:c031cbc63848be16403725594f6060fe002dc2e65f0866878285d72923ac27ab", upload-time = "2026-09-29T23:04:57.065Z" }
+sdist = { url = "https://registry.stepsecurity.io/python/packages/64/cc/6295db7faccd95aae86392e06531817e8ef2661b04805e95cfde56165a32/litellm-1.109.1.tar.gz", hash = "sha256:5b98ecccd93374b8ea1746ee98de16b505c0b5e6c0dfb7e8afec3d817d08d7c2", upload-time = "2026-11-12T02:00:18.465Z" }
 wheels = [
-    { url = "https://registry.stepsecurity.io/python/packages/67/5e/407031806577da6b1f3c9217774dabcc1353345337282093915411596aa9/litellm-1.100.4-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:c86e2e3370674557547022eb9acd8ec842f802bddb2cfa97992332ad56309a53", upload-time = "2026-09-29T23:04:39.582Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/db/71/a284cce63fa6c37dab677415d146c968d9d802e1eed2778efcdddba49010/litellm-1.100.4-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:737c99748f9a37e74d4927ad9fe311e3f531a5379ea423eb0d1412d3310f1643", upload-time = "2026-09-29T23:04:43.133Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/0c/55/c16164e6cbae93437f50aaf550c5dcacc7a1ca4f1af80ece2c116fbeb01e/litellm-1.100.4-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:7228d4d12eb332e5e7b7dbfeb41a4182784ad2acf86f6b7eb806565e04912ada", upload-time = "2026-09-29T23:04:45.734Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/ff/09/d99612074d3e114c449fc928d7374f09d8e87cc74dc36fdbb466fc1b9f5a/litellm-1.100.4-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:ded14b15466163c76c9a7da0cd091663b4bebbff9aa56724a5905386a9d12532", upload-time = "2026-09-29T23:04:48.071Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/6e/a0/cc57f435963705f6baeaa717a870a616dd83981217daa81c9de2c2456a0d/litellm-1.100.4-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:eb12645456c19dd56f1fa5d7e165a2a76effb1501ace5d0a4df18efc0ac5c39a", upload-time = "2026-09-29T23:04:50.353Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/d5/dd/b7b458120100e47fa17718fa7aa7f1953cc01b34ce0439cc9f681cc746a0/litellm-1.100.4-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:aa8e8507678451b18c4369b69506d8948154b2ab4af211454dd062380597c1ce", upload-time = "2026-09-29T23:04:52.583Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/26/35/51d5be49f6add1bea14a0d47cb4f125fc343150095e2e655aa02cba2e885/litellm-1.100.4-cp310-abi3-win_amd64.whl", hash = "sha256:83342175eb948f146f405735b03c1cb1e5c332aeef6a98cfb31f59233d10426a", upload-time = "2026-09-29T23:04:54.838Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/0c/1e/f83650f0840f47b4d48e7d3fcc49ee23f2b9ab27fb90937f0e1d9e0dbd5c/litellm-1.109.1-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:1fdf789757fc71c9a9ac183cd326b978782dfa9ebd44087c6603b5b963956841", upload-time = "2026-11-12T01:59:54.804Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/16/10/9c973a582a29ace1b4437b0851b278f8b65a22c351ab3c3180d6bcebb0ec/litellm-1.109.1-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:1b2866219249186babe194d7e3f4af29095c0905a4c5712b62be662aa6a38fb7", upload-time = "2026-11-12T01:59:58.373Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/af/20/d305f1243712131a79c7f069cdaad8be9f5a3746f09440576933ec55b6a9/litellm-1.109.1-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:1dcf31166d385e6eaaef7f5840ba88c4eac319d1aa2d3ec2787de981e07fcf11", upload-time = "2026-11-12T02:00:01.288Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/30/5b/05ec8f224dd31cc294a5e0483fd6385d8991ffe4c0312978f5924ac053a5/litellm-1.109.1-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:1c8b4dd671fa0cd0850aa751678704ff77e595fb1e6085b2dc3be39ee19bdaaf", upload-time = "2026-11-12T02:00:05.2Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/9d/93/80f9b16aea7a10ccc1bac561fd65130271a928b5a8f23a6a1e8b32ec349b/litellm-1.109.1-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:c84737897b6b459acd660fd7adb33e2d552c5d0b93c4a47b8cd4f5e299c93bac", upload-time = "2026-11-12T02:00:08.516Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/2f/49/120f60c831983fccfddfaa8683e0bb75c2ba70ed62263acae44ddd360534/litellm-1.109.1-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b94080b0436c471e686735d10fd1069c151cf8b9816d823a1450419573f30e46", upload-time = "2026-11-12T02:00:11.814Z" },
+    { url = "https://registry.stepsecurity.io/python/packages/44/82/dfd6aa8ac212f5c2c7576079c92b97fcb666f3da521f47c813d1ee02e195/litellm-1.109.1-cp310-abi3-win_amd64.whl", hash = "sha256:738fd2465e24460f03a8c5ff33dc57c3fdfad88ff489811d718ee6ba3c5ad900", upload-time = "2026-11-12T02:00:15.416Z" },
 ]
 
 [[package]]
@@ -4203,7 +4249,8 @@ dependencies = [
     { name = "packaging" },
     { name = "pandas" },
     { name = "psutil" },
-    { name = "pyarrow" },
+    { name = "pyarrow", version = "25.0.1", source = { registry = "https://registry.stepsecurity.io/python/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "pyarrow", version = "25.0.1+aikido.1", source = { registry = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" }, marker = "sys_platform == 'linux'" },
     { name = "pydata-google-auth" },
     { name = "setuptools" },
 ]
@@ -4402,7 +4449,8 @@ name = "plotnine"
 version = "0.15.9"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
 resolution-markers = [
-    "sys_platform != 'emscripten'",
+    "sys_platform == 'linux'",
+    "sys_platform != 'emscripten' and sys_platform != 'linux'",
 ]
 dependencies = [
     { name = "matplotlib" },
@@ -4618,15 +4666,28 @@ wheels = [
 name = "pyarrow"
 version = "25.0.1"
 source = { registry = "https://registry.stepsecurity.io/python/simple" }
+resolution-markers = [
+    "sys_platform == 'emscripten'",
+    "sys_platform != 'emscripten' and sys_platform != 'linux'",
+]
 sdist = { url = "https://registry.stepsecurity.io/python/packages/3d/e3/27f57f80141379d60defe6703eb50a707325706f07fedfd1312c7a751995/pyarrow-25.0.1.tar.gz", hash = "sha256:9150a83248bfed9813ea3c3af74c3856c1984d444aa28e58bf7733b9750ddf6a", upload-time = "2026-08-10T12:40:53.904Z" }
 wheels = [
     { url = "https://registry.stepsecurity.io/python/packages/ee/8b/0d23b47702fcfe8b3618d5292035099675c5a1c48258932350c08020f7b5/pyarrow-25.0.1-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:51093dd9e10325fbdb3c10a2ae7c4806e5c822d94e74ae4938b26524a3323fee", upload-time = "2026-08-10T12:37:18.934Z" },
     { url = "https://registry.stepsecurity.io/python/packages/d8/17/707d17a5476c55a9541fde0db8213ac30979a792864d72415f176ba50c45/pyarrow-25.0.1-cp311-cp311-macosx_12_0_x86_64.whl", hash = "sha256:eb6203482ff3746a5632303a7279ae0b5a304c46985b49ed1378cb350ea6728d", upload-time = "2026-08-10T12:37:25.795Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/c1/b2/cdc98ecf1a6408280bc3a6a07054cdd99a3f4670acc0545d383ce113e87d/pyarrow-25.0.1-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:880523be3d29efcf83d3998835d206118ccf35e3871dbd2fb60408cf6b007a80", upload-time = "2026-08-10T12:37:33.604Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/c8/6e/d3fafc41f378b2c65be43b827798c0fae42049a641c8526633ed3eb573e2/pyarrow-25.0.1-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:25f8720bf6387d5dc2ebd2622112de630760419e4b66134405dd24110d15f37e", upload-time = "2026-08-10T12:37:40.565Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/d5/12/8d0698954b8c3001844a898e0a6900bebe83d7ee40c11195174c5122f324/pyarrow-25.0.1-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:4facd65742a024a4a366328a1d2292062d72d6e023c1b7dda8d4c37544933a25", upload-time = "2026-08-10T12:37:46.644Z" },
-    { url = "https://registry.stepsecurity.io/python/packages/d3/0b/1ecb936ac6409e90a34d58eea1c7cec09a9ae6d2141b9e49ad01a2b1ea47/pyarrow-25.0.1-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:aa0559502e1cd6254d6814614085dd9c5a3dd0419362978a936a3f68a9e5c3df", upload-time = "2026-08-10T12:37:52.531Z" },
     { url = "https://registry.stepsecurity.io/python/packages/8e/1c/5236033550633c9b7377b2a53660b2bbb06cb06dc09c4356332d67643ca1/pyarrow-25.0.1-cp311-cp311-win_amd64.whl", hash = "sha256:62cd0d785b8aa6675ee355f9fc02252a340f4441257c42674937826fd7594325", upload-time = "2026-08-10T12:37:56.943Z" },
+]
+
+[[package]]
+name = "pyarrow"
+version = "25.0.1+aikido.1"
+source = { registry = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+]
+sdist = { url = "https://pypi.aikido.io/1326bf85f9e9b41fadc66/packages/pyarrow/pyarrow-25.0.1+aikido.1.tar.gz", hash = "sha256:55e69db9598ba6fce751fb6f18eee7c3c28a6f3d607b64f34e9b18729be81096", size = 1214402, upload-time = "2026-11-19T08:54:29Z" }
+wheels = [
+    { url = "https://pypi.aikido.io/1326bf85f9e9b41fadc66/packages/pyarrow/pyarrow-25.0.1+aikido.1-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:6c49bd9faaf4e44595e82a81ef124f86c7a3ac8dde3ea0808424f2776d690766", size = 21195851, upload-time = "2026-11-19T08:54:25Z" },
+    { url = "https://pypi.aikido.io/1326bf85f9e9b41fadc66/packages/pyarrow/pyarrow-25.0.1+aikido.1-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:9454f4e82056e4e0bb6cfcb9ff4fa3027787c5652cc58373ec0f9945295fe2b9", size = 23076972, upload-time = "2026-11-19T08:54:26Z" },
 ]
 
 [[package]]
@@ -5385,6 +5446,8 @@ dependencies = [
     { name = "protobuf" },
     { name = "psycogreen" },
     { name = "psycopg2" },
+    { name = "pyarrow", version = "25.0.1", source = { registry = "https://registry.stepsecurity.io/python/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "pyarrow", version = "25.0.1+aikido.1", source = { registry = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" }, marker = "sys_platform == 'linux'" },
     { name = "pydantic" },
     { name = "pygit2" },
     { name = "pygithub" },
@@ -5566,7 +5629,7 @@ requires-dist = [
     { name = "jupyter", marker = "extra == 'dev'" },
     { name = "lifelines", marker = "extra == 'dev'" },
     { name = "linearmodels", marker = "extra == 'dev'" },
-    { name = "litellm", specifier = "==1.100.4" },
+    { name = "litellm", specifier = "==1.109.1" },
     { name = "looker-sdk", marker = "extra == 'dev'" },
     { name = "marshmallow" },
     { name = "matplotlib", specifier = "<3.11" },
@@ -5612,6 +5675,8 @@ requires-dist = [
     { name = "psycopg2" },
     { name = "psycopg2-binary", marker = "extra == 'dev'" },
     { name = "py7zr", marker = "extra == 'dev'" },
+    { name = "pyarrow", marker = "sys_platform != 'linux'", specifier = "==25.0.1" },
+    { name = "pyarrow", marker = "sys_platform == 'linux'", specifier = "==25.0.1+aikido.1", index = "https://pypi.aikido.io/1326bf85f9e9b41fadc66" },
     { name = "pydantic" },
     { name = "pygit2" },
     { name = "pygithub" },
