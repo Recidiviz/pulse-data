@@ -186,6 +186,8 @@ def us_ix_completion_event_type_for_program(
         )
     if program is UsIxCoreProgram.CHOICES:
         return TaskCompletionEventType.COMPLETE_CHOICES
+    if program is UsIxCoreProgram.CSOT:
+        return TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT
     raise ValueError(
         f"No completion event type for program [{program.value}]. Add a "
         f"TaskCompletionEventType member for it and return it here."
