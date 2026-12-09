@@ -323,3 +323,9 @@ output:
                   - "Ineligible Sex Offender Intake" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
               # TODO(#27873) consider remapping to PRESENT_WITHOUT_INFO
               $map_null_to: $literal_enum(StateSupervisionLevel.EXTERNAL_UNKNOWN)
+          # Tags periods with their source system so downstream consumers can
+          # distinguish MiCase-sourced periods from TOMIS 1.0-sourced ones,
+          # mirroring SENTENCES_SOURCE_VERSION in sentence_metadata.
+          supervision_period_metadata:
+            $normalized_values_json_dict:
+              SUPERVISION_PERIOD_SOURCE_VERSION: $literal("TOMIS_2_0")
