@@ -1115,8 +1115,10 @@ resource "google_monitoring_alert_policy" "cloud_composer_gke_container_cpu_usag
 
       comparison      = "COMPARISON_GT"
       duration        = "900s"
+      # The airflow-workloads cluster packs about 30 one-core pods onto each
+      # 32-core node by design, so its nodes sit far above this threshold.
       filter          = <<-EOT
-        resource.type = "k8s_container" AND metric.type = "kubernetes.io/container/cpu/core_usage_time"
+        resource.type = "k8s_container" AND metric.type = "kubernetes.io/container/cpu/core_usage_time" AND resource.labels.cluster_name != "airflow-workloads"
       EOT
       threshold_value = "5"
 
@@ -1158,6 +1160,104 @@ resource "google_monitoring_alert_policy" "cloud_composer_gke_container_cpu_usag
 
   documentation {
     content   = "If you are unfamiliar with our Cloud Composer environments, please reach out to the #eng channel to notify the eng team that Composer is experiencing a prolonged spike in CPU usage.\n\nCloud Composer documentation: https://docs.google.com/document/d/1gh_KPdim7jnSO0Jd0RNm-VxUd9W6EQdHdLt5kgUggOI/edit"
+    mime_type = "text/markdown"
+  }
+
+  enabled               = "true"
+  notification_channels = [google_monitoring_notification_channel.alerts.id]
+  project               = var.project_id
+}
+
+variable "airflow_workloads_max_node_count" {
+  type        = number
+  description = "Most nodes the airflow-workloads cluster's workloads node pool can scale to. Must match workloads_total_max_node_count in the airflow-workloads-kubernetes-cluster component."
+  default     = 8
+}
+
+resource "google_monitoring_alert_policy" "airflow_workloads_sustained_failed_scheduling" {
+  alert_strategy {
+    auto_close           = "604800s"
+    notification_prompts = ["OPENED", "CLOSED"]
+  }
+
+  combiner = "OR"
+
+  conditions {
+    condition_threshold {
+      aggregations {
+        alignment_period     = "300s"
+        cross_series_reducer = "REDUCE_SUM"
+        per_series_aligner   = "ALIGN_DELTA"
+      }
+
+      comparison = "COMPARISON_GT"
+      # Pods fail scheduling for a minute or two whenever the node pool has to
+      # add a node; only a longer run means they cannot be placed.
+      duration = "900s"
+      # The airflow_pod_failed_scheduling logs-based metric is created by the
+      # airflow-pod-monitoring component, which must be applied first.
+      filter          = <<-EOT
+        metric.type = "logging.googleapis.com/user/airflow_pod_failed_scheduling" AND resource.type = "k8s_pod" AND resource.labels.cluster_name = "airflow-workloads"
+      EOT
+      threshold_value = "0"
+
+      trigger {
+        count   = "1"
+        percent = "0"
+      }
+    }
+
+    display_name = "Airflow pods failing to schedule for 15 minutes"
+  }
+
+  display_name = "Airflow Workloads: Pods Cannot Be Scheduled"
+
+  documentation {
+    content   = "Airflow entrypoint pods in the `airflow-workloads` GKE cluster have been failing to schedule for 15 minutes, so their Airflow tasks are waiting and will fail at the pod startup timeout.\n\nOpen the \"Airflow Pods\" dashboard: the capacity row shows whether the `workloads` node pool is at its maximum, and the failures row shows which tasks are affected. If the pool is at its maximum, raise `workloads_total_max_node_count` in the `airflow-workloads-kubernetes-cluster` Atmos component (the regional CPU quota bounds it). If it is not, check the pod's events with `kubectl -n airflow-workloads describe pod <name>` for the reason, such as a node selector or toleration that no node matches."
+    mime_type = "text/markdown"
+  }
+
+  enabled               = "true"
+  notification_channels = [google_monitoring_notification_channel.alerts.id]
+  project               = var.project_id
+}
+
+resource "google_monitoring_alert_policy" "airflow_workloads_node_pool_at_max" {
+  alert_strategy {
+    auto_close           = "604800s"
+    notification_prompts = ["OPENED", "CLOSED"]
+  }
+
+  combiner = "OR"
+
+  conditions {
+    condition_threshold {
+      aggregations {
+        alignment_period     = "60s"
+        cross_series_reducer = "REDUCE_COUNT"
+        per_series_aligner   = "ALIGN_MEAN"
+      }
+
+      comparison      = "COMPARISON_GT"
+      duration        = "600s"
+      filter          = <<-EOT
+        metric.type = "kubernetes.io/node/cpu/allocatable_cores" AND resource.type = "k8s_node" AND resource.labels.cluster_name = "airflow-workloads" AND resource.labels.node_name = monitoring.regex.full_match("gke-airflow-workloads-workloads-.*")
+      EOT
+      threshold_value = var.airflow_workloads_max_node_count - 1
+
+      trigger {
+        count   = "1"
+        percent = "0"
+      }
+    }
+
+    display_name = "Workloads node pool at its maximum node count for 10 minutes"
+  }
+
+  display_name = "Airflow Workloads: Node Pool at Maximum Size"
+
+  documentation {
+    content   = "The `workloads` node pool of the `airflow-workloads` GKE cluster has been at its maximum node count for 10 minutes. Pods beyond its capacity will wait and then fail to schedule.\n\nOpen the \"Airflow Pods\" dashboard to see which entrypoints are running and whether requested CPU or memory is near what the nodes can allocate. If the load is expected, raise `workloads_total_max_node_count` in the `airflow-workloads-kubernetes-cluster` Atmos component and `airflow_workloads_max_node_count` in this one to match."
     mime_type = "text/markdown"
   }
 

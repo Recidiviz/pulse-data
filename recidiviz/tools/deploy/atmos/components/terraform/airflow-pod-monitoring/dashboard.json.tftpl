@@ -1,0 +1,739 @@
+{
+  "displayName": "Airflow Pods — Resources & Cluster Capacity (${project_id})",
+  "dashboardFilters": [
+    {
+      "labelKey": "cluster_name",
+      "filterType": "RESOURCE_LABEL"
+    },
+    {
+      "labelKey": "recidiviz.org/entrypoint",
+      "filterType": "USER_METADATA_LABEL"
+    },
+    {
+      "labelKey": "recidiviz.org/state_code",
+      "filterType": "USER_METADATA_LABEL"
+    },
+    {
+      "labelKey": "dag_id",
+      "filterType": "USER_METADATA_LABEL"
+    }
+  ],
+  "mosaicLayout": {
+    "columns": 48,
+    "tiles": [
+      {
+        "width": 48,
+        "height": 7,
+        "widget": {
+          "text": {
+            "content": "### Pod activity\nAirflow entrypoint pods in the `airflow-workloads` cluster and in each Composer environment's `composer-user-workloads` namespace. Use the filters at the top to narrow every chart to one cluster, entrypoint, state, or DAG; for the raw data import view, filter the entrypoint to `RawDataFileChunkingEntrypoint` and `RawDataChunkNormalizationEntrypoint`.",
+            "format": "MARKDOWN",
+            "style": {}
+          }
+        }
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Running pods by entrypoint",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/uptime\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_COUNT",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/entrypoint\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/entrypoint}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "pod count",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "yPos": 7
+      },
+      {
+        "width": 12,
+        "height": 16,
+        "widget": {
+          "title": "Running pods by cluster",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/uptime\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_COUNT",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${resource.labels.cluster_name}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "pod count",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 24,
+        "yPos": 7
+      },
+      {
+        "width": 12,
+        "height": 16,
+        "widget": {
+          "title": "Pending pods (airflow-workloads cluster)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "prometheusQuery": "sum(kube_pod_status_phase{cluster=\"airflow-workloads\",namespace=\"airflow-workloads\",phase=\"Pending\"})",
+                  "unitOverride": "1"
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "pending pods",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "pod count",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 36,
+        "yPos": 7
+      },
+      {
+        "width": 48,
+        "height": 7,
+        "widget": {
+          "text": {
+            "content": "### Pod resource usage\nPeak CPU and memory against what each pod requests. A line at 1.0 is a pod using its whole request; requests come from `recidiviz_kubernetes_resources.yaml`.",
+            "format": "MARKDOWN",
+            "style": {}
+          }
+        },
+        "yPos": 23
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "CPU request utilization by entrypoint (peak)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/cpu/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_MAX",
+                      "crossSeriesReducer": "REDUCE_MAX",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/entrypoint\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/entrypoint}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "fraction of request",
+              "scale": "LINEAR"
+            },
+            "thresholds": [
+              {
+                "value": 1.0,
+                "label": "request limit"
+              }
+            ]
+          }
+        },
+        "yPos": 30
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Memory request utilization by entrypoint (peak)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/memory/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_MAX",
+                      "crossSeriesReducer": "REDUCE_MAX",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/entrypoint\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/entrypoint}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "fraction of request",
+              "scale": "LINEAR"
+            },
+            "thresholds": [
+              {
+                "value": 1.0,
+                "label": "request limit"
+              }
+            ]
+          }
+        },
+        "xPos": 24,
+        "yPos": 30
+      },
+      {
+        "width": 12,
+        "height": 16,
+        "widget": {
+          "title": "Peak CPU request utilization",
+          "scorecard": {
+            "timeSeriesQuery": {
+              "outputFullDuration": true,
+              "timeSeriesFilter": {
+                "filter": "metric.type=\"kubernetes.io/container/cpu/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                "aggregation": {
+                  "alignmentPeriod": "300s",
+                  "perSeriesAligner": "ALIGN_MAX",
+                  "crossSeriesReducer": "REDUCE_MAX"
+                }
+              }
+            },
+            "sparkChartView": {
+              "sparkChartType": "SPARK_BAR"
+            }
+          }
+        },
+        "yPos": 46
+      },
+      {
+        "width": 12,
+        "height": 16,
+        "widget": {
+          "title": "Peak memory request utilization",
+          "scorecard": {
+            "timeSeriesQuery": {
+              "outputFullDuration": true,
+              "timeSeriesFilter": {
+                "filter": "metric.type=\"kubernetes.io/container/memory/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                "aggregation": {
+                  "alignmentPeriod": "300s",
+                  "perSeriesAligner": "ALIGN_MAX",
+                  "crossSeriesReducer": "REDUCE_MAX"
+                }
+              }
+            },
+            "sparkChartView": {
+              "sparkChartType": "SPARK_BAR"
+            }
+          }
+        },
+        "xPos": 12,
+        "yPos": 46
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Memory used (non-evictable) by entrypoint (peak)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/memory/used_bytes\" metric.label.\"memory_type\"=\"non-evictable\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_MAX",
+                      "crossSeriesReducer": "REDUCE_MAX",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/entrypoint\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/entrypoint}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "bytes",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 24,
+        "yPos": 46
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "CPU request utilization by state (peak)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/cpu/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_MAX",
+                      "crossSeriesReducer": "REDUCE_MAX",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/state_code\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/state_code}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "fraction of request",
+              "scale": "LINEAR"
+            },
+            "thresholds": [
+              {
+                "value": 1.0,
+                "label": "request limit"
+              }
+            ]
+          }
+        },
+        "yPos": 62
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Memory request utilization by state (peak)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/memory/request_utilization\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_MAX",
+                      "crossSeriesReducer": "REDUCE_MAX",
+                      "groupByFields": [
+                        "metadata.user_labels.\"recidiviz.org/state_code\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "$${metadata.user_labels\\.recidiviz\\.org/state_code}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "fraction of request",
+              "scale": "LINEAR"
+            },
+            "thresholds": [
+              {
+                "value": 1.0,
+                "label": "request limit"
+              }
+            ]
+          }
+        },
+        "xPos": 24,
+        "yPos": 62
+      },
+      {
+        "width": 48,
+        "height": 7,
+        "widget": {
+          "text": {
+            "content": "### Cluster capacity\nNode count and allocatable-vs-requested headroom for the nodes Airflow pods run on, split by cluster: each Composer cluster's `recidiviz-pod-node` Autopilot nodes (`gk3-…-nap-…`) and the `airflow-workloads` cluster's `workloads` node pool. The entrypoint, state, and DAG filters do not apply to the node series.",
+            "format": "MARKDOWN",
+            "style": {}
+          }
+        },
+        "yPos": 78
+      },
+      {
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "Node count by cluster",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_COUNT",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${resource.labels.cluster_name}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "node count",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "yPos": 85
+      },
+      {
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "CPU: allocatable vs requested (cores)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/node/cpu/allocatable_cores\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "allocatable ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              },
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/cpu/request_cores\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "requested by Airflow pods ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "cores",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 16,
+        "yPos": 85
+      },
+      {
+        "width": 16,
+        "height": 16,
+        "widget": {
+          "title": "Memory: allocatable vs requested (bytes)",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/node/memory/allocatable_bytes\" resource.type=\"k8s_node\" resource.label.\"node_name\"=monitoring.regex.full_match(\"${capacity_node_name_regex}\")",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "allocatable ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              },
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"kubernetes.io/container/memory/request_bytes\" resource.type=\"k8s_container\" resource.label.\"namespace_name\"=one_of(\"airflow-workloads\",\"composer-user-workloads\") resource.label.\"container_name\"=\"base\"",
+                    "aggregation": {
+                      "alignmentPeriod": "60s",
+                      "perSeriesAligner": "ALIGN_MEAN",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "LINE",
+                "legendTemplate": "requested by Airflow pods ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "bytes",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 32,
+        "yPos": 85
+      },
+      {
+        "width": 48,
+        "height": 7,
+        "widget": {
+          "text": {
+            "content": "### Scheduling failures and preemptions\nLogs-based metrics over the Kubernetes `events` log. The first pair covers every Airflow pod, by task (the pod name without its random suffix) and cluster. The second pair covers only raw data import pods, by step. Kubernetes events do not carry pod labels, so the entrypoint, state, and DAG filters do not apply here.",
+            "format": "MARKDOWN",
+            "style": {}
+          }
+        },
+        "yPos": 101
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Pod preemptions by task",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"${airflow_pod_preemptions_metric_type}\" resource.type=\"k8s_pod\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_DELTA",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"task\"",
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${metric.labels.task} ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "preemptions",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "yPos": 108
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Failed scheduling by task",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"${airflow_pod_failed_scheduling_metric_type}\" resource.type=\"k8s_pod\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_DELTA",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"task\"",
+                        "resource.label.\"cluster_name\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${metric.labels.task} ($${resource.labels.cluster_name})",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "failed scheduling events",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 24,
+        "yPos": 108
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Raw data import: pod preemptions by step",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"${raw_data_pod_preemptions_metric_type}\" resource.type=\"k8s_pod\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_DELTA",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"step\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${metric.labels.step}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "preemptions",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "yPos": 124
+      },
+      {
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Raw data import: failed scheduling by step",
+          "xyChart": {
+            "chartOptions": {
+              "mode": "COLOR"
+            },
+            "dataSets": [
+              {
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"${raw_data_pod_failed_scheduling_metric_type}\" resource.type=\"k8s_pod\"",
+                    "aggregation": {
+                      "alignmentPeriod": "300s",
+                      "perSeriesAligner": "ALIGN_DELTA",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"step\""
+                      ]
+                    }
+                  }
+                },
+                "plotType": "STACKED_BAR",
+                "legendTemplate": "$${metric.labels.step}",
+                "targetAxis": "Y1"
+              }
+            ],
+            "yAxis": {
+              "label": "failed scheduling events",
+              "scale": "LINEAR"
+            }
+          }
+        },
+        "xPos": 24,
+        "yPos": 124
+      }
+    ]
+  }
+}

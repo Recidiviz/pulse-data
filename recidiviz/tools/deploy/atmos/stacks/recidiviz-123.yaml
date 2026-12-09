@@ -95,7 +95,7 @@ components:
       metadata:
         component: data-platform-alerting
 
-    raw-data-import-monitoring: {}
+    airflow-pod-monitoring: {}
 
     # TODO(#112660): Move these uptime checks back into recidiviz/tools/deploy/terraform
     # once the Uptime API accepts requests for Assured Workloads projects again.

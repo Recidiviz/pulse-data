@@ -62,7 +62,7 @@ components:
             schedule:
               daily-8am-pt: "0 8 * * *"
 
-    raw-data-import-monitoring: {}
+    airflow-pod-monitoring: {}
 
     # TODO(#112660): Move these uptime checks back into recidiviz/tools/deploy/terraform
     # once the Uptime API accepts requests for Assured Workloads projects again.
