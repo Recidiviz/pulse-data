@@ -400,3 +400,77 @@ class NeedsCbisoTest(BigQueryEmulatorTestCase):
                 },
             ],
         )
+
+    def test_sane_completion_ends_the_need(self) -> None:
+        self._load_incarcerated_person(
+            person_id=1, gender="MALE", statute="I18-1508", is_sex_offense=True
+        )
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SANE-M - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+            ],
+        )
+        self._run_needs_cbiso_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "task_name": "NEEDS_CBISO_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "is_eligible": False,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [
+                        "US_IX_NOT_COMPLETED_CBISO",
+                    ],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"IS_MALE","reason":{"gender":"MALE"}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISO","reason":{"program_completion_date":"2014-09-12"}},{"criteria_name":"US_IX_SERVING_FOR_SEX_OFFENSE_OR_HAS_SEX_OFFENDER_ALERT","reason":{"latest_alert_descriptions":null,"latest_alert_ids":null,"sex_offense_statutes":["I18-1508"]}}]',
+                    "reasons_v2": '[{"criteria_name":"IS_MALE","reason":{"gender":"MALE"}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISO","reason":{"program_completion_date":"2014-09-12"}},{"criteria_name":"US_IX_SERVING_FOR_SEX_OFFENSE_OR_HAS_SEX_OFFENDER_ALERT","reason":{"latest_alert_descriptions":null,"latest_alert_ids":null,"sex_offense_statutes":["I18-1508"]}}]',
+                },
+            ],
+        )
+
+    def test_sex_offender_assessment_group_completion_does_not_end_the_need(
+        self,
+    ) -> None:
+        self._load_incarcerated_person(
+            person_id=1, gender="MALE", statute="I18-1508", is_sex_offense=True
+        )
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SEX OFFENDER ASSESSMENT GROUP - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+            ],
+        )
+        self._run_needs_cbiso_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "task_name": "NEEDS_CBISO_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "is_eligible": True,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"IS_MALE","reason":{"gender":"MALE"}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISO","reason":null},{"criteria_name":"US_IX_SERVING_FOR_SEX_OFFENSE_OR_HAS_SEX_OFFENDER_ALERT","reason":{"latest_alert_descriptions":null,"latest_alert_ids":null,"sex_offense_statutes":["I18-1508"]}}]',
+                    "reasons_v2": '[{"criteria_name":"IS_MALE","reason":{"gender":"MALE"}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISO","reason":null},{"criteria_name":"US_IX_SERVING_FOR_SEX_OFFENSE_OR_HAS_SEX_OFFENDER_ALERT","reason":{"latest_alert_descriptions":null,"latest_alert_ids":null,"sex_offense_statutes":["I18-1508"]}}]',
+                },
+            ],
+        )

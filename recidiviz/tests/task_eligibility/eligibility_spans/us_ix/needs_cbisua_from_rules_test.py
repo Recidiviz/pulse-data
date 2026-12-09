@@ -39,13 +39,13 @@ from recidiviz.task_eligibility.completion_events.state_specific.us_ix import (
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
     intake_lsir_alcohol_drug_score_at_least_4,
-    serving_for_sex_offense_and_drug_offense,
+    intake_lsir_score_at_least_24,
+    serving_for_drug_or_alcohol_offense,
 )
 from recidiviz.task_eligibility.eligibility_spans.us_ix.needs_cbisua_from_rules import (
     US_IX_CBISUA_ASSIGNMENT_CRITERIA_VIEW_BUILDER,
     US_IX_CBISUA_ASSIGNMENT_RULE,
     US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_VIEW_BUILDER,
-    US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_VIEW_BUILDER,
     VIEW_BUILDER,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
@@ -132,7 +132,6 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                 bigquery.SchemaField("person_id", "INTEGER"),
                 bigquery.SchemaField("sentence_id", "INTEGER"),
                 bigquery.SchemaField("statute", "STRING"),
-                bigquery.SchemaField("is_sex_offense", "BOOLEAN"),
                 bigquery.SchemaField("is_drug", "BOOLEAN"),
             ],
         )
@@ -172,9 +171,9 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
         # Each view is materialized after the views it reads.
         for view_builder in [
             complete_cognitive_behavioral_interventions_for_substance_use.VIEW_BUILDER,
-            US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_VIEW_BUILDER,
+            intake_lsir_score_at_least_24.VIEW_BUILDER,
             intake_lsir_alcohol_drug_score_at_least_4.VIEW_BUILDER,
-            serving_for_sex_offense_and_drug_offense.VIEW_BUILDER,
+            serving_for_drug_or_alcohol_offense.VIEW_BUILDER,
             US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_VIEW_BUILDER,
             US_IX_CBISUA_ASSIGNMENT_CRITERIA_VIEW_BUILDER,
             US_IX_CBISUA_ASSIGNMENT_RULE.not_completed_criteria_view_builder,
@@ -195,8 +194,9 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
     def test_lsir_and_offense_paths_to_cbisua(self) -> None:
         """Person 1 needs CBISUA through their intake LSI-R and then completes it.
         Person 2 has a high intake LSI-R total but a low alcohol/drug score, so never
-        needs it. Person 3 has a low intake LSI-R but is serving sentences for a sex
-        offense and a drug offense, so needs it."""
+        needs it. Person 3 has a low intake LSI-R but is serving a sentence for a drug
+        offense, so needs it. Person 4 has a low intake LSI-R but is serving a sentence
+        for a DUI, so needs it."""
         self.load_rows_into_table(
             incarceration_population.VIEW_BUILDER.table_for_query,
             [
@@ -218,6 +218,12 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "start_date": date(2025, 1, 1),
                     "end_date": None,
                 },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                },
             ],
         )
         self.load_rows_into_table(
@@ -230,7 +236,7 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "end_date_exclusive": None,
                     "compartment_level_1": "INCARCERATION",
                 }
-                for person_id in (1, 2, 3)
+                for person_id in (1, 2, 3, 4)
             ],
         )
         self.load_rows_into_table(
@@ -266,6 +272,16 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "assessment_class": "RISK",
                     "assessment_score": 10,
                 },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
+                    "assessment_id": 1004,
+                    "assessment_date": date(2025, 2, 1),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": 10,
+                },
             ],
         )
         self.load_rows_into_table(
@@ -292,6 +308,13 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "assessment_date": date(2025, 2, 1),
                     "alcohol_drug_total": 0,
                 },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
+                    "assessment_id": 1004,
+                    "assessment_date": date(2025, 2, 1),
+                    "alcohol_drug_total": 0,
+                },
             ],
         )
         self.load_rows_into_table(
@@ -302,7 +325,14 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "person_id": 3,
                     "start_date": date(2025, 1, 1),
                     "end_date_exclusive": None,
-                    "sentence_id_array": [31, 32],
+                    "sentence_id_array": [31],
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
+                    "start_date": date(2025, 1, 1),
+                    "end_date_exclusive": None,
+                    "sentence_id_array": [41],
                 },
             ],
         )
@@ -313,17 +343,15 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "state_code": "US_IX",
                     "person_id": 3,
                     "sentence_id": 31,
-                    "statute": "I18-1508",
-                    "is_sex_offense": True,
-                    "is_drug": False,
+                    "statute": "I37-2732(C)(1)",
+                    "is_drug": True,
                 },
                 {
                     "state_code": "US_IX",
-                    "person_id": 3,
-                    "sentence_id": 32,
-                    "statute": "I37-2732(C)(1)",
-                    "is_sex_offense": False,
-                    "is_drug": True,
+                    "person_id": 4,
+                    "sentence_id": 41,
+                    "statute": "I18-8004 {F}",
+                    "is_drug": False,
                 },
             ],
         )
@@ -333,6 +361,13 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                 {
                     "state_code": "US_IX",
                     "person_id": 3,
+                    "start_date": date(2025, 1, 1),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
                     "start_date": date(2025, 1, 1),
                     "end_date_exclusive": None,
                     "compartment_level_1": "INCARCERATION",
@@ -365,8 +400,8 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "is_almost_eligible": False,
                     "ineligible_criteria": [],
                     "end_reason": "TASK_COMPLETED",
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":4,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":4,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":4,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":4,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
                 },
                 {
                     "state_code": "US_IX",
@@ -379,8 +414,8 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "is_almost_eligible": False,
                     "ineligible_criteria": ["US_IX_NOT_COMPLETED_CBISUA"],
                     "end_reason": None,
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":4,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":{"program_completion_date":"2025-09-15"}}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":4,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":{"program_completion_date":"2025-09-15"}}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":4,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":{"program_completion_date":"2025-09-15"}}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":4,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":24}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":{"program_completion_date":"2025-09-15"}}]',
                 },
                 # An LSI-R total of 30 isn't enough without an alcohol/drug score of 4.
                 {
@@ -393,13 +428,13 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "is_eligible": False,
                     "is_almost_eligible": False,
                     "ineligible_criteria": [
-                        "US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE"
+                        "US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE"
                     ],
                     "end_reason": None,
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":3,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":30,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":3,"drug_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":30,"sex_offense_statutes":null}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":3,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":30}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":3,"drug_or_alcohol_offense_statutes":null,"lsir_assessment_date":"2025-02-01","lsir_score":30}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
                 },
-                # Their low LSI-R doesn't matter, since their offenses meet the other branch.
+                # Their low LSI-R doesn't matter, since a drug offense meets the other branch.
                 {
                     "state_code": "US_IX",
                     "person_id": 3,
@@ -411,8 +446,23 @@ class NeedsCbisuaTest(BigQueryEmulatorTestCase):
                     "is_almost_eligible": False,
                     "ineligible_criteria": [],
                     "end_reason": None,
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":0,"drug_offense_statutes":["I37-2732(C)(1)"],"lsir_assessment_date":"2025-02-01","lsir_score":10,"sex_offense_statutes":["I18-1508"]}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_SEX_OFFENSE_AND_DRUG_OFFENSE","reason":{"alcohol_drug_score":0,"drug_offense_statutes":["I37-2732(C)(1)"],"lsir_assessment_date":"2025-02-01","lsir_score":10,"sex_offense_statutes":["I18-1508"]}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":0,"drug_or_alcohol_offense_statutes":["I37-2732(C)(1)"],"lsir_assessment_date":"2025-02-01","lsir_score":10}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":0,"drug_or_alcohol_offense_statutes":["I37-2732(C)(1)"],"lsir_assessment_date":"2025-02-01","lsir_score":10}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                },
+                # A DUI meets the other branch too.
+                {
+                    "state_code": "US_IX",
+                    "person_id": 4,
+                    "task_name": "NEEDS_CBISUA_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "is_eligible": True,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":0,"drug_or_alcohol_offense_statutes":["I18-8004 {F}"],"lsir_assessment_date":"2025-02-01","lsir_score":10}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_ALCOHOL_DRUG_NEED_OR_SERVING_FOR_DRUG_OR_ALCOHOL_OFFENSE","reason":{"alcohol_drug_score":0,"drug_or_alcohol_offense_statutes":["I18-8004 {F}"],"lsir_assessment_date":"2025-02-01","lsir_score":10}},{"criteria_name":"US_IX_NOT_COMPLETED_CBISUA","reason":null}]',
                 },
             ],
         )

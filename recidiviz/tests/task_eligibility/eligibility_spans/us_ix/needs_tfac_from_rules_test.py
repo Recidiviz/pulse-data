@@ -34,8 +34,12 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.state_specific.us_ix import (
     complete_thinking_for_a_change,
 )
+from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
+    intake_lsir_score_at_least_24,
+    needs_no_core_program_other_than_tfac,
+)
 from recidiviz.task_eligibility.eligibility_spans.us_ix.needs_tfac_from_rules import (
-    US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25_VIEW_BUILDER,
+    US_IX_TFAC_ASSIGNMENT_CRITERIA_VIEW_BUILDER,
     US_IX_TFAC_ASSIGNMENT_RULE,
     VIEW_BUILDER,
 )
@@ -45,6 +49,22 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
 
 _STATE_PROGRAM_ASSIGNMENT_ADDRESS = BigQueryAddress(
     dataset_id="normalized_state", table_id="state_program_assignment"
+)
+_NEEDS_CBISUA_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_cbisua_from_rules__collapsed_materialized",
+)
+_NEEDS_CBISO_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_cbiso_from_rules__collapsed_materialized",
+)
+_NEEDS_CHOICES_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_choices_from_rules__collapsed_materialized",
+)
+_NEEDS_CSOT_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_csot_from_rules__collapsed_materialized",
 )
 
 
@@ -96,6 +116,23 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                 bigquery.SchemaField("end_date", "DATE"),
             ],
         )
+        for address in [
+            _NEEDS_CBISUA_ADDRESS,
+            _NEEDS_CBISO_ADDRESS,
+            _NEEDS_CHOICES_ADDRESS,
+            _NEEDS_CSOT_ADDRESS,
+        ]:
+            self.create_mock_table(
+                address,
+                [
+                    bigquery.SchemaField("state_code", "STRING"),
+                    bigquery.SchemaField("person_id", "INTEGER"),
+                    bigquery.SchemaField("start_date", "DATE"),
+                    bigquery.SchemaField("end_date", "DATE"),
+                    bigquery.SchemaField("task_name", "STRING"),
+                    bigquery.SchemaField("is_eligible", "BOOLEAN"),
+                ],
+            )
 
     def _materialize(self, view_builder: BigQueryViewBuilder) -> None:
         self.bq_client.create_dataset_if_necessary(
@@ -108,11 +145,58 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
             overwrite=True,
         )
 
+    def _load_incarcerated_person(
+        self, *, person_id: int, intake_lsir_score: int | None
+    ) -> None:
+        """Loads someone incarcerated since 2025-01-01, with an intake LSI-R from
+        2025-02-01 unless intake_lsir_score is None."""
+        self.load_rows_into_table(
+            incarceration_population.VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": person_id,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                },
+            ],
+        )
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": person_id,
+                    "start_date": date(2025, 1, 1),
+                    "end_date_exclusive": None,
+                    "compartment_level_1": "INCARCERATION",
+                },
+            ],
+        )
+        if intake_lsir_score is None:
+            return
+        self.load_rows_into_table(
+            ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": person_id,
+                    "assessment_date": date(2025, 2, 1),
+                    "score_end_date_exclusive": None,
+                    "assessment_type": "LSIR",
+                    "assessment_class": "RISK",
+                    "assessment_score": intake_lsir_score,
+                },
+            ],
+        )
+
     def _run_needs_tfac_query_test(self, expected_result: list[dict]) -> None:
         # Each view is materialized after the views it reads.
         for view_builder in [
             complete_thinking_for_a_change.VIEW_BUILDER,
-            US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25_VIEW_BUILDER,
+            intake_lsir_score_at_least_24.VIEW_BUILDER,
+            needs_no_core_program_other_than_tfac.VIEW_BUILDER,
+            US_IX_TFAC_ASSIGNMENT_CRITERIA_VIEW_BUILDER,
             US_IX_TFAC_ASSIGNMENT_RULE.not_completed_criteria_view_builder,
         ]:
             self._materialize(view_builder)
@@ -129,7 +213,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
         )
 
     def test_span_with_a_high_intake_lsir_ends_when_tfac_is_completed(self) -> None:
-        """Their intake LSI-R of 25 is from 2025-02-01. A lower LSI-R on 2025-06-01
+        """Their intake LSI-R of 24 is from 2025-02-01. A lower LSI-R on 2025-06-01
         comes after intake, so it doesn't end their need."""
         self.load_rows_into_table(
             incarceration_population.VIEW_BUILDER.table_for_query,
@@ -164,7 +248,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                     "score_end_date_exclusive": date(2025, 6, 1),
                     "assessment_type": "LSIR",
                     "assessment_class": "RISK",
-                    "assessment_score": 25,
+                    "assessment_score": 24,
                 },
                 {
                     "state_code": "US_IX",
@@ -203,8 +287,8 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                     "is_almost_eligible": False,
                     "ineligible_criteria": [],
                     "end_reason": "TASK_COMPLETED",
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25","reason":{"lsir_score":25,"lsir_assessment_date":"2025-02-01"}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25","reason":{"lsir_score":25,"lsir_assessment_date":"2025-02-01"}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":24,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":24,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
                 },
                 {
                     "state_code": "US_IX",
@@ -217,8 +301,100 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                     "is_almost_eligible": False,
                     "ineligible_criteria": ["US_IX_NOT_COMPLETED_TFAC"],
                     "end_reason": None,
-                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25","reason":{"lsir_score":25,"lsir_assessment_date":"2025-02-01"}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":{"program_completion_date":"2025-09-15"}}]',
-                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25","reason":{"lsir_score":25,"lsir_assessment_date":"2025-02-01"}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":{"program_completion_date":"2025-09-15"}}]',
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":24,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":{"program_completion_date":"2025-09-15"}}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":24,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":{"program_completion_date":"2025-09-15"}}]',
+                },
+            ],
+        )
+
+    def test_low_intake_lsir_and_no_other_program_needs_tfac(self) -> None:
+        self._load_incarcerated_person(person_id=1, intake_lsir_score=20)
+        self.load_rows_into_table(
+            _NEEDS_CBISUA_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "task_name": "NEEDS_CBISUA_FROM_RULES",
+                    "is_eligible": False,
+                },
+            ],
+        )
+        self._run_needs_tfac_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "task_name": "NEEDS_TFAC_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "is_eligible": True,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":20,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":20,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                },
+            ],
+        )
+
+    def test_low_intake_lsir_and_another_program_does_not_need_tfac(self) -> None:
+        self._load_incarcerated_person(person_id=1, intake_lsir_score=20)
+        self.load_rows_into_table(
+            _NEEDS_CBISUA_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "task_name": "NEEDS_CBISUA_FROM_RULES",
+                    "is_eligible": True,
+                },
+            ],
+        )
+        self._run_needs_tfac_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "task_name": "NEEDS_TFAC_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "is_eligible": False,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [
+                        "US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC"
+                    ],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":20,"needed_programs":["CBISUA"]}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":"2025-02-01","lsir_score":20,"needed_programs":["CBISUA"]}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                },
+            ],
+        )
+
+    def test_no_intake_lsir_and_no_other_program_needs_tfac(self) -> None:
+        # TODO(ID-691): Decide whether someone with no LSI-R should need TFAC.
+        self._load_incarcerated_person(person_id=1, intake_lsir_score=None)
+        self._run_needs_tfac_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "task_name": "NEEDS_TFAC_FROM_RULES",
+                    "task_eligibility_span_id": 1,
+                    "start_date": date(2025, 1, 1),
+                    "end_date": None,
+                    "is_eligible": True,
+                    "is_almost_eligible": False,
+                    "ineligible_criteria": [],
+                    "end_reason": None,
+                    "reasons": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":null,"lsir_score":null,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
+                    "reasons_v2": '[{"criteria_name":"US_IX_INTAKE_LSIR_SCORE_AT_LEAST_24_OR_NEEDS_NO_CORE_PROGRAM_OTHER_THAN_TFAC","reason":{"lsir_assessment_date":null,"lsir_score":null,"needed_programs":null}},{"criteria_name":"US_IX_NOT_COMPLETED_TFAC","reason":null}]',
                 },
             ],
         )

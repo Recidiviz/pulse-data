@@ -840,6 +840,24 @@ class UsIxCompletedProgramCompletionEventTest(BigQueryEmulatorTestCase):
             ],
         )
 
+    def test_replaced_course_completion_is_not_a_completion_event(self) -> None:
+        self.view_builder = us_ix_completed_program_completion_event_view_builder(
+            UsIxCoreProgram.CBISO
+        )
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SANE-M - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+            ],
+        )
+        self._run_completion_event_query_test(expected_result=[])
+
     def test_other_states_are_ignored(self) -> None:
         self.load_rows_into_table(
             _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
@@ -861,36 +879,48 @@ class UsIxNotCompletedProgramCriteriaTest(BigQueryEmulatorTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.view_builder = us_ix_not_completed_program_criteria_view_builder(
-            UsIxCoreProgram.TFAC
+        self.create_mock_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS, _STATE_PROGRAM_ASSIGNMENT_SCHEMA
         )
 
-    def test_completion_span_starts_at_first_completion_and_stays_open(self) -> None:
-        load_data_for_task_completion_event_view(
-            emulator=self,
-            completion_event_view_builder=(
-                us_ix_completed_program_completion_event_view_builder(
-                    UsIxCoreProgram.TFAC
-                )
-            ),
-            task_completion_data=[
-                {
-                    "state_code": "US_IX",
-                    "person_id": 1,
-                    "completion_event_date": date(2024, 3, 1),
-                },
-                {
-                    "state_code": "US_IX",
-                    "person_id": 1,
-                    "completion_event_date": date(2025, 6, 1),
-                },
-            ],
+    def _run_criterion_query_test(
+        self, *, program: UsIxCoreProgram, expected_result: list[dict]
+    ) -> None:
+        view_builder = us_ix_not_completed_program_criteria_view_builder(program)
+        self.assertSetEqual(
+            {_STATE_PROGRAM_ASSIGNMENT_ADDRESS}, view_builder.build().parent_tables
         )
         self.run_query_test(
             f"""
             SELECT * EXCEPT (reason), TO_JSON_STRING(reason) AS reason
-            FROM ({self.view_builder.build().view_query})
+            FROM ({view_builder.build().view_query})
+            ORDER BY person_id
             """,
+            expected_result=expected_result,
+        )
+
+    def test_completion_span_starts_at_first_completion_and_stays_open(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2024, 3, 1),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "PROGRAMS: TFAC",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2025, 6, 1),
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            program=UsIxCoreProgram.TFAC,
             expected_result=[
                 # The second completion doesn't start a new span.
                 {
@@ -903,6 +933,67 @@ class UsIxNotCompletedProgramCriteriaTest(BigQueryEmulatorTestCase):
                     "reason_v2": {"program_completion_date": "2024-03-01"},
                 },
             ],
+        )
+
+    def test_replaced_course_completion_starts_the_completion_span(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SANE-M - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "program_id": "PROGRAMS: UC CBI-SO",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2025, 6, 1),
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            program=UsIxCoreProgram.CBISO,
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2014, 9, 12),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2014-09-12"}',
+                    "reason_v2": {"program_completion_date": "2014-09-12"},
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 2,
+                    "start_date": date(2025, 6, 1),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2025-06-01"}',
+                    "reason_v2": {"program_completion_date": "2025-06-01"},
+                },
+            ],
+        )
+
+    def test_sex_offender_assessment_group_completion_does_not_count(self) -> None:
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SEX OFFENDER ASSESSMENT GROUP - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            program=UsIxCoreProgram.CBISO, expected_result=[]
         )
 
 

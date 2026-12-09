@@ -52,6 +52,7 @@ from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
     StateSpecificTaskCriteriaBigQueryViewBuilder,
     TaskCriteriaBigQueryViewBuilder,
 )
+from recidiviz.utils.string_formatting import fix_indent
 
 LSIR_SCORE_REASON_FIELD_NAME = "lsir_score"
 LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME = "lsir_assessment_date"
@@ -210,6 +211,23 @@ def us_ix_completion_event_type_for_program(
     )
 
 
+def us_ix_program_completion_dates_query(*, course_names: list[str]) -> str:
+    """Returns a query of the distinct dates someone in Idaho successfully completes
+    a course in course_names: state_code, person_id, completion_date.
+    """
+    return f"""
+SELECT DISTINCT
+    state_code,
+    person_id,
+    discharge_date AS completion_date,
+FROM `{{project_id}}.{NORMALIZED_STATE_DATASET}.state_program_assignment`
+WHERE state_code = 'US_IX'
+    AND participation_status = 'DISCHARGED_SUCCESSFUL'
+    AND program_id IN ({list_to_query_string(course_names, quoted=True)})
+    AND discharge_date IS NOT NULL
+"""
+
+
 def us_ix_completed_program_completion_event_view_builder(
     program: UsIxCoreProgram,
 ) -> StateSpecificTaskCompletionEventBigQueryViewBuilder:
@@ -217,15 +235,13 @@ def us_ix_completed_program_completion_event_view_builder(
     completes program under any of its Atlas course names.
     """
     query_template = f"""
-SELECT DISTINCT
+SELECT
     state_code,
     person_id,
-    discharge_date AS completion_event_date,
-FROM `{{project_id}}.{NORMALIZED_STATE_DATASET}.state_program_assignment`
-WHERE state_code = 'US_IX'
-    AND participation_status = 'DISCHARGED_SUCCESSFUL'
-    AND program_id IN ({list_to_query_string(program.course_names, quoted=True)})
-    AND discharge_date IS NOT NULL
+    completion_date AS completion_event_date,
+FROM (
+{fix_indent(us_ix_program_completion_dates_query(course_names=program.course_names), indent_level=4)}
+)
 """
     return StateSpecificTaskCompletionEventBigQueryViewBuilder(
         state_code=StateCode.US_IX,
@@ -242,25 +258,29 @@ def us_ix_not_completed_program_criteria_view_builder(
     program: UsIxCoreProgram,
 ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
     """Returns a criteria builder, named US_IX_NOT_COMPLETED_<program>, that is met
-    until someone first completes program. Eligibility spans only use a completion
-    event to label why a span ended, so a NEEDS_<program>_FROM_RULES span ends at
-    completion only because of this criterion.
+    until someone first completes program or one of its replaced courses.
+    Eligibility spans only use a completion event to label why a span ended, so a
+    NEEDS_<program>_FROM_RULES span ends at completion only because of this
+    criterion.
     """
-    completion_events = us_ix_completed_program_completion_event_view_builder(
-        program
-    ).table_for_query.format_address_for_query_template()
+    completion_dates_query = us_ix_program_completion_dates_query(
+        course_names=program.course_names + program.replaced_course_names
+    )
     query_template = f"""
+WITH completions AS (
+{fix_indent(completion_dates_query, indent_level=4)}
+)
 SELECT
     state_code,
     person_id,
-    MIN(completion_event_date) AS start_date,
+    MIN(completion_date) AS start_date,
     CAST(NULL AS DATE) AS end_date,
     FALSE AS meets_criteria,
     TO_JSON(STRUCT(
-        MIN(completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
+        MIN(completion_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
     )) AS reason,
-    MIN(completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
-FROM `{completion_events}`
+    MIN(completion_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
+FROM completions
 GROUP BY state_code, person_id
 """
     return StateSpecificTaskCriteriaBigQueryViewBuilder(
