@@ -154,6 +154,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "caseNumber": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
+                                "sentenceType": "OTHER",
                                 "beginDate": "2024-01-10",
                                 "jailCreditDays": 0,
                                 "consecutiveToSequenceNumbers": [],
@@ -174,6 +175,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "caseNumber": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
+                                "sentenceType": "OTHER",
                                 "beginDate": "2024-01-10",
                                 "jailCreditDays": 0,
                                 "consecutiveToSequenceNumbers": [],
@@ -194,6 +196,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "caseNumber": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
+                                "sentenceType": "OTHER",
                                 "beginDate": None,
                                 "jailCreditDays": 0,
                                 # Both of its parents, though its dates

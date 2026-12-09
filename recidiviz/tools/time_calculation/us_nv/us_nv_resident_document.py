@@ -323,6 +323,9 @@ def _build_document(
                 "caseNumber": None,
                 "minTerm": _term_dict(row.min_term),
                 "maxTerm": _term_dict(row.max_term),
+                # The page shows a LIFE, LWO, or DEATH sentence's empty terms as
+                # its type. Null when the view has none, as in a calculation error.
+                "sentenceType": row.sentence_type.value if row.sentence_type else None,
                 "beginDate": begin_date.isoformat() if begin_date else None,
                 "jailCreditDays": row.jail_credit_days,
                 "consecutiveToSequenceNumbers": consecutive_to_sequence_numbers(row),
