@@ -1,0 +1,56 @@
+# Infrastructure configuration for components that will be deployed to the recidiviz-ingest-us-ia project
+
+import:
+  - ../catalogs/terraform-backend # Import Terraform backend configuration
+  - ../catalogs/organization-settings # Import billing_account and organization_id `settings.context`
+
+settings:
+  context:
+    project_id: recidiviz-ingest-us-ia
+    state_code: US_IA
+
+# The variables set here are automatically provided to any components used in this stack.
+vars:
+  project_id: "{{ .settings.context.project_id }}"
+
+components:
+  terraform:
+    # Provisions the recidiviz-ingest-us-ia project
+    vendor/core-project-factory:
+      vars:
+        name: "{{ .settings.context.project_id }}"
+        org_id: "{{ .settings.context.organization_id }}"
+        folder_id: "{{ .settings.context.hipaa_folder_id }}"
+        billing_account: "{{ .settings.context.billing_account }}"
+        default_service_account: deprivilege
+        deletion_policy: PREVENT
+        domain: "{{ .settings.context.organization_domain }}"
+        # Grant the owner security group owner access (can be gained with go/jit)
+        group_name: "s-{{ .settings.context.project_id }}-owner"
+        group_role: roles/owner
+        activate_apis:
+          - cloudresourcemanager.googleapis.com
+          - privilegedaccessmanager.googleapis.com
+          - secretmanager.googleapis.com
+          - storagetransfer.googleapis.com
+
+    # Raw data files land in this bucket, then the replication rules defined for this bucket cause the data to be
+    # pushed to the recidiviz-staging-direct-ingest-state-us-ia and recidiviz-123-direct-ingest-state-us-ia buckets in
+    # the recidiviz-staging and recidiviz-123 projects, respectively.
+    isolated-direct-ingest-bucket-with-replication:
+      vars:
+        project_id: "{{ .settings.context.project_id }}"
+        region: us-central1
+        state_code: "{{ .settings.context.state_code }}"
+      providers:
+        google:
+          # Storage Transfer Service requires a quota project, set that explicitly
+          billing_project: "{{ .settings.context.project_id }}"
+          user_project_override: true
+
+    # The service account that uploads raw data files to the bucket above
+    direct-ingest-gcs-service-account:
+      vars:
+        project_id: "{{ .settings.context.project_id }}"
+        state_code: "{{ .settings.context.state_code }}"
+        ingest_bucket_name: !terraform.state isolated-direct-ingest-bucket-with-replication recidiviz-ingest-us-ia bucket_name
