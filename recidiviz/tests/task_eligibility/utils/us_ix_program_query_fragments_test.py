@@ -82,6 +82,12 @@ class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
             us_ix_completion_event_type_for_program(UsIxCoreProgram.CBISUA),
         )
 
+    def test_cbiso(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.CBISO),
+        )
+
     def test_program_without_a_completion_event_type_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError,

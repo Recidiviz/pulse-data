@@ -180,6 +180,9 @@ class TaskCompletionEventType(Enum):
     COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE = (
         "COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE"
     )
+    COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING = (
+        "COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING"
+    )
 
     @property
     def system_type(self) -> WorkflowsSystemType:
@@ -206,6 +209,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
             TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE,
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_LIMITED_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_PAROLE,
@@ -285,6 +289,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
             TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE,
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING,
         ]:
             return DecarceralImpactType.NO_DECARCERAL_IMPACT
         if self in [
@@ -421,6 +426,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
             TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE,
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING,
         ]:
             return False
         raise ValueError(
@@ -468,6 +474,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.TRANSFER_PRISON_FACILITY,
             TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE,
             TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE,
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING,
             TaskCompletionEventType.OVERRIDE_TO_CONDITIONAL_LOW_RISK_SUPERVISION,
             TaskCompletionEventType.OVERRIDE_TO_LOW_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,

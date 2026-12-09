@@ -307,6 +307,43 @@ def raise_error_if_invalid_compartment_level_1_filter(
             )
 
 
+def _serving_offense_type_spans_query(
+    *,
+    compartment_level_1: str | list[str],
+    where_clause: str,
+    meets_criteria_while_serving: bool,
+    offenses_reason_field_name: str,
+    additional_json_fields: list[str],
+) -> str:
+    """Returns a query with one row per span of time when someone is serving
+    sentences that match where_clause, overlapping a session in
+    compartment_level_1. Each row lists the matching sentences' statutes in the
+    offenses_reason_field_name column and its reason.
+
+    For example, someone serving a sex offense sentence from 2023-02-14 to
+    2027-03-15, with where_clause "WHERE sent.is_sex_offense", gets:
+
+        start_date,end_date,meets_criteria,ineligible_offenses
+        2023-02-14,2027-03-15,False,["I18-1508"]
+    """
+    additional_json_fields_str = ""
+    if additional_json_fields:
+        additional_json_fields_str = ", " + ", ".join(additional_json_fields)
+    return f"""
+    SELECT
+        span.state_code,
+        span.person_id,
+        span.start_date,
+        span.end_date_exclusive AS end_date,
+        {str(meets_criteria_while_serving).upper()} AS meets_criteria,
+        TO_JSON(STRUCT(ARRAY_AGG(DISTINCT statute IGNORE NULLS ORDER BY statute) AS {offenses_reason_field_name}{additional_json_fields_str})) AS reason,
+        ARRAY_AGG(DISTINCT statute IGNORE NULLS ORDER BY statute) AS {offenses_reason_field_name}{additional_json_fields_str}
+    {join_sentence_serving_periods_to_compartment_sessions(compartment_level_1_to_overlap=compartment_level_1)}
+    {where_clause}
+    GROUP BY 1,2,3,4,5
+    """
+
+
 def get_ineligible_offense_type_criteria(
     criteria_name: str,
     compartment_level_1: Union[str, List[str]],
@@ -331,26 +368,15 @@ def get_ineligible_offense_type_criteria(
         StateAgnosticTaskCriteriaBigQueryViewBuilder: A builder for spans when someone is
             serving a sentence of a particular ineligible offense type.
     """
-    additional_json_fields_str = ""
-    if additional_json_fields:
-        additional_json_fields_str = ", " + ", ".join(additional_json_fields)
-    criteria_query = f"""
-    SELECT
-        span.state_code,
-        span.person_id,
-        span.start_date,
-        span.end_date_exclusive AS end_date,
-        FALSE AS meets_criteria,
-        TO_JSON(STRUCT(ARRAY_AGG(DISTINCT statute ORDER BY statute) AS ineligible_offenses{additional_json_fields_str})) AS reason,
-        ARRAY_AGG(DISTINCT statute ORDER BY statute) AS ineligible_offenses{additional_json_fields_str}
-    {join_sentence_serving_periods_to_compartment_sessions(compartment_level_1_to_overlap=compartment_level_1)}
-    {where_clause}
-    GROUP BY 1,2,3,4,5
-    """
-
     return StateAgnosticTaskCriteriaBigQueryViewBuilder(
         criteria_name=criteria_name,
-        criteria_spans_query_template=criteria_query,
+        criteria_spans_query_template=_serving_offense_type_spans_query(
+            compartment_level_1=compartment_level_1,
+            where_clause=where_clause,
+            meets_criteria_while_serving=False,
+            offenses_reason_field_name="ineligible_offenses",
+            additional_json_fields=additional_json_fields or [],
+        ),
         description=description,
         sessions_dataset=SESSIONS_DATASET,
         sentence_sessions_dataset=SENTENCE_SESSIONS_DATASET,
@@ -360,6 +386,61 @@ def get_ineligible_offense_type_criteria(
                 name="ineligible_offenses",
                 type=bigquery.enums.StandardSqlTypeNames.ARRAY,
                 description="List of offenses that make this person ineligible",
+            ),
+        ],
+    )
+
+
+def get_state_specific_serving_offense_type_criteria(
+    *,
+    state_code: StateCode,
+    criteria_name: str,
+    description: str,
+    compartment_level_1: str,
+    offense_condition: str,
+    offenses_reason_field_name: str,
+    offenses_reason_field_description: str,
+) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+    """Returns a state-specific criteria view builder that is met while someone is
+    serving a sentence for an offense that matches offense_condition, counting only
+    sentences that overlap a session in compartment_level_1. Spans follow the
+    sentences' dates, so they can start before that session and continue after it.
+
+    Args:
+        state_code: The state the criterion is for.
+        criteria_name: The name of the criterion, such as
+            US_IX_SERVING_FOR_SEX_OFFENSE.
+        description: A description of the criterion.
+        compartment_level_1: The compartment a sentence must overlap, such as
+            INCARCERATION.
+        offense_condition: A SQL condition on sent, the sentence and charge, that
+            selects matching offenses, such as "sent.is_sex_offense".
+        offenses_reason_field_name: The name of the reason field that lists the
+            matching offenses' statutes.
+        offenses_reason_field_description: The description of that reason field.
+    """
+    return StateSpecificTaskCriteriaBigQueryViewBuilder(
+        state_code=state_code,
+        criteria_name=criteria_name,
+        criteria_spans_query_template=_serving_offense_type_spans_query(
+            compartment_level_1=compartment_level_1,
+            where_clause=(
+                f"WHERE span.state_code = '{state_code.value}'\n"
+                f"        AND ({offense_condition})"
+            ),
+            meets_criteria_while_serving=True,
+            offenses_reason_field_name=offenses_reason_field_name,
+            additional_json_fields=[],
+        ),
+        description=description,
+        sessions_dataset=SESSIONS_DATASET,
+        sentence_sessions_dataset=SENTENCE_SESSIONS_DATASET,
+        meets_criteria_default=False,
+        reasons_fields=[
+            ReasonsField(
+                name=offenses_reason_field_name,
+                type=bigquery.enums.StandardSqlTypeNames.ARRAY,
+                description=offenses_reason_field_description,
             ),
         ],
     )

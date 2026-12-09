@@ -180,6 +180,10 @@ def us_ix_completion_event_type_for_program(
         return (
             TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE
         )
+    if program is UsIxCoreProgram.CBISO:
+        return (
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SEXUAL_OFFENDING
+        )
     raise ValueError(
         f"No completion event type for program [{program.value}]. Add a "
         f"TaskCompletionEventType member for it and return it here."
