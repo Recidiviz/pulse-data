@@ -96,6 +96,23 @@ class VerifyBigQueryPostgresAlignmentSQLQueryGeneratorTest(
             """
         )
 
+    def _seed_succeeded_import(self, *, file_id: int, raw_rows: int) -> None:
+        """Helper to seed the operations DB with a successful, non-diffed import of
+        file_id"""
+        self.mock_pg_hook.run(
+            """INSERT INTO direct_ingest_raw_file_import_run
+            (import_run_id, dag_run_id, import_run_start, region_code, raw_data_instance)
+            VALUES (1, 'test_dag_run', 'NOW()', 'US_XX', 'PRIMARY')
+            ON CONFLICT DO NOTHING
+            """
+        )
+        self.mock_pg_hook.run(
+            f"""INSERT INTO direct_ingest_raw_file_import
+            (file_id, import_run_id, import_status, region_code, raw_data_instance, historical_diffs_active, raw_rows)
+            VALUES ({file_id}, 1, 'SUCCEEDED', 'US_XX', 'PRIMARY', FALSE, {raw_rows})
+            """
+        )
+
     def _create_bq_file_metadata(
         self, file_id: int, file_tag: str
     ) -> RawBigQueryFileMetadata:
@@ -246,3 +263,67 @@ class VerifyBigQueryPostgresAlignmentSQLQueryGeneratorTest(
         ]
         assert len(skipped_errors) == 2
         assert all(e.file_tag == "test_tag" for e in skipped_errors)
+
+    def test_no_file_ids_from_bigquery_all_processed_files_imported_empty(
+        self,
+    ) -> None:
+        self._seed_bq_metadata([1, 2], file_tag="test_tag")
+        self._seed_succeeded_import(file_id=1, raw_rows=0)
+        self._seed_succeeded_import(file_id=2, raw_rows=0)
+
+        mock_query_job = MagicMock(spec=QueryJob)
+        mock_query_job.result.return_value = []
+        self.mock_bq_client.run_query_async.return_value = mock_query_job
+
+        bq_files = [
+            self._create_bq_file_metadata(3, "test_tag"),
+            self._create_bq_file_metadata(4, "test_tag"),
+        ]
+
+        self.mock_operator.xcom_pull.return_value = [f.serialize() for f in bq_files]
+
+        result = self.generator.execute_postgres_query(
+            self.mock_operator, self.mock_pg_hook, self.mock_context
+        )
+
+        returned_metadata = [RawBigQueryFileMetadata.deserialize(r) for r in result]
+        assert {m.file_id for m in returned_metadata} == {3, 4}
+
+        call_args = self.mock_operator.xcom_push.call_args
+        assert call_args[1]["key"] == SKIPPED_FILE_ERRORS
+        assert call_args[1]["value"] == []
+
+    def test_no_file_ids_from_bigquery_processed_file_imported_with_rows(
+        self,
+    ) -> None:
+        self._seed_bq_metadata([1, 2], file_tag="test_tag")
+        self._seed_succeeded_import(file_id=1, raw_rows=0)
+        # BigQuery should contain rows from file_id 2, so its absence means
+        # something went wrong.
+        self._seed_succeeded_import(file_id=2, raw_rows=5)
+
+        mock_query_job = MagicMock(spec=QueryJob)
+        mock_query_job.result.return_value = []
+        self.mock_bq_client.run_query_async.return_value = mock_query_job
+
+        bq_files = [self._create_bq_file_metadata(3, "test_tag")]
+
+        self.mock_operator.xcom_pull.return_value = [f.serialize() for f in bq_files]
+
+        result = self.generator.execute_postgres_query(
+            self.mock_operator, self.mock_pg_hook, self.mock_context
+        )
+
+        assert result == []
+
+        call_args = self.mock_operator.xcom_push.call_args
+        skipped_error = one(
+            [RawDataFilesSkippedError.deserialize(e) for e in call_args[1]["value"]]
+        )
+        assert skipped_error.file_tag == "test_tag"
+        assert skipped_error.skipped_message == (
+            "No file_ids found in BigQuery raw data table for file_tag [test_tag], "
+            "but found non-invalidated, processed entries for file_ids [2] in the "
+            "`direct_ingest_raw_big_query_file_metadata` table that do not have a "
+            "successful import with zero raw rows"
+        )

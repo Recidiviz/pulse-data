@@ -58,6 +58,21 @@ AND is_invalidated IS FALSE
 AND file_processed_time IS NOT NULL
 """
 
+POSTGRES_PROCESSED_EMPTY_BQ_FILE_IDS_QUERY = """
+SELECT DISTINCT b.file_id
+FROM direct_ingest_raw_big_query_file_metadata b
+JOIN direct_ingest_raw_file_import i
+    ON b.file_id = i.file_id
+WHERE
+    b.region_code = '{region_code}'
+    AND b.raw_data_instance = '{raw_data_instance}'
+    AND b.file_tag = '{file_tag}'
+    AND b.is_invalidated IS FALSE
+    AND b.file_processed_time IS NOT NULL
+    AND i.import_status = 'SUCCEEDED'
+    AND i.raw_rows = 0
+"""
+
 BQ_DATA_FILE_IDS_QUERY = """
 SELECT DISTINCT file_id
 FROM `{project_id}.{raw_data_dataset_id}.{raw_data_table_id}`
@@ -181,8 +196,8 @@ class VerifyBigQueryPostgresAlignmentSQLQueryGenerator(
         """Validates that all file_ids found in the BigQuery raw data table have a corresponding non-invalidated
         entry in the `direct_ingest_raw_big_query_file_metadata` table in the operations database. We don't validate
         in the opposite direction because not every imported file will result in rows in the BigQuery raw table
-        (empty files, pruned files with no differences). However, if the BigQuery table is empty and there are non-invalidated
-        entries in the operations database, this is a condition that should never happen and we will fail.
+        (empty files, pruned files with no differences). If the BigQuery table is empty, every non-invalidated
+        entry in the operations database must have a successful import with zero raw rows; otherwise we fail.
         """
         bq_raw_table_file_ids = self._get_unique_bq_raw_table_file_ids(file_tag)
 
@@ -190,15 +205,23 @@ class VerifyBigQueryPostgresAlignmentSQLQueryGenerator(
             postgres_hook, file_tag
         )
 
-        # We don't expect the first file for a file tag to be empty
-        # and it shouldn't have any data pruned out of it
-        # so we can reasonably assume something went wrong is this is the case
         if not bq_raw_table_file_ids and postgres_bq_metadata_file_ids:
-            raise ValueError(
-                f"No file_ids found in BigQuery raw data table for file_tag [{file_tag}], "
-                f"but found non-invalidated, processed entries for file_ids {sorted(postgres_bq_metadata_file_ids)} "
-                "in the `direct_ingest_raw_big_query_file_metadata` table"
+            # A file with rows can't have all of them pruned away unless an earlier
+            # file for this tag put rows in the table, so an empty table is only
+            # expected when every processed file was imported with zero rows.
+            non_empty_file_ids = (
+                postgres_bq_metadata_file_ids
+                - self._get_unique_postgres_empty_bq_metadata_file_ids(
+                    postgres_hook, file_tag
+                )
             )
+            if non_empty_file_ids:
+                raise ValueError(
+                    f"No file_ids found in BigQuery raw data table for file_tag [{file_tag}], "
+                    f"but found non-invalidated, processed entries for file_ids {sorted(non_empty_file_ids)} "
+                    "in the `direct_ingest_raw_big_query_file_metadata` table that do not have a "
+                    "successful import with zero raw rows"
+                )
 
         bq_file_ids_missing_postgres_entry = (
             bq_raw_table_file_ids - postgres_bq_metadata_file_ids
@@ -235,6 +258,21 @@ class VerifyBigQueryPostgresAlignmentSQLQueryGenerator(
     ) -> set[int]:
         query = StrictStringFormatter().format(
             POSTGRES_PROCESSED_BQ_FILE_IDS_QUERY,
+            region_code=self._state_code.value,
+            raw_data_instance=self._raw_data_instance.value,
+            file_tag=file_tag,
+        )
+
+        return {one(row) for row in postgres_hook.get_records(query)}
+
+    def _get_unique_postgres_empty_bq_metadata_file_ids(
+        self, postgres_hook: PostgresHook, file_tag: str
+    ) -> set[int]:
+        """Returns the non-invalidated, processed file_ids for file_tag that have a
+        successful import with zero raw rows.
+        """
+        query = StrictStringFormatter().format(
+            POSTGRES_PROCESSED_EMPTY_BQ_FILE_IDS_QUERY,
             region_code=self._state_code.value,
             raw_data_instance=self._raw_data_instance.value,
             file_tag=file_tag,
