@@ -324,9 +324,14 @@ def _build_document(
                 "minTerm": _term_dict(row.min_term),
                 "maxTerm": _term_dict(row.max_term),
                 # The page shows a LIFE, LWO, or DEATH sentence's empty terms as
-                # its type. Null when the view has none, as in a calculation error.
+                # its type. A sentence with no type makes _build_sentence raise,
+                # so the type is null only on a calculation error's page.
                 "sentenceType": row.sentence_type.value if row.sentence_type else None,
                 "beginDate": begin_date.isoformat() if begin_date else None,
+                # UsNvSentenceInputRow.imposed_date says where this date comes from.
+                "sentencedDate": (
+                    row.imposed_date.isoformat() if row.imposed_date else None
+                ),
                 "jailCreditDays": row.jail_credit_days,
                 "consecutiveToSequenceNumbers": consecutive_to_sequence_numbers(row),
                 "isMinTermEligible": bool(
@@ -377,7 +382,10 @@ def _build_document(
             # The sentence inputs view doesn't have these yet.
             "countyOfConviction": None,
             "convictionDate": None,
-            "sentencingDate": None,
+            # The aggregate's own sentenced date, if it has one.
+            "sentencingDate": (
+                row.imposed_date.isoformat() if row.imposed_date else None
+            ),
             "retroDate": (
                 row.osm_retro_date.isoformat() if row.osm_retro_date else None
             ),

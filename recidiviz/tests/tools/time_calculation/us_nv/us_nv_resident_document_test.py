@@ -185,6 +185,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 0, "months": 0, "days": 0},
                         "sentenceType": "LWO",
                         "beginDate": "2024-01-10",
+                        "sentencedDate": "2024-01-05",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": True,
@@ -207,6 +208,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 3, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2024-01-05",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [1],
                         "isMinTermEligible": False,
@@ -530,6 +532,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2022-02-01",
                         "jailCreditDays": 5,
                         # Points at both sentences in the aggregate.
                         "consecutiveToSequenceNumbers": [2, 3],
@@ -552,6 +555,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": "2023-06-01",
+                        "sentencedDate": "2023-06-01",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": False,
@@ -573,6 +577,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 3, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2023-06-01",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [2],
                         "isMinTermEligible": False,
@@ -594,6 +599,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2023-07-01",
                         "jailCreditDays": 0,
                         # Its parent, #2, is inside the aggregate, so it follows
                         # the whole aggregate.
@@ -616,7 +622,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "isControllingPexd": False,
                         "countyOfConviction": None,
                         "convictionDate": None,
-                        "sentencingDate": None,
+                        "sentencingDate": "2023-06-01",
                         "retroDate": None,
                         "paroleEligibilityDate": None,
                         "maxDischargeDate": None,
@@ -745,6 +751,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2023-06-01",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": False,
@@ -766,6 +773,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2023-06-01",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": False,
@@ -787,7 +795,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "isControllingPexd": False,
                         "countyOfConviction": None,
                         "convictionDate": None,
-                        "sentencingDate": None,
+                        "sentencingDate": "2023-06-01",
                         "retroDate": None,
                         "paroleEligibilityDate": None,
                         "maxDischargeDate": None,
@@ -876,6 +884,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "maxTerm": {"years": 3, "months": 0, "days": 0},
                     "sentenceType": "OTHER",
                     "beginDate": "2024-01-10",
+                    "sentencedDate": "2024-01-05",
                     "jailCreditDays": 0,
                     "consecutiveToSequenceNumbers": [],
                     "isMinTermEligible": True,
@@ -987,6 +996,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": None,
+                        "sentencedDate": "2024-01-05",
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": False,
@@ -1008,6 +1018,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
                         "beginDate": "2024-01-10",
+                        "sentencedDate": None,
                         "jailCreditDays": 0,
                         "consecutiveToSequenceNumbers": [],
                         "isMinTermEligible": False,
@@ -1103,7 +1114,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "isControllingPexd": True,
                     "countyOfConviction": None,
                     "convictionDate": None,
-                    "sentencingDate": None,
+                    "sentencingDate": "2024-01-05",
                     "retroDate": "2024-01-22",
                     "paroleEligibilityDate": "2025-03-01",
                     "maxDischargeDate": "2025-03-01",
@@ -1489,6 +1500,102 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                 document["sentences"][0]["sentenceType"],
                 sentence_type,
             )
+
+    def test_sentence_shows_its_imposed_date_as_its_sentenced_date(self) -> None:
+        for imposed_date, expected in [
+            (datetime.date(2021, 3, 9), "2021-03-09"),
+            (None, None),
+        ]:
+            resident = UsNvResidentInputs(
+                person_id=7,
+                pseudonymized_id="pseudo-7",
+                ndoc_id="1007",
+                given_names="TEST",
+                surname="PERSON",
+                booking_number="507",
+                sentence_rows=[
+                    UsNvSentenceInputRow(
+                        sentence_id=71,
+                        sentence_external_id="9071",
+                        status=StateSentenceStatus.SERVING,
+                        sentence_type=SentenceType.OTHER,
+                        imposed_date=imposed_date,
+                        start_date_before_jail_credit=datetime.date(2021, 4, 1),
+                        actual_end_date_exclusive=None,
+                        parent_sentence_ids=[],
+                        jail_credit_days=0,
+                        min_term=Term(years=1, months=0, days=0),
+                        max_term=Term(years=2, months=0, days=0),
+                        offense_code="50402",
+                        offense_date=None,
+                        offense_category=NevadaOffenseCategory.UNKNOWN,
+                        offense_groups=[],
+                        offense_description=None,
+                        is_aggregate=False,
+                        aggregate_sentence_id=None,
+                        osm_retro_date=None,
+                        osm_parole_eligibility_date=None,
+                        osm_projected_expiration_date=None,
+                    ),
+                ],
+            )
+
+            document = build_calculation_error_us_nv_resident_document(
+                resident=resident, calculation_error=ValueError("Test error")
+            )
+
+            self.assertEqual(
+                expected, document["sentences"][0]["sentencedDate"], imposed_date
+            )
+
+    def test_aggregate_with_no_imposed_date_has_no_sentencing_date(self) -> None:
+        # Aggregate 80 has no imposed date, though its sentences 81 and 82 have one.
+        def row(*, sentence_id: int, is_aggregate: bool) -> UsNvSentenceInputRow:
+            return UsNvSentenceInputRow(
+                sentence_id=sentence_id,
+                sentence_external_id=f"90{sentence_id}",
+                status=StateSentenceStatus.SERVING,
+                sentence_type=SentenceType.OTHER,
+                imposed_date=None if is_aggregate else datetime.date(2022, 5, 3),
+                start_date_before_jail_credit=datetime.date(2022, 6, 1),
+                actual_end_date_exclusive=None,
+                parent_sentence_ids=[],
+                jail_credit_days=0,
+                min_term=Term(years=1, months=0, days=0),
+                max_term=Term(years=2, months=0, days=0),
+                offense_code=None if is_aggregate else f"504{sentence_id}",
+                offense_date=None,
+                offense_category=NevadaOffenseCategory.UNKNOWN,
+                offense_groups=[],
+                offense_description=None,
+                is_aggregate=is_aggregate,
+                aggregate_sentence_id=None if is_aggregate else 80,
+                osm_retro_date=None,
+                osm_parole_eligibility_date=None,
+                osm_projected_expiration_date=None,
+            )
+
+        resident = UsNvResidentInputs(
+            person_id=8,
+            pseudonymized_id="pseudo-8",
+            ndoc_id="1008",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="508",
+            sentence_rows=[
+                row(sentence_id=80, is_aggregate=True),
+                row(sentence_id=81, is_aggregate=False),
+                row(sentence_id=82, is_aggregate=False),
+            ],
+        )
+
+        document = build_calculation_error_us_nv_resident_document(
+            resident=resident, calculation_error=ValueError("Test error")
+        )
+
+        self.assertEqual([1, 2], document["aggregates"][0]["sequenceNumbers"])
+        self.assertIsNone(document["aggregates"][0]["sentencingDate"])
+        self.assertEqual("2022-05-03", document["sentences"][0]["sentencedDate"])
 
 
 class BuildDerivationNodeTest(unittest.TestCase):

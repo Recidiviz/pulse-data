@@ -96,7 +96,11 @@ class UsNvSentenceInputRow:
     """Null when the view has none, which build_calculation_input raises on."""
 
     imposed_date: datetime.date | None = attr.ib(validator=attr_validators.is_opt_date)
-    """Null when the view has none. Only orders the sentences for display."""
+    """The date the sentence was imposed. The page shows it as the sentence's
+    sentenced date, and _sequence_numbers_by_sentence_id numbers the sentences in
+    its order, with undated ones last. It's NDOC's sentence date, unless that's
+    missing or in the future. Then it's the earliest sentence date in the same
+    case, or else the booking's admission date. Null when the view has none."""
 
     start_date_before_jail_credit: datetime.date | None = attr.ib(
         validator=attr_validators.is_opt_date
