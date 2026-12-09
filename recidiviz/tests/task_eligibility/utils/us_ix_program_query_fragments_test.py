@@ -76,6 +76,12 @@ class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
             us_ix_completion_event_type_for_program(UsIxCoreProgram.TFAC),
         )
 
+    def test_cbisua(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.CBISUA),
+        )
+
     def test_program_without_a_completion_event_type_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
@@ -112,6 +118,7 @@ class UsIxIntakeLsirScoreAtLeastCriteriaTest(BigQueryEmulatorTestCase):
             [
                 bigquery.SchemaField("state_code", "STRING"),
                 bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("assessment_id", "INTEGER"),
                 bigquery.SchemaField("assessment_date", "DATE"),
                 bigquery.SchemaField("score_end_date_exclusive", "DATE"),
                 bigquery.SchemaField("assessment_type", "STRING"),

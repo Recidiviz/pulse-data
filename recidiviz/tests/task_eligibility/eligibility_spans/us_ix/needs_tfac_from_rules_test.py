@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for the NEEDS_TFAC eligibility spans view."""
+"""Tests for the NEEDS_TFAC_FROM_RULES eligibility spans view."""
 
 from datetime import date
 
@@ -34,7 +34,7 @@ from recidiviz.task_eligibility.candidate_populations.general import (
 from recidiviz.task_eligibility.completion_events.state_specific.us_ix import (
     complete_thinking_for_a_change,
 )
-from recidiviz.task_eligibility.eligibility_spans.us_ix.needs_tfac import (
+from recidiviz.task_eligibility.eligibility_spans.us_ix.needs_tfac_from_rules import (
     US_IX_INTAKE_LSIR_SCORE_AT_LEAST_25_VIEW_BUILDER,
     US_IX_TFAC_ASSIGNMENT_RULE,
     VIEW_BUILDER,
@@ -49,7 +49,7 @@ _STATE_PROGRAM_ASSIGNMENT_ADDRESS = BigQueryAddress(
 
 
 class NeedsTfacTest(BigQueryEmulatorTestCase):
-    """Tests for the NEEDS_TFAC eligibility spans view, run on the real criteria and
+    """Tests for the NEEDS_TFAC_FROM_RULES eligibility spans view, run on the real criteria and
     completion event queries rather than on mocked criteria output."""
 
     def setUp(self) -> None:
@@ -69,6 +69,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
             [
                 bigquery.SchemaField("state_code", "STRING"),
                 bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("assessment_id", "INTEGER"),
                 bigquery.SchemaField("assessment_date", "DATE"),
                 bigquery.SchemaField("score_end_date_exclusive", "DATE"),
                 bigquery.SchemaField("assessment_type", "STRING"),
@@ -194,7 +195,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                 {
                     "state_code": "US_IX",
                     "person_id": 1,
-                    "task_name": "NEEDS_TFAC",
+                    "task_name": "NEEDS_TFAC_FROM_RULES",
                     "task_eligibility_span_id": 1,
                     "start_date": date(2025, 1, 1),
                     "end_date": date(2025, 9, 15),
@@ -208,7 +209,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
                 {
                     "state_code": "US_IX",
                     "person_id": 1,
-                    "task_name": "NEEDS_TFAC",
+                    "task_name": "NEEDS_TFAC_FROM_RULES",
                     "task_eligibility_span_id": 2,
                     "start_date": date(2025, 9, 15),
                     "end_date": None,

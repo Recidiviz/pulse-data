@@ -82,9 +82,6 @@ from recidiviz.calculator.query.state.views.reentry.client import (
 from recidiviz.calculator.query.state.views.reentry.supervision_officer import (
     REENTRY_SUPERVISION_OFFICER_VIEW_BUILDER,
 )
-from recidiviz.calculator.query.state.views.sessions.assessment_lsir_responses import (
-    ASSESSMENT_LSIR_RESPONSES_VIEW_BUILDER,
-)
 from recidiviz.calculator.query.state.views.sessions.assessment_lsir_scoring_key import (
     ASSESSMENT_LSIR_SCORING_KEY_VIEW_BUILDER,
 )
@@ -96,9 +93,6 @@ from recidiviz.calculator.query.state.views.sessions.parole_board_hearing_decisi
 )
 from recidiviz.calculator.query.state.views.sessions.prioritized_supervision_compartment_level_1_sessions import (
     PRIORITIZED_SUPERVISION_COMPARTMENT_LEVEL_1_SESSIONS_VIEW_BUILDER,
-)
-from recidiviz.calculator.query.state.views.sessions.us_nd.us_nd_raw_lsir_assessments import (
-    US_ND_RAW_LSIR_ASSESSMENTS_VIEW_BUILDER,
 )
 from recidiviz.calculator.query.state.views.sessions.us_tn.us_tn_parole_board_hearing_decisions import (
     US_TN_PAROLE_BOARD_HEARING_DECISIONS_VIEW_BUILDER,
@@ -190,18 +184,10 @@ PERMANENT_UNREFERENCED_ADDRESSES_TO_KEEP: dict[BigQueryAddress, str] = {
         "in the past and could become useful for census-based looker dashboards in the future"
         "(mayukas 12/21/23)"
     ),
-    ASSESSMENT_LSIR_RESPONSES_VIEW_BUILDER.address: (
-        "Not currently referenced but captures state-specific logic that may eventually be relevant to "
-        "assessment schema and could assist with PSI-shaped work (mayukas 12/21/23)"
-    ),
     PAROLE_BOARD_HEARING_DECISIONS_VIEW_BUILDER.address: (
         "This is a state-specific preprocessing view that is useful for ad-hoc analysis and "
         "provides a template for an eventual  schema addition to support parole boards info. "
         "Will also likely be relevant to upcoming best path work (mayukas 12/21/23)"
-    ),
-    US_ND_RAW_LSIR_ASSESSMENTS_VIEW_BUILDER.address: (
-        "Not currently referenced but captures state-specific logic that may eventually be relevant "
-        "to assessment schema and could assist with PSI-shaped work (mayukas 12/21/23)"
     ),
     US_TN_PAROLE_BOARD_HEARING_DECISIONS_VIEW_BUILDER.address: (
         "This is a state-specific preprocessing view that is useful for ad-hoc analysis and "

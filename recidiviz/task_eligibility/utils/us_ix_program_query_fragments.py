@@ -14,9 +14,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Helpers that build the criteria, completion events, and NEEDS_<program>
-eligibility spans for IDOC's program assignment rules. Each program's rule
-lives in its own eligibility spans file, such as needs_tfac.py.
+"""Helpers that build the criteria, completion events, and
+NEEDS_<program>_FROM_RULES eligibility spans for IDOC's program assignment rules.
+Each program's rule lives in its own eligibility spans file, such as
+needs_tfac_from_rules.py.
 """
 
 import attr
@@ -82,43 +83,8 @@ def us_ix_intake_lsir_score_at_least_criteria_view_builder(
 
     Someone with no LSI-R by then doesn't meet it, and the reasons show a NULL score.
     """
-    super_sessions = (
-        COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
-    )
-    assessment_score_sessions = (
-        ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
-    )
     query_template = f"""
-WITH incarcerations AS (
-    SELECT
-        state_code,
-        person_id,
-        start_date,
-        end_date_exclusive,
-        LEAST(
-            DATE_ADD(start_date, INTERVAL {INTAKE_LSIR_DAYS_AFTER_ADMISSION} DAY),
-            DATE_SUB(IFNULL(end_date_exclusive, "9999-12-31"), INTERVAL 1 DAY)
-        ) AS intake_lsir_date,
-    FROM `{super_sessions}`
-    WHERE state_code = 'US_IX'
-        AND compartment_level_1 = 'INCARCERATION'
-),
-intake_lsirs AS (
-    SELECT
-        incarcerations.state_code,
-        incarcerations.person_id,
-        incarcerations.start_date,
-        lsir.assessment_score,
-        lsir.assessment_date,
-    FROM incarcerations
-    JOIN `{assessment_score_sessions}` lsir
-        ON lsir.state_code = incarcerations.state_code
-        AND lsir.person_id = incarcerations.person_id
-        AND lsir.assessment_type = 'LSIR'
-        AND lsir.assessment_class = 'RISK'
-        AND incarcerations.intake_lsir_date >= lsir.assessment_date
-        AND incarcerations.intake_lsir_date < IFNULL(lsir.score_end_date_exclusive, "9999-12-31")
-)
+WITH {us_ix_intake_lsirs_ctes()}
 SELECT
     incarcerations.state_code,
     incarcerations.person_id,
@@ -156,12 +122,64 @@ LEFT JOIN intake_lsirs
     )
 
 
+def us_ix_intake_lsirs_ctes() -> str:
+    """Returns two CTEs for a WITH clause, with no trailing comma. incarcerations
+    has one row per Idaho incarceration (state_code, person_id, start_date,
+    end_date_exclusive). intake_lsirs has the intake LSI-R of each incarceration
+    that has one (state_code, person_id, start_date, assessment_id,
+    assessment_score, assessment_date), keyed by the incarceration's start_date.
+    The intake LSI-R is the one in effect INTAKE_LSIR_DAYS_AFTER_ADMISSION days
+    after the incarceration starts, or on its last day if it's shorter.
+    """
+    super_sessions = (
+        COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    assessment_score_sessions = (
+        ASSESSMENT_SCORE_SESSIONS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    return f"""incarcerations AS (
+    SELECT
+        state_code,
+        person_id,
+        start_date,
+        end_date_exclusive,
+        LEAST(
+            DATE_ADD(start_date, INTERVAL {INTAKE_LSIR_DAYS_AFTER_ADMISSION} DAY),
+            DATE_SUB(IFNULL(end_date_exclusive, "9999-12-31"), INTERVAL 1 DAY)
+        ) AS intake_lsir_date,
+    FROM `{super_sessions}`
+    WHERE state_code = 'US_IX'
+        AND compartment_level_1 = 'INCARCERATION'
+),
+intake_lsirs AS (
+    SELECT
+        incarcerations.state_code,
+        incarcerations.person_id,
+        incarcerations.start_date,
+        lsir.assessment_id,
+        lsir.assessment_score,
+        lsir.assessment_date,
+    FROM incarcerations
+    JOIN `{assessment_score_sessions}` lsir
+        ON lsir.state_code = incarcerations.state_code
+        AND lsir.person_id = incarcerations.person_id
+        AND lsir.assessment_type = 'LSIR'
+        AND lsir.assessment_class = 'RISK'
+        AND incarcerations.intake_lsir_date >= lsir.assessment_date
+        AND incarcerations.intake_lsir_date < IFNULL(lsir.score_end_date_exclusive, "9999-12-31")
+)"""
+
+
 def us_ix_completion_event_type_for_program(
     program: UsIxCoreProgram,
 ) -> TaskCompletionEventType:
     """Returns the completion event type for successfully completing program."""
     if program is UsIxCoreProgram.TFAC:
         return TaskCompletionEventType.COMPLETE_THINKING_FOR_A_CHANGE
+    if program is UsIxCoreProgram.CBISUA:
+        return (
+            TaskCompletionEventType.COMPLETE_COGNITIVE_BEHAVIORAL_INTERVENTIONS_FOR_SUBSTANCE_USE
+        )
     raise ValueError(
         f"No completion event type for program [{program.value}]. Add a "
         f"TaskCompletionEventType member for it and return it here."
@@ -201,8 +219,8 @@ def us_ix_not_completed_program_criteria_view_builder(
 ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
     """Returns a criteria builder, named US_IX_NOT_COMPLETED_<program>, that is met
     until someone first completes program. Eligibility spans only use a completion
-    event to label why a span ended, so a NEEDS_<program> span ends at completion
-    only because of this criterion.
+    event to label why a span ended, so a NEEDS_<program>_FROM_RULES span ends at
+    completion only because of this criterion.
     """
     completion_events = us_ix_completed_program_completion_event_view_builder(
         program
@@ -244,8 +262,8 @@ GROUP BY state_code, person_id
 @attr.define(frozen=True, kw_only=True)
 class UsIxProgramAssignmentRule:
     """The criteria under which IDOC assigns someone a core program. Builds that
-    program's NEEDS_<program> eligibility spans, which end when the person
-    completes the program.
+    program's NEEDS_<program>_FROM_RULES eligibility spans, which end when the
+    person completes the program.
     """
 
     program: UsIxCoreProgram = attr.ib(validator=attr.validators.in_(UsIxCoreProgram))
@@ -269,14 +287,17 @@ class UsIxProgramAssignmentRule:
 
     @property
     def task_name(self) -> str:
-        return f"NEEDS_{self.program.value}"
+        """Returns the eligibility spans' task name, such as NEEDS_TFAC_FROM_RULES.
+        The suffix says the need comes from IDOC's assignment rules, not from
+        another source such as a program plan."""
+        return f"NEEDS_{self.program.value}_FROM_RULES"
 
     @property
     def completion_event_view_builder(
         self,
     ) -> StateSpecificTaskCompletionEventBigQueryViewBuilder:
         """Returns the program's completion event, which labels the end of a
-        NEEDS_<program> span."""
+        NEEDS_<program>_FROM_RULES span."""
         return us_ix_completed_program_completion_event_view_builder(self.program)
 
     @property
@@ -284,13 +305,13 @@ class UsIxProgramAssignmentRule:
         self,
     ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
         """Returns the program's US_IX_NOT_COMPLETED_<program> criterion, which ends
-        a NEEDS_<program> span when the person completes the program."""
+        a NEEDS_<program>_FROM_RULES span when the person completes the program."""
         return us_ix_not_completed_program_criteria_view_builder(self.program)
 
     def eligibility_spans_view_builder(
         self, *, description: str
     ) -> SingleTaskEligibilitySpansBigQueryViewBuilder:
-        """Returns the NEEDS_<program> eligibility spans."""
+        """Returns the NEEDS_<program>_FROM_RULES eligibility spans."""
         return SingleTaskEligibilitySpansBigQueryViewBuilder(
             state_code=StateCode.US_IX,
             task_name=self.task_name,
