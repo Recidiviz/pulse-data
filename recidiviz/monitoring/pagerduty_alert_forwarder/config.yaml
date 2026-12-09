@@ -55,6 +55,15 @@ rules:
       severity: warning
       pagerduty_service: "[STAGING] JII Project"
 
+  # JII alert policies (defined in the recidiviz-dashboards repo) opt into warning
+  # severity by name.
+  - name: "JII Warning Alerts"
+    match:
+      incident.policy_name:
+        contains: "[JII][warning]"
+    actions:
+      severity: warning
+
   # GCP Billing budget notifications are not Cloud Monitoring incidents, so none of the
   # incident.* rules in this file match them. Their title, severity and dedup key are built
   # in budget_alert.py (which also drops routine updates that have not crossed a threshold),
@@ -109,7 +118,8 @@ rules:
         contains: "[Dataflow] Job using more than"
     actions:
       severity: warning
-      title_transform: "Dataflow Job High vCPU Use: {incident.metadata.user_labels.dataflow_pipeline_job}"
+      title_transform: "Dataflow Job High vCPU Use:
+        {incident.metadata.user_labels.dataflow_pipeline_job}"
 
   - name: "Airflow DAG Parse Error"
     match:
@@ -123,14 +133,16 @@ rules:
       incident.policy_name: "Cloud Pub/Sub Subscription - Message not acknowledged within an hour"
     actions:
       severity: error
-      title_transform: "Pub/Sub Message Failure to Acknowledge: {incident.resource.labels.subscription_id}"
+      title_transform: "Pub/Sub Message Failure to Acknowledge:
+        {incident.resource.labels.subscription_id}"
 
   - name: "Airflow Idle Experiment Instance"
     match:
       incident.policy_name: "[Airflow] Potentially idle experiment environment"
     actions:
       severity: warning
-      title_transform: "Potentially Idle Airflow Development Environment: {incident.metric.labels.airflow_environment_name|gcp_resource_name}"
+      title_transform: "Potentially Idle Airflow Development Environment:
+        {incident.metric.labels.airflow_environment_name|gcp_resource_name}"
 
   - name: "Failed Scheduled Query"
     match:
@@ -144,7 +156,8 @@ rules:
       incident.policy_name: "BQ Deployed View Too Expensive"
     actions:
       severity: warning
-      title_transform: "BigQuery Deployed View Too Expensive: `{incident.metric.labels.dataset_id}.{incident.metric.labels.table_id}`"
+      title_transform: "BigQuery Deployed View Too Expensive:
+        `{incident.metric.labels.dataset_id}.{incident.metric.labels.table_id}`"
 
   - name: "Unmapped Enum Values"
     match:
@@ -152,7 +165,8 @@ rules:
     actions:
       severity: warning
       pagerduty_service: "[IE On Call] General Raw Data Alerting"
-      title_transform: "[{incident.metric.labels.region}] Unmapped enum: {incident.metric.labels.enum_type}.{incident.metric.labels.enum_field_name}"
+      title_transform: "[{incident.metric.labels.region}] Unmapped enum:
+        {incident.metric.labels.enum_type}.{incident.metric.labels.enum_field_name}"
 
   - name: "Suppress Preview Cloud Run Job Failures"
     match:
@@ -256,7 +270,8 @@ rules:
       incident.policy_name:
         contains: "Staff synthetic monitor failing"
     actions:
-      title_transform: "Uptime Check failing: {incident.metric.labels.check_id|strip_hyphenated_suffix}"
+      title_transform: "Uptime Check failing:
+        {incident.metric.labels.check_id|strip_hyphenated_suffix}"
 
   # Lastly, apply staging / production prefixes
   - name: "Production Alerts - Prefix Title"

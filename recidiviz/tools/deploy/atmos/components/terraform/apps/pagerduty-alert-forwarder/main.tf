@@ -368,6 +368,14 @@ data "google_project" "platform_staging" {
   project_id = "recidiviz-staging"
 }
 
+data "google_project" "jii_staging" {
+  project_id = "recidiviz-jii-staging"
+}
+
+data "google_project" "jii_production" {
+  project_id = "recidiviz-jii-production"
+}
+
 resource "google_pubsub_topic_iam_member" "dashboard_staging_publisher" {
   project = var.project_id
   topic   = google_pubsub_topic.monitoring_alerts.name
@@ -387,6 +395,20 @@ resource "google_pubsub_topic_iam_member" "platform_staging_publisher" {
   topic   = google_pubsub_topic.monitoring_alerts.name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:service-${data.google_project.platform_staging.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+}
+
+resource "google_pubsub_topic_iam_member" "jii_staging_publisher" {
+  project = var.project_id
+  topic   = google_pubsub_topic.monitoring_alerts.name
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:service-${data.google_project.jii_staging.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+}
+
+resource "google_pubsub_topic_iam_member" "jii_production_publisher" {
+  project = var.project_id
+  topic   = google_pubsub_topic.monitoring_alerts.name
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:service-${data.google_project.jii_production.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
 }
 
 # IAM: Secret Manager access for PagerDuty keys
