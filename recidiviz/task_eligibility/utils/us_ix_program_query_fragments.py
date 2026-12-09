@@ -205,6 +205,8 @@ def us_ix_completion_event_type_for_program(
         return TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT
     if program is UsIxCoreProgram.AP:
         return TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES
+    if program is UsIxCoreProgram.ART:
+        return TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING
     raise ValueError(
         f"No completion event type for program [{program.value}]. Add a "
         f"TaskCompletionEventType member for it and return it here."

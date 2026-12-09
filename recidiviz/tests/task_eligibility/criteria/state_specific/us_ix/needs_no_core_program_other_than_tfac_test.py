@@ -28,6 +28,10 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
 )
 
+_NEEDS_ART_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_art_from_rules__collapsed_materialized",
+)
 _NEEDS_CBISUA_ADDRESS = BigQueryAddress(
     dataset_id="task_eligibility_spans_us_ix",
     table_id="needs_cbisua_from_rules__collapsed_materialized",
@@ -53,6 +57,7 @@ class NeedsNoCoreProgramOtherThanTfacTest(BigQueryEmulatorTestCase):
         super().setUp()
         self.assertSetEqual(
             {
+                _NEEDS_ART_ADDRESS,
                 _NEEDS_CBISUA_ADDRESS,
                 _NEEDS_CBISO_ADDRESS,
                 _NEEDS_CHOICES_ADDRESS,
@@ -61,6 +66,7 @@ class NeedsNoCoreProgramOtherThanTfacTest(BigQueryEmulatorTestCase):
             VIEW_BUILDER.build().parent_tables,
         )
         for address in [
+            _NEEDS_ART_ADDRESS,
             _NEEDS_CBISUA_ADDRESS,
             _NEEDS_CBISO_ADDRESS,
             _NEEDS_CHOICES_ADDRESS,
@@ -89,6 +95,19 @@ class NeedsNoCoreProgramOtherThanTfacTest(BigQueryEmulatorTestCase):
         )
 
     def test_no_eligible_program_meets_criterion(self) -> None:
+        self.load_rows_into_table(
+            _NEEDS_ART_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "task_name": "NEEDS_ART_FROM_RULES",
+                    "is_eligible": False,
+                },
+            ],
+        )
         self.load_rows_into_table(
             _NEEDS_CBISUA_ADDRESS,
             [
@@ -156,6 +175,19 @@ class NeedsNoCoreProgramOtherThanTfacTest(BigQueryEmulatorTestCase):
         )
 
     def test_one_eligible_program_does_not_meet_criterion(self) -> None:
+        self.load_rows_into_table(
+            _NEEDS_ART_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 5,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "task_name": "NEEDS_ART_FROM_RULES",
+                    "is_eligible": True,
+                },
+            ],
+        )
         self.load_rows_into_table(
             _NEEDS_CBISUA_ADDRESS,
             [
@@ -245,6 +277,15 @@ class NeedsNoCoreProgramOtherThanTfacTest(BigQueryEmulatorTestCase):
                     "meets_criteria": False,
                     "reason": '{"needed_programs":["CSOT"]}',
                     "reason_v2": {"needed_programs": ["CSOT"]},
+                },
+                {
+                    "state_code": "US_IX",
+                    "person_id": 5,
+                    "start_date": date(2025, 1, 10),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"needed_programs":["ART"]}',
+                    "reason_v2": {"needed_programs": ["ART"]},
                 },
             ]
         )

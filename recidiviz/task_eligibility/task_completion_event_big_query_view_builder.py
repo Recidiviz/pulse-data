@@ -188,6 +188,9 @@ class TaskCompletionEventType(Enum):
         "COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT"
     )
     COMPLETE_ADVANCED_PRACTICES = "COMPLETE_ADVANCED_PRACTICES"
+    COMPLETE_AGGRESSION_REPLACEMENT_TRAINING = (
+        "COMPLETE_AGGRESSION_REPLACEMENT_TRAINING"
+    )
 
     @property
     def system_type(self) -> WorkflowsSystemType:
@@ -218,6 +221,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.COMPLETE_CHOICES,
             TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT,
             TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES,
+            TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_LIMITED_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_PAROLE,
@@ -301,6 +305,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.COMPLETE_CHOICES,
             TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT,
             TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES,
+            TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING,
         ]:
             return DecarceralImpactType.NO_DECARCERAL_IMPACT
         if self in [
@@ -441,6 +446,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.COMPLETE_CHOICES,
             TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT,
             TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES,
+            TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING,
         ]:
             return False
         raise ValueError(
@@ -492,6 +498,7 @@ class TaskCompletionEventType(Enum):
             TaskCompletionEventType.COMPLETE_CHOICES,
             TaskCompletionEventType.COMPLETE_CLINICAL_SEX_OFFENDER_TREATMENT,
             TaskCompletionEventType.COMPLETE_ADVANCED_PRACTICES,
+            TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING,
             TaskCompletionEventType.OVERRIDE_TO_CONDITIONAL_LOW_RISK_SUPERVISION,
             TaskCompletionEventType.OVERRIDE_TO_LOW_SUPERVISION,
             TaskCompletionEventType.RELEASE_TO_COMMUNITY_CONFINEMENT_SUPERVISION,

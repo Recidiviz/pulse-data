@@ -107,13 +107,16 @@ class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
             us_ix_completion_event_type_for_program(UsIxCoreProgram.AP),
         )
 
-    def test_program_without_a_completion_event_type_raises(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError,
-            r"^No completion event type for program \[ART\]. Add a "
-            r"TaskCompletionEventType member for it and return it here.$",
-        ):
-            us_ix_completion_event_type_for_program(UsIxCoreProgram.ART)
+    def test_art(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_AGGRESSION_REPLACEMENT_TRAINING,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.ART),
+        )
+
+    def test_every_program_has_a_completion_event_type(self) -> None:
+        for program in UsIxCoreProgram:
+            with self.subTest(program=program):
+                us_ix_completion_event_type_for_program(program)
 
 
 class UsIxIntakeLsirScoreAtLeastCriteriaTest(BigQueryEmulatorTestCase):

@@ -66,6 +66,10 @@ _NEEDS_CSOT_ADDRESS = BigQueryAddress(
     dataset_id="task_eligibility_spans_us_ix",
     table_id="needs_csot_from_rules__collapsed_materialized",
 )
+_NEEDS_ART_ADDRESS = BigQueryAddress(
+    dataset_id="task_eligibility_spans_us_ix",
+    table_id="needs_art_from_rules__collapsed_materialized",
+)
 
 
 class NeedsTfacTest(BigQueryEmulatorTestCase):
@@ -117,6 +121,7 @@ class NeedsTfacTest(BigQueryEmulatorTestCase):
             ],
         )
         for address in [
+            _NEEDS_ART_ADDRESS,
             _NEEDS_CBISUA_ADDRESS,
             _NEEDS_CBISO_ADDRESS,
             _NEEDS_CHOICES_ADDRESS,
