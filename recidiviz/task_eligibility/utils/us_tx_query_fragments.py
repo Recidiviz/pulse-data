@@ -65,6 +65,23 @@ SUPERVISION_LEVEL_TO_CASE_TYPE_OVERRIDE: dict[StateSupervisionLevel, str] = {
     StateSupervisionLevel.RESIDENTIAL_PROGRAM: RESIDENTIAL_REENTRY_CASE_TYPE,
 }
 
+_US_TX_SPECIAL_CONDITIONS_EXTRACT = (
+    "JSON_EXTRACT_SCALAR(supervision_period_metadata, '$.special_conditions')"
+)
+
+
+def us_tx_has_special_condition_clause(condition_code: str) -> str:
+    """Returns a SQL expression over a US_TX state_supervision_period row that is TRUE
+    only when condition_code appears as a standalone entry in the period's
+    comma-separated special conditions list. Anchoring on the comma delimiters keeps a
+    short code from matching a longer code that happens to contain it (e.g. "P" must
+    not match "SAFP" or "SISP", and "N" must not match "N1")."""
+    return (
+        f"COALESCE(REGEXP_CONTAINS({_US_TX_SPECIAL_CONDITIONS_EXTRACT}, "
+        f'r"(?:^|,){condition_code}(?:,|$)"), FALSE)'
+    )
+
+
 # Supervision events that can trigger a risk assessment to come due, mapped to their
 # tie-breaker priority (lower wins when multiple events fall on the same date for the
 # same person). This is the authoritative set of event types: the US_TX_MEETS_RISK_

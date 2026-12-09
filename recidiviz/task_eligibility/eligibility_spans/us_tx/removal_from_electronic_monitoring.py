@@ -14,8 +14,18 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Shows the spans of time during which someone in TX, who has an electronic
-monitoring case type, is eligible to have that case type removed.
+"""Shows the spans of time during which someone in TX who has special condition T
+(electronic monitoring) is eligible to have T withdrawn.
+
+Note that there are two main data sources on special condition T: state supervision periods
+and Board voting data. The Board voting data is used to surface decisions in the
+opportunity's Recent Board Decisions tab and the "30 days since last rejection"
+criterion. The completion event and other relevant criteria otherwise use
+state_supervision_period.
+
+An approving vote changes no span. The client stays eligible until T is withdrawn as
+long as they keep meeting the other criteria. The completion event powered by
+state_supervision_period is what considers the opportunity granted.
 """
 from recidiviz.big_query.big_query_utils import BigQueryDateInterval
 from recidiviz.common.constants.states import StateCode
@@ -32,9 +42,9 @@ from recidiviz.task_eligibility.criteria.general import (
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_tx import (
     at_least_30_days_since_last_rejection_for_em_removal,
-    electronic_monitoring_for_at_least_60_days,
     no_pending_charges,
     not_interstate_compact_in,
+    special_condition_t_for_at_least_60_days,
 )
 from recidiviz.task_eligibility.criteria_condition import TimeDependentCriteriaCondition
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
@@ -49,7 +59,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     description=__doc__,
     candidate_population_view_builder=active_supervision_population.VIEW_BUILDER,
     criteria_spans_view_builders=[
-        electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
+        special_condition_t_for_at_least_60_days.VIEW_BUILDER,
         at_least_30_days_since_last_rejection_for_em_removal.VIEW_BUILDER,
         latest_drug_test_is_negative_or_missing.VIEW_BUILDER,
         at_least_2_months_since_most_recent_positive_drug_test.VIEW_BUILDER,
@@ -59,11 +69,11 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
     ],
     completion_event_builder=case_type_downgrade_from_electronic_monitoring.VIEW_BUILDER,
     almost_eligible_condition=TimeDependentCriteriaCondition(
-        criteria=electronic_monitoring_for_at_least_60_days.VIEW_BUILDER,
+        criteria=special_condition_t_for_at_least_60_days.VIEW_BUILDER,
         reasons_date_field="eligible_date",
         interval_length=30,
         interval_date_part=BigQueryDateInterval.DAY,
-        description="Within 30 days of being on electronic monitoring for 60 days",
+        description="Within 30 days of having special condition T for 60 days",
     ),
 )
 
