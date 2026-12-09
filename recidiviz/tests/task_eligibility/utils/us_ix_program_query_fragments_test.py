@@ -88,6 +88,12 @@ class UsIxCompletionEventTypeForProgramTest(unittest.TestCase):
             us_ix_completion_event_type_for_program(UsIxCoreProgram.CBISO),
         )
 
+    def test_choices(self) -> None:
+        self.assertEqual(
+            TaskCompletionEventType.COMPLETE_CHOICES,
+            us_ix_completion_event_type_for_program(UsIxCoreProgram.CHOICES),
+        )
+
     def test_program_without_a_completion_event_type_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
