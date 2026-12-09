@@ -1505,6 +1505,50 @@
     width: 24
     height: 6
 
+  - name: CD_DRUG_SCREENING
+    title: CD_DRUG_SCREENING
+    explore: us_tn_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_tn_CD_DRUG_SCREENING.primary_key,
+      us_tn_CD_DRUG_SCREENING.DRUG_SCREENING_ID,
+      us_tn_CD_DRUG_SCREENING.DOC_ID,
+      us_tn_CD_DRUG_SCREENING.SCREENING_REASON_ID,
+      us_tn_CD_DRUG_SCREENING.SCREENING_DATE_TIME__raw,
+      us_tn_CD_DRUG_SCREENING.SCREENING_TYPE_ID,
+      us_tn_CD_DRUG_SCREENING.CONDUCTED_BY_ID,
+      us_tn_CD_DRUG_SCREENING.SUBMITTED_BY_ID,
+      us_tn_CD_DRUG_SCREENING.SUBMIT_DATE__raw,
+      us_tn_CD_DRUG_SCREENING.CREATE_USERID,
+      us_tn_CD_DRUG_SCREENING.CREATE_DTM__raw,
+      us_tn_CD_DRUG_SCREENING.UPDT_DTM__raw,
+      us_tn_CD_DRUG_SCREENING.UPDT_USERID,
+      us_tn_CD_DRUG_SCREENING.ACTIVE_FLAG,
+      us_tn_CD_DRUG_SCREENING.IS_POSITIVE,
+      us_tn_CD_DRUG_SCREENING.REMOVED_BY_ID,
+      us_tn_CD_DRUG_SCREENING.REMOVED_DATE__raw,
+      us_tn_CD_DRUG_SCREENING.TEST_RESULT_ID,
+      us_tn_CD_DRUG_SCREENING.LAB_TEST_DATE__raw,
+      us_tn_CD_DRUG_SCREENING.LAB_TEST_TYPE_ID,
+      us_tn_CD_DRUG_SCREENING.LAB_RESULT_ID,
+      us_tn_CD_DRUG_SCREENING.LAB_SUBSTANCE_DETECTED,
+      us_tn_CD_DRUG_SCREENING.LAB_AMOUNT_DETECTED,
+      us_tn_CD_DRUG_SCREENING.PERSON_ID,
+      us_tn_CD_DRUG_SCREENING.file_id,
+      us_tn_CD_DRUG_SCREENING.is_deleted]
+    sorts: [us_tn_CD_DRUG_SCREENING.SCREENING_DATE_TIME__raw]
+    note_display: hover
+    note_text: "Drug screening tests administered to a person. Successor to the TOMIS 1.0 DrugTest table."
+    listen: 
+      View Type: us_tn_OffenderName.view_type
+      US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
+      US_TN_DOC: us_tn_OffenderName.OffenderID
+      US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
+    row: 186
+    col: 0
+    width: 24
+    height: 6
+
   - name: CS_EPISODE
     title: CS_EPISODE
     explore: us_tn_raw_data
@@ -1553,7 +1597,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 186
+    row: 192
     col: 0
     width: 24
     height: 6
@@ -1590,7 +1634,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 192
+    row: 198
     col: 0
     width: 24
     height: 6
@@ -1661,7 +1705,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 198
+    row: 204
     col: 0
     width: 24
     height: 6
@@ -1712,7 +1756,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 204
+    row: 210
     col: 0
     width: 24
     height: 6
@@ -1768,7 +1812,7 @@
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID
       US_TN_DOC: us_tn_OffenderName.OffenderID
       US_TN_PERSON_ID: us_tn_PERSON.PERSON_ID
-    row: 210
+    row: 216
     col: 0
     width: 24
     height: 6

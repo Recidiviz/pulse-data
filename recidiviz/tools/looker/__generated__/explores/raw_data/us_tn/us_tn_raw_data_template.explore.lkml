@@ -220,6 +220,13 @@ explore: us_tn_raw_data_template {
     view_label: "us_tn_CC_INTAKE_ASSIGNMENT"
   }
 
+  join: us_tn_CD_DRUG_SCREENING {
+    sql_on: ${us_tn_CD_DRUG_SCREENING.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
+    type: full_outer
+    relationship: many_to_many
+    view_label: "us_tn_CD_DRUG_SCREENING"
+  }
+
   join: us_tn_CS_EPISODE {
     sql_on: ${us_tn_CS_EPISODE.PERSON_ID} = ${us_tn_PERSON.PERSON_ID};;
     type: full_outer

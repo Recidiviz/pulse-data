@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_drug_screen_v2` to
+# the corresponding ingest Object fields.
+manifest_language: 1.0.0
+launch_env:
+  $env: feature__tomis_2_0_enabled
+input_columns:
+  DrugScreeningId: STRING
+  OffenderID: STRING
+  TestDate: DATE
+  TestType: STRING
+  TestResult: STRING
+  unauthorized_substances: STRING
+  authorized_substances: STRING
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OffenderID
+          id_type: $literal("US_TN_DOC")
+    drug_screens:
+      - StateDrugScreen:
+          external_id: DrugScreeningId
+          drug_screen_date: TestDate
+          drug_screen_result:
+            $enum_mapping:
+              $raw_text: TestResult
+              $mappings:
+                StateDrugScreenResult.NEGATIVE:
+                  - NEG
+                  # Negative because the detected substance has a valid prescription.
+                  - NEG_RX
+                StateDrugScreenResult.ADMITTED_POSITIVE: POS_ADM
+                StateDrugScreenResult.POSITIVE:
+                  - POS
+                  # Positive field screen sent to the lab for confirmation. Once the
+                  # lab returns a result, the view reports that result instead.
+                  - POS_LAB
+                # Person refused the test, so no result was recorded.
+                StateDrugScreenResult.NO_RESULT: R
+                # Sample was adulterated/tampered, so there is no usable result.
+                StateDrugScreenResult.INTERNAL_UNKNOWN: ADULT
+          drug_screen_metadata:
+            $normalized_values_json_dict:
+              test_type: TestType
+              unauthorized_substances: unauthorized_substances
+              authorized_substances: authorized_substances

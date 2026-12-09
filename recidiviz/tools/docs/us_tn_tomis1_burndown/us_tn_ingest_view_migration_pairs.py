@@ -47,7 +47,7 @@ US_TN_INGEST_VIEW_MIGRATION_PAIRS: dict[str, list[str] | None] = {
     "VantagePointAssessments": ["VantagePointAssessments_tomis_2"],
     "diversion_sentence": ["diversion_sentence_v2"],
     "diversion_sentence_length": ["diversion_sentence_length_v2"],
-    "drug_screen": None,
+    "drug_screen": ["drug_screen_v2"],
     "isc_sentence": ["isc_sentence_v2"],
     "isc_sentence_length": ["isc_sentence_length_v2"],
     "sentence_and_charge": ["sentence_and_charge_v2"],
