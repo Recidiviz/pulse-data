@@ -97,7 +97,6 @@ def supervision_type_from_fields_v3(
     if sup_level == "Deported":
         return StateSupervisionPeriodSupervisionType.DEPORTED
     if sup_level in (
-        "ABSCONDED OFFENDER (Legacy TOMIS 1)",
         "Absconder",
         "ABSCONDER PROBATION (Legacy TOMIS 1)",
         "ABSCONDER PAROLE (Legacy TOMIS 1)",
