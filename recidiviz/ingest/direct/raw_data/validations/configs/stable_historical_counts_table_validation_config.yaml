@@ -67,6 +67,7 @@ custom:
 
   US_AZ:
     file_tags:
+      # TODO(AZ-757): Remove this exemption once there is more data in this table.
       UCCI_ORAS_assessments:
         tolerance_override:
           percent_change_tolerance: 0.5
