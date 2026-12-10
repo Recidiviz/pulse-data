@@ -458,7 +458,15 @@ def parse_incarceration_type(
         return StateIncarcerationType.FEDERAL_PRISON
     if raw_text and raw_text[0] == "I":  # All out-of-state incarceration sites
         return StateIncarcerationType.OUT_OF_STATE
-    if raw_text == "B1":  # State Prison Unit
+    if raw_text in [
+        "B1",  # State Prison Unit
+        # People at outside medical locations stay in ADC custody.
+        "G1",  # Hospital (Outside)
+        "G2",  # Clinic (Outside)
+        "G3",  # Doctor's Office (Outside)
+        "G4",  # Other Medical (Outside)
+        "G5",  # Mental Health Treatmt (Outside)
+    ]:
         return StateIncarcerationType.STATE_PRISON
     return StateIncarcerationType.INTERNAL_UNKNOWN if raw_text else None
 
@@ -482,7 +490,15 @@ def parse_custodial_authority(
         return StateCustodialAuthority.FEDERAL
     if raw_text and raw_text[0] == "I":  # All out-of-state incarceration sites
         return StateCustodialAuthority.OTHER_STATE
-    if raw_text == "B1":  # State Prison Unit
+    if raw_text in [
+        "B1",  # State Prison Unit
+        # People at outside medical locations stay in ADC custody.
+        "G1",  # Hospital (Outside)
+        "G2",  # Clinic (Outside)
+        "G3",  # Doctor's Office (Outside)
+        "G4",  # Other Medical (Outside)
+        "G5",  # Mental Health Treatmt (Outside)
+    ]:
         return StateCustodialAuthority.STATE_PRISON
     return StateCustodialAuthority.INTERNAL_UNKNOWN if raw_text else None
 
