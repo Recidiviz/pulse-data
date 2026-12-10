@@ -18,6 +18,7 @@ input_columns:
   count_number: STRING
   SENTJURISDICTIONID: STRING
   OFFENDERCASESID: STRING
+  case_number: STRING
   SYSOFFENDERSID: STRING
   aggregated_sentence_ids: STRING
   parent_sentence_external_id_array: STRING
@@ -86,6 +87,8 @@ output:
               COUNT_NUMBER: count_number
               SENTENCE_JURISDICTION_ID: SENTJURISDICTIONID
               OFFENDER_CASE_ID: OFFENDERCASESID
+              # The court case number. US_TN uses the same key.
+              CASE_NUMBER: case_number
               BOOKING_ID: SYSOFFENDERSID
               # The dates as NDOC sends them, before the ingest view replaces typo
               # dates. imposed_date_source tells which date imposed_date comes from.
