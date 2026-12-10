@@ -22,6 +22,12 @@ schema:
   - name: district
     type: STRING
     mode: NULLABLE
+  - name: district_id
+    type: STRING
+    mode: NULLABLE
+  - name: district_name
+    type: STRING
+    mode: NULLABLE
   - name: compliant_reporting_eligible
     type: STRING
     mode: NULLABLE
