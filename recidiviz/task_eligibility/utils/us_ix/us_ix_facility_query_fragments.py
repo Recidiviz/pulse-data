@@ -58,6 +58,7 @@ class UsIxFacility(Enum):
     NICI = "NORTH IDAHO CORRECTIONAL INSTITUTION"
     PWCC = "POCATELLO WOMEN'S CORRECTIONAL CENTER"
     SICI = "SOUTH IDAHO CORRECTIONAL INSTITUTION"
+    SAWC = "ST. ANTHONY WORK CAMP"
     # Community Reentry Centers (CRCs)
     EAST_BOISE_CRC = "EAST BOISE COMMUNITY REENTRY CENTER"
     IDAHO_FALLS_CRC = "IDAHO FALLS COMMUNITY REENTRY CENTER"
@@ -79,6 +80,7 @@ class UsIxFacility(Enum):
             UsIxFacility.NICI,
             UsIxFacility.PWCC,
             UsIxFacility.SICI,
+            UsIxFacility.SAWC,
             UsIxFacility.EAST_BOISE_CRC,
             UsIxFacility.IDAHO_FALLS_CRC,
             UsIxFacility.NAMPA_CRC,
@@ -159,6 +161,16 @@ class UsIxFacility(Enum):
                 UsIxReleaseDistrict.DISTRICT_5: 2.4,
                 UsIxReleaseDistrict.DISTRICT_6: 4.0,
                 UsIxReleaseDistrict.DISTRICT_7: 4.8,
+            }
+        if self is UsIxFacility.SAWC:
+            return {
+                UsIxReleaseDistrict.DISTRICT_1: 8.2,
+                UsIxReleaseDistrict.DISTRICT_2: 10.2,
+                UsIxReleaseDistrict.DISTRICT_3: 5.7,
+                UsIxReleaseDistrict.DISTRICT_4: 5.3,
+                UsIxReleaseDistrict.DISTRICT_5: 3.4,
+                UsIxReleaseDistrict.DISTRICT_6: 1.6,
+                UsIxReleaseDistrict.DISTRICT_7: 0.8,
             }
         if self is UsIxFacility.NICI:
             return {
@@ -251,11 +263,19 @@ IX_CRC_LIKE_BED_FACILITIES_FEMALE_ONLY = [
     UsIxFacility.PWCC.value,
 ]
 
+# CRC-like bed facilities offered only to residents whose release district maps to them
+# in us_ix_release_to_crc_facility_mappings. resident_metadata offers the lists above to
+# every resident medically ineligible for CRC work release, whatever their district.
+IX_CRC_LIKE_BED_FACILITIES_ROUTED_BY_RELEASE_DISTRICT_ONLY = [
+    UsIxFacility.SAWC.value,
+]
+
 # Combined list of all CRC-like bed facilities
 IX_CRC_LIKE_BED_FACILITIES = (
     IX_CRC_LIKE_BED_FACILITIES_MALE_AND_FEMALE
     + IX_CRC_LIKE_BED_FACILITIES_MALE_ONLY
     + IX_CRC_LIKE_BED_FACILITIES_FEMALE_ONLY
+    + IX_CRC_LIKE_BED_FACILITIES_ROUTED_BY_RELEASE_DISTRICT_ONLY
 )
 
 
