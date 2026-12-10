@@ -1963,6 +1963,7 @@ def _stop(start_date: date, days: int) -> EarningStop:
         kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
         start_date=start_date,
         days=days,
+        is_concurrent=False,
         source_id=f"DHC-{start_date}",
     )
 

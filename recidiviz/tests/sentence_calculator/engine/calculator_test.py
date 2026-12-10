@@ -1982,6 +1982,7 @@ class TestDisciplineRecordsReachTheDates(unittest.TestCase):
                     kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
                     start_date=date(2025, 6, 1),
                     days=30,
+                    is_concurrent=False,
                     source_id="DHC-1",
                 )
             ]

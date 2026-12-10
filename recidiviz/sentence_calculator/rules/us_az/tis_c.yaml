@@ -46,14 +46,14 @@ credit_rates:
     statute: ARS 41-1604.07
 
 # Sanctions the credit ledger accepts: Parole Class III stops release credits
-# for its days, counted as real calendar days from the hearing date, and
-# sanctions with overlapping hearing dates stack end to end as the training
-# teaches. A mandatory forfeiture, as for a positive drug test, takes its full
-# days: what the credits held on the day of its violation cannot cover carries
-# forward against later credits, as ADCRR's Time Computation Unit confirmed.
-# Any other forfeiture takes at most the credits held that day.
-# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether sanctions
-# ACIS marks concurrent overlap instead of stacking.
+# for its days, counted as real calendar days from the hearing date. A
+# sanction heard while another is still running waits and serves its days
+# after it, unless ACIS marks it concurrent, in which case it starts on its
+# own hearing date and the days the two share count once, as ADCRR's Time
+# Computation Unit confirmed. A mandatory forfeiture, as for a positive drug
+# test, takes its full days: what the credits held on the day of its
+# violation cannot cover carries forward against later credits, as TCU also
+# confirmed. Any other forfeiture takes at most the credits held that day.
 # TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit which forfeiture
 # goes first when an ordinary one and a mandatory one fall on the same day. The
 # ledger takes the ordinary one first, so the day's total does not depend on

@@ -198,6 +198,7 @@ class TestDisciplineRecords(unittest.TestCase):
             kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
             start_date=date(2024, 2, 1),
             days=30,
+            is_concurrent=False,
             source_id="DHC-1",
         )
         s2_stop = EarningStop(
@@ -205,6 +206,7 @@ class TestDisciplineRecords(unittest.TestCase):
             kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
             start_date=date(2024, 5, 1),
             days=30,
+            is_concurrent=False,
             source_id="DHC-2",
         )
         s1_forfeiture = CreditForfeiture(

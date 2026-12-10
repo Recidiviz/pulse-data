@@ -112,6 +112,12 @@ class EarningStop:
     days: int = attr.ib(validator=attr_validators.is_positive_int)
     """How many days earning stops for. Days later rescinded are not counted."""
 
+    is_concurrent: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether the state marks the sanction concurrent, so it starts on its
+    own start date even while an earlier sanction is still running, and the
+    days the two share count once. Otherwise a sanction that starts while an
+    earlier one is running waits and serves its days after it."""
+
     source_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """Identifier of the record the sanction came from, for the trace."""
 

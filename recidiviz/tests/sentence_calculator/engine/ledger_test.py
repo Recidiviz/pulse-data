@@ -64,12 +64,15 @@ _PAROLE_CLASS_III_ACCEPTED = EarningStopsRule(
 _TERM_DAYS = 36500
 
 
-def _stop(source_id: str, start_date: date, days: int = 30) -> EarningStop:
+def _stop(
+    source_id: str, start_date: date, days: int = 30, is_concurrent: bool = False
+) -> EarningStop:
     return EarningStop(
         sentence_id="S1",
         kind=ArizonaEarningStopKind.PAROLE_CLASS_III,
         start_date=start_date,
         days=days,
+        is_concurrent=is_concurrent,
         source_id=source_id,
     )
 
@@ -501,6 +504,105 @@ class TestCreditLedger(unittest.TestCase):
             ledger.earning_periods,
         )
         self.assertEqual(date(2024, 4, 1), ledger.last_earning_start_date)
+
+    def test_a_concurrent_stop_overlaps_the_running_one(self) -> None:
+        """A second sanction marked concurrent starts on its own hearing date
+        while the first is still running. The 14 days they share count once:
+        earning stops from 2024-02-01 through 2024-03-15, 44 days rather than
+        the 60 the two would take end to end."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            last_synced_date=date(2024, 6, 1),
+            term_days=_TERM_DAYS,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[
+                _stop("DSC-1", date(2024, 2, 1), days=30),
+                _stop("DSC-2", date(2024, 2, 15), days=30, is_concurrent=True),
+            ],
+            forfeitures=[],
+            earning_stops_rule=_PAROLE_CLASS_III_ACCEPTED,
+        )
+
+        self.assertEqual(
+            [
+                EarningPeriod(
+                    start_date=date(2024, 1, 1), end_date_exclusive=date(2024, 2, 1)
+                ),
+                EarningPeriod(
+                    start_date=date(2024, 3, 2), end_date_exclusive=date(2024, 3, 2)
+                ),
+                EarningPeriod(
+                    start_date=date(2024, 3, 16), end_date_exclusive=date(2024, 6, 1)
+                ),
+            ],
+            ledger.earning_periods,
+        )
+        self.assertEqual(date(2024, 3, 16), ledger.last_earning_start_date)
+        # 31 + 77 earning days.
+        self.assertEqual(18, ledger.balance_days.value)
+
+    def test_a_concurrent_stop_inside_a_running_one_adds_no_days(self) -> None:
+        """A concurrent sanction that ends before the running one does changes
+        nothing: its days all fall inside the first's."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            last_synced_date=date(2024, 6, 1),
+            term_days=_TERM_DAYS,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[
+                _stop("DSC-1", date(2024, 2, 1), days=30),
+                _stop("DSC-2", date(2024, 2, 5), days=10, is_concurrent=True),
+            ],
+            forfeitures=[],
+            earning_stops_rule=_PAROLE_CLASS_III_ACCEPTED,
+        )
+
+        self.assertEqual(date(2024, 3, 2), ledger.last_earning_start_date)
+        self.assertEqual(
+            EarningPeriod(
+                start_date=date(2024, 3, 2), end_date_exclusive=date(2024, 6, 1)
+            ),
+            ledger.earning_periods[-1],
+        )
+
+    def test_a_concurrent_stop_heard_the_same_day_overlaps_the_plain_one(self) -> None:
+        """Two sanctions heard the same day, one plain and one concurrent, stop
+        earning for the longer of the two, not the sum. The concurrent one runs
+        beside the plain one whichever source id sorts first."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            last_synced_date=date(2024, 6, 1),
+            term_days=_TERM_DAYS,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[
+                _stop("DSC-1", date(2024, 2, 1), days=30),
+                _stop("DSC-0", date(2024, 2, 1), days=30, is_concurrent=True),
+            ],
+            forfeitures=[],
+            earning_stops_rule=_PAROLE_CLASS_III_ACCEPTED,
+        )
+
+        self.assertEqual(
+            [
+                EarningPeriod(
+                    start_date=date(2024, 1, 1), end_date_exclusive=date(2024, 2, 1)
+                ),
+                EarningPeriod(
+                    start_date=date(2024, 3, 2), end_date_exclusive=date(2024, 3, 2)
+                ),
+                EarningPeriod(
+                    start_date=date(2024, 3, 2), end_date_exclusive=date(2024, 6, 1)
+                ),
+            ],
+            ledger.earning_periods,
+        )
+        self.assertEqual(date(2024, 3, 2), ledger.last_earning_start_date)
 
     def test_stop_still_running_leaves_an_empty_last_period(self) -> None:
         ledger = credit_ledger(

@@ -84,6 +84,11 @@ class _NonEarningInterval:
     days: int = attr.ib(validator=attr_validators.is_non_negative_int)
     """How many days the interval runs for once it starts."""
 
+    is_concurrent: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether the interval starts on its own start date even while an earlier
+    one is still running. Otherwise it waits and starts when the earlier one
+    ends."""
+
     description: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """How the trace names the interval, e.g. "PAROLE_CLASS_III [DSC-1] for 30
     days"."""
@@ -438,6 +443,7 @@ def _non_earning_intervals(
             _NonEarningInterval(
                 start_date=start_date,
                 days=(earning_start_date - start_date).days,
+                is_concurrent=False,
                 description=(
                     f"earning delay [{earning_delay.rule_name}] until "
                     f"{earning_start_date}"
@@ -479,9 +485,17 @@ def _non_earning_intervals(
         _NonEarningInterval(
             start_date=stop.start_date,
             days=stop.days,
-            description=f"{stop.kind.value} [{stop.source_id}] for {stop.days} days",
+            is_concurrent=stop.is_concurrent,
+            description=(
+                f"{stop.kind.value} [{stop.source_id}] for {stop.days} days"
+                + (", concurrent" if stop.is_concurrent else "")
+            ),
         )
-        for stop in sorted(earning_stops, key=lambda s: (s.start_date, s.source_id))
+        # A concurrent stop heard the same day as a plain one sorts after it, so
+        # it overlaps that stop instead of making it wait.
+        for stop in sorted(
+            earning_stops, key=lambda s: (s.start_date, s.is_concurrent, s.source_id)
+        )
     )
     return intervals
 
@@ -498,17 +512,21 @@ def _earning_periods(
     a tracked value naming the interval that ended it.
 
     Each interval ends the open period on its start date and earning resumes
-    once the interval ends. When an interval starts before the open period
-    does, because intervals overlap, the period is empty and the interval's
-    days are served after the earlier one's.
+    once the interval ends. An interval that starts while an earlier one is
+    still running leaves an empty period: it waits and serves its days after
+    the earlier one, unless it is concurrent, in which case it starts on its
+    own date and the days the two share count once.
     """
     periods: list[EarningPeriod] = []
     period_values: list[TrackedValue[int]] = []
     period_start = start_date
     for interval in intervals:
-        # An interval that starts while an earlier one is still running swallows
-        # the period between them and serves its days after the earlier one.
-        period_end = max(interval.start_date, period_start)
+        interval_start = (
+            interval.start_date
+            if interval.is_concurrent
+            else max(interval.start_date, period_start)
+        )
+        period_end = max(interval_start, period_start)
         period = EarningPeriod(start_date=period_start, end_date_exclusive=period_end)
         periods.append(period)
         period_values.append(
@@ -521,7 +539,7 @@ def _earning_periods(
                 ),
             )
         )
-        period_start = period_end + timedelta(days=interval.days)
+        period_start = max(period_start, interval_start + timedelta(days=interval.days))
     final_period = EarningPeriod(
         start_date=period_start,
         end_date_exclusive=max(period_start, end_date_exclusive),
