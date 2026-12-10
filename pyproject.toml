@@ -9,8 +9,7 @@ dependencies = [
     # sync_pinned_dependencies.py) to parse and compare pinned versions. Declared
     # explicitly rather than relying on it being pulled in transitively.
     "packaging",
-    # TODO(#30733): Remove the <2.0.0 pin
-    "numpy<2.0.0",
+    "numpy>=2.0.0",
     "us",
     # TODO(#60465): Un-pin when airflow environment is upgraded to a compatible version
     "dateparser==1.2.0",
@@ -88,9 +87,9 @@ dependencies = [
     # pyarrow 25.0.1+aikido.1 is the Aikido/TuxCare patched build that fixes
     # AIKIDO-2026-507165. Aikido publishes it only as manylinux wheels, so every
     # other platform installs the unpatched 25.0.1 wheel from PyPI.
-    # TODO(OBT-19426): Remove these pins, the aikido-pypi-repo index, and the
-    # pyarrow entry in [tool.uv.sources] once we upgrade to numpy 2 and can
-    # upgrade to pyarrow > 26.
+    # TODO(OBT-58894): Remove these pins, the aikido-pypi-repo index, and the
+    # pyarrow entry in [tool.uv.sources] once apache-beam allows pyarrow 26
+    # (expected in Beam 2.79) and we upgrade to it.
     "pyarrow==25.0.1+aikido.1 ; sys_platform == 'linux'",
     "pyarrow==25.0.1 ; sys_platform != 'linux'",
     "sendgrid",
