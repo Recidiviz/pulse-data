@@ -1508,6 +1508,8 @@ def get_all_validations() -> List[DataValidationCheck]:
         ExistenceDataValidationCheck(
             view_builder=JII_TEXTING_NO_RECENT_TEXTS_VIEW_BUILDER,
             validation_category=ValidationCategory.FRESHNESS,
+            # Staging's texting export only holds old US_IX test texts.
+            projects_to_deploy={GCP_PROJECT_PRODUCTION},
         ),
         ExistenceDataValidationCheck(
             view_builder=US_AR_GED_COMPLETIONS_NO_DUPLICATE_PERSONS_VIEW_BUILDER,
