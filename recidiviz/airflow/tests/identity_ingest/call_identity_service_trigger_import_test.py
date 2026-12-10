@@ -70,7 +70,7 @@ class TestCallIdentityServiceTriggerImport(unittest.TestCase):
             "https://identity-service-staging.recidiviz.org/v1/trigger_import",
             json={"tenant": _TENANT},
             headers={"Authorization": f"Bearer {_FAKE_ID_TOKEN}"},
-            timeout=60,
+            timeout=300,
         )
 
     def test_id_token_fetched_with_iap_client_id_audience(self) -> None:

@@ -44,7 +44,10 @@ IAP_CLIENT_ID_SECRET_NAME = "iap_client_id"  # nosec B105
 
 CALL_IDENTITY_SERVICE_TRIGGER_IMPORT_TASK_ID = "call_identity_service_trigger_import"
 
-_TRIGGER_IMPORT_REQUEST_TIMEOUT_SECONDS = 60
+# Generous because the first request after an idle period lands on a cold
+# Cloud Run instance whose workers can take a couple of minutes to boot; the
+# endpoint itself just enqueues a Cloud Task and returns 202.
+_TRIGGER_IMPORT_REQUEST_TIMEOUT_SECONDS = 300
 
 
 def call_identity_service_trigger_import(tenant: str) -> None:

@@ -97,6 +97,19 @@ module "identity-import-queue" {
   max_backoff = "120s"
 }
 
+# The trigger_import endpoint reads this queue when Cloud Tasks rejects a
+# new task's name as already used, to check whether the earlier task with
+# that name is still waiting to run (see enqueue_import_task).
+# roles/cloudtasks.enqueuer lets the service create tasks but not read the
+# queue, so it needs this grant too, scoped to the one queue it reads.
+resource "google_cloud_tasks_queue_iam_member" "identity_service_import_queue_viewer" {
+  project  = var.project_id
+  location = var.us_east_region
+  name     = module.identity-import-queue.queue_name
+  role     = "roles/cloudtasks.viewer"
+  member   = "serviceAccount:${google_service_account.identity_service_cloud_run.email}"
+}
+
 resource "google_cloud_run_service" "identity_service" {
   name     = "identity-service"
   location = var.us_central_region
