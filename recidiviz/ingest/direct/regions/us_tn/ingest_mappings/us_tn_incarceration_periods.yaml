@@ -904,6 +904,9 @@ output:
                   - FAPR-RETSP
                   - FAPR-RETSP-T
                   - FAPR-RETSP-P
+                  - FAPR-RTDET # MiCase combination, first seen in the 11/21/2026 file; no legacy rows
+                  - FAPR-RTDET-T
+                  - FAPR-RTDET-P
                   - FAPR-SPLIT
                   - FAPR-SPLIT-T
                   - FAPR-SPLIT-P
@@ -983,6 +986,9 @@ output:
                   - CUSTCHANGEFH-CUST_CHANGE-T
                   - CUSTCHANGEFH-CUST_CHANGE-P
                 StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE:
+                  - FAFU-FUREN # MiCase emergency furlough (family death or illness), first seen in the 12/10/2026 file; no legacy rows
+                  - FAFU-FUREN-T
+                  - FAFU-FUREN-P
                   - FAFU-FURPA
                   - FAFU-FURPA-T
                   - FAFU-FURPA-P
