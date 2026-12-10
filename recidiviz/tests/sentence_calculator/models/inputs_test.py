@@ -208,7 +208,11 @@ class TestDisciplineRecords(unittest.TestCase):
             source_id="DHC-2",
         )
         s1_forfeiture = CreditForfeiture(
-            sentence_id="S1", date=date(2024, 4, 1), days=10, source_id="FF-1"
+            sentence_id="S1",
+            date=date(2024, 4, 1),
+            days=10,
+            is_mandatory=False,
+            source_id="FF-1",
         )
         records = DisciplineRecords(
             earning_stops=[s2_stop, s1_stop], forfeitures=[s1_forfeiture]

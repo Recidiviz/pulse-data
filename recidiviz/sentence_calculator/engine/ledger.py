@@ -23,13 +23,16 @@ outside the delay a regime rule may put before its first earning day. Each
 stop ends the current earning period on the day it takes effect and the next
 period starts once the stop's days have run. Stops that overlap stack end to
 end rather than running at the same time. The credits earned are the earning days times the
-regime's daily rate, with the fraction dropped. Each forfeiture takes at most the
-credits the sentence had on the day of its violation, so the balance never goes
-below zero and no shortfall carries forward. Every stop and forfeiture must fall
-between the sentence's start date and the date counted through. Earning ends on
-the first day the days served plus the credits held cover the term, since no
-credit is earned past release, so counting through a later date leaves the
-balance where it stood that day.
+regime's daily rate, rounded as the rate says. An ordinary forfeiture takes at
+most the credits the sentence had on the day of its violation. A mandatory
+forfeiture takes its full days, and what the credits held cannot cover comes
+out of later credits, so the balance runs below zero until they fill it. Every
+stop and forfeiture must fall between the sentence's start date and the date
+counted through. Earning ends on the first day the days served plus the credits
+held cover the term, since no credit is earned past release, so counting through
+a later date leaves the balance where it stood that day. A shortfall never holds
+the term open past the days served: on the day they reach the term, a shortfall
+still owed is dropped.
 """
 
 from collections.abc import Callable, Sequence
@@ -97,11 +100,19 @@ class AppliedForfeiture:
 
     credits_on_date: int = attr.ib(validator=attr_validators.is_non_negative_int)
     """The credits the sentence had on the day of the violation, after any
-    earlier forfeiture."""
+    earlier forfeiture, and none while an earlier mandatory forfeiture's
+    shortfall is still being filled."""
 
     days_taken: int = attr.ib(validator=attr_validators.is_non_negative_int)
-    """The credit days the forfeiture took: its days, or credits_on_date when
-    that is smaller."""
+    """The credit days the forfeiture takes off the balance: its full days for
+    a mandatory forfeiture, otherwise its days or credits_on_date when that is
+    smaller."""
+
+    @property
+    def days_carried(self) -> int:
+        """Returns the days a mandatory forfeiture takes beyond the credits
+        held on the day of the violation, which later credits fill."""
+        return max(0, self.days_taken - self.credits_on_date)
 
 
 @attr.define(frozen=True, kw_only=True)
@@ -132,7 +143,8 @@ class CreditLedger:
         validator=attr.validators.instance_of(TrackedValue)
     )
     """The credit balance: the credits earned over every period less the
-    credits the forfeitures took."""
+    credits the forfeitures took. Below zero while a mandatory forfeiture's
+    shortfall is still owed, and never once the term is covered."""
 
     credits_carried: Fraction = attr.ib(validator=attr.validators.instance_of(Fraction))
     """The part of a credit the earning days have earned but not yet turned
@@ -272,20 +284,28 @@ def credit_ledger(
             f"{credits_on_date} credits held that day"
             if earlier_forfeited == 0
             else (
-                f"{credits_on_date + earlier_forfeited} credits earned by then - "
-                f"{earlier_forfeited} already forfeited = {credits_on_date} held "
-                f"that day"
+                f"{max(0, credits_on_date + earlier_forfeited)} credits earned by "
+                f"then - {earlier_forfeited} already forfeited = {credits_on_date} "
+                f"held that day"
             )
         )
+        if forfeiture.is_mandatory:
+            formula = (
+                f"{forfeiture.days} forfeited on {forfeiture.date}, mandatory, "
+                f"{held_that_day}; {applied_forfeiture.days_carried} carried "
+                f"against later credits = {days_taken}"
+            )
+        else:
+            formula = (
+                f"min({forfeiture.days} forfeited on {forfeiture.date}, "
+                f"{held_that_day}) = {days_taken}"
+            )
         forfeiture_values.append(
             TrackedValue(
                 value=days_taken,
                 label=f"{sentence_id}.forfeiture.{forfeiture.source_id}",
                 sources=(credits_earned, *forfeiture_values),
-                formula=(
-                    f"min({forfeiture.days} forfeited on {forfeiture.date}, "
-                    f"{held_that_day}) = {days_taken}"
-                ),
+                formula=formula,
             )
         )
         earlier_forfeited += days_taken
@@ -294,7 +314,7 @@ def credit_ledger(
     # Credits past the term are not earned: on the day the term is covered the
     # balance is at most the days the term still needed.
     days_short_of_term = max(0, term_days - (end_date_exclusive - start_date).days)
-    balance = min(held, days_short_of_term) if covered_on is not None else held
+    balance = max(0, min(held, days_short_of_term)) if covered_on is not None else held
     balance_formula = (
         f"{credits_earned.value} earned - {forfeited.value} forfeited = {held}"
     )
@@ -302,6 +322,11 @@ def credit_ledger(
         balance_formula += (
             f", capped at the {days_short_of_term} days left of the term on "
             f"{end_date_exclusive - timedelta(days=1)}"
+        )
+    elif balance > held:
+        balance_formula += (
+            f", the {-held} still owed dropped since the days served covered the "
+            f"term on {end_date_exclusive - timedelta(days=1)}"
         )
     balance_days = credits_earned.derive(
         new_value=balance,
@@ -327,17 +352,28 @@ def _apply_forfeitures(
     """Returns the forfeitures in date order with the credits each took.
 
     A forfeiture is dated to its violation, not to the hearing that later
-    imposed it, and takes only the credits held on that day, the violation day
-    itself counted as earned and earlier forfeitures already taken off. The
-    rest of it is dropped rather than carried against later credits.
+    imposed it. It takes the credits held on that day, the violation day
+    itself counted as earned and earlier forfeitures already taken off. A
+    mandatory forfeiture takes its full days, and what the credits held cannot
+    cover carries forward against later credits, as ADCRR's Time Computation
+    Unit confirmed; any other forfeiture drops the rest. On one day the
+    ordinary forfeitures take the credits held before a mandatory one takes
+    its full days, so the day's total does not depend on the order the records
+    came in.
     """
     applied: list[AppliedForfeiture] = []
     taken_so_far = 0
-    for forfeiture in sorted(forfeitures, key=lambda f: (f.date, f.source_id)):
-        credits_on_date = (
-            credits_through(forfeiture.date + timedelta(days=1)) - taken_so_far
+    for forfeiture in sorted(
+        forfeitures, key=lambda f: (f.date, f.is_mandatory, f.source_id)
+    ):
+        credits_on_date = max(
+            0, credits_through(forfeiture.date + timedelta(days=1)) - taken_so_far
         )
-        days_taken = min(forfeiture.days, credits_on_date)
+        days_taken = (
+            forfeiture.days
+            if forfeiture.is_mandatory
+            else min(forfeiture.days, credits_on_date)
+        )
         taken_so_far += days_taken
         applied.append(
             AppliedForfeiture(
@@ -359,7 +395,8 @@ def _day_term_is_covered(
 ) -> date | None:
     """Returns the day after the first day on which the days served since
     start_date plus the credits held reach term_days, or None when no day
-    before end_date_exclusive does."""
+    before end_date_exclusive does. Credits still owed count as none held, so
+    the days served alone cover the term at the latest on its last day."""
     forfeited = 0
     next_forfeiture = 0
     for served in range(1, (end_date_exclusive - start_date).days + 1):
@@ -370,7 +407,7 @@ def _day_term_is_covered(
         ):
             forfeited += forfeitures[next_forfeiture].days_taken
             next_forfeiture += 1
-        if served + credits_through(day_after) - forfeited >= term_days:
+        if served + max(0, credits_through(day_after) - forfeited) >= term_days:
             return day_after
     return None
 

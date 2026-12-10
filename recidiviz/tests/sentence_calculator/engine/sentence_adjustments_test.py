@@ -2007,6 +2007,83 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             earned_credit_history=None,
         )
 
+    def test_a_mandatory_forfeiture_s_shortfall_adds_to_the_days_to_serve(
+        self,
+    ) -> None:
+        """Nine days from the RETRO date, 1 credit is held. An ordinary 10 day
+        forfeiture takes that credit and drops the rest: 395 earning days earn
+        65 credits, 64 held, 1366 days left to serve, 1171 of them. A mandatory
+        one takes all 10, so 55 are held and 1375 days are left: 1178 to serve,
+        seven more, since the extra days earn a credit of their own."""
+
+        def adjusted_days(is_mandatory: bool) -> int:
+            return self._adjust(
+                last_synced_date=date(2026, 1, 1),
+                stops=[],
+                forfeitures=[
+                    CreditForfeiture(
+                        sentence_id="S2",
+                        date=date(2024, 12, 10),
+                        days=10,
+                        is_mandatory=is_mandatory,
+                        source_id="FF-1",
+                    )
+                ],
+            ).adjusted_max_days.value
+
+        self.assertEqual(365 + 1171, adjusted_days(False))
+        self.assertEqual(365 + 1178, adjusted_days(True))
+
+    def test_a_shortfall_on_a_flat_sentence_never_adds_days_to_the_term(
+        self,
+    ) -> None:
+        """A flat sentence earns nothing, so a mandatory forfeiture's shortfall
+        is never earned back. The person still serves the full term and no
+        more: 1825 days less the 30 of jail credit."""
+        adjustment = self._adjust(
+            last_synced_date=date(2025, 1, 1),
+            stops=[],
+            forfeitures=[
+                CreditForfeiture(
+                    sentence_id="S2",
+                    date=date(2024, 12, 10),
+                    days=5,
+                    is_mandatory=True,
+                    source_id="FF-1",
+                )
+            ],
+            credit_rates=[attr.evolve(_ONE_FOR_SIX, rate=0.0)],
+        )
+
+        self.assertEqual(1825 - 30, adjustment.adjusted_max_days.value)
+        self.assertEqual(0, adjustment.max_term_reduction_days.value)
+
+    def test_an_open_shortfall_comes_out_of_the_credits_earned_after_the_ledger(
+        self,
+    ) -> None:
+        """Counted six weeks after a mandatory 10 on 1 held, the ledger still
+        owes 2. The projection earns those back first, so the days to serve
+        match the count made after the credits filled the shortfall."""
+
+        def adjusted_days(last_synced_date: date) -> int:
+            return self._adjust(
+                last_synced_date=last_synced_date,
+                stops=[],
+                forfeitures=[
+                    CreditForfeiture(
+                        sentence_id="S2",
+                        date=date(2024, 12, 10),
+                        days=10,
+                        is_mandatory=True,
+                        source_id="FF-1",
+                    )
+                ],
+            ).adjusted_max_days.value
+
+        self.assertEqual(
+            adjusted_days(date(2026, 1, 1)), adjusted_days(date(2025, 1, 15))
+        )
+
     def test_balance_comes_off_the_term_and_the_rate_projects_the_rest(self) -> None:
         """A year in, with a 30 day stop and a 10 day forfeiture: the 395 days
         from the RETRO date less the stop are 365 earning days, 60 credits less
@@ -2018,7 +2095,11 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             stops=[_stop(date(2025, 6, 1), 30)],
             forfeitures=[
                 CreditForfeiture(
-                    sentence_id="S2", date=date(2025, 9, 1), days=10, source_id="FF-1"
+                    sentence_id="S2",
+                    date=date(2025, 9, 1),
+                    days=10,
+                    is_mandatory=False,
+                    source_id="FF-1",
                 )
             ],
         )
@@ -2094,7 +2175,11 @@ class TestLedgerCreditsUnderCreditRates(unittest.TestCase):
             stops=[_stop(date(2025, 6, 1), 30)],
             forfeitures=[
                 CreditForfeiture(
-                    sentence_id="S2", date=date(2025, 9, 1), days=10, source_id="FF-1"
+                    sentence_id="S2",
+                    date=date(2025, 9, 1),
+                    days=10,
+                    is_mandatory=False,
+                    source_id="FF-1",
                 )
             ],
             credit_caps=[_MIN_TERM_CREDIT_CAP],

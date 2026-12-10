@@ -48,11 +48,16 @@ credit_rates:
 # Sanctions the credit ledger accepts: Parole Class III stops release credits
 # for its days, counted as real calendar days from the hearing date, and
 # sanctions with overlapping hearing dates stack end to end as the training
-# teaches. Each forfeiture takes at most the credits held on the day of its
-# violation, as ADCRR's electronic calculation does.
+# teaches. A mandatory forfeiture, as for a positive drug test, takes its full
+# days: what the credits held on the day of its violation cannot cover carries
+# forward against later credits, as ADCRR's Time Computation Unit confirmed.
+# Any other forfeiture takes at most the credits held that day.
 # TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit whether sanctions
-# ACIS marks concurrent overlap instead of stacking, and whether the mandatory
-# five-day forfeiture's shortfall comes out of later credits.
+# ACIS marks concurrent overlap instead of stacking.
+# TODO(OBT-56089): Confirm with ADCRR's Time Computation Unit which forfeiture
+# goes first when an ordinary one and a mandatory one fall on the same day. The
+# ledger takes the ordinary one first, so the day's total does not depend on
+# the order the records came in.
 earning_stops:
   kinds: [PAROLE_CLASS_III]
 

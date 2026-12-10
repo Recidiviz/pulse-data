@@ -361,14 +361,30 @@ def calculate_sentence_adjustment(
                 earning_stops_rule=regime.earning_stops,
             )
             # The ledger counts the days before the day earning resumes; the
-            # recorded credits count the days through their date.
+            # recorded credits count the days through their date. A balance
+            # below zero is a shortfall the later credits fill before any
+            # counts, not days added to the term, so it is carried, and the
+            # credits that come off the term are none.
+            balance = ledger.balance_days.value
+            credits_held = (
+                ledger.balance_days
+                if balance >= 0
+                else ledger.balance_days.derive(
+                    new_value=0,
+                    label=f"{sentence_id}.credits_held",
+                    formula=(
+                        f"max(0, {balance}) = 0; the {-balance} still owed come "
+                        f"out of the credits earned after the ledger"
+                    ),
+                )
+            )
             ledger_credits = _RecordedCredits(
                 through_date=max(
                     ledger.last_earning_start_date, ledger.end_date_exclusive
                 )
                 - timedelta(days=1),
-                credit_days=ledger.balance_days,
-                credits_carried=ledger.credits_carried,
+                credit_days=credits_held,
+                credits_carried=ledger.credits_carried + min(0, balance),
             )
             if TermType.MIN_TERM in credit_rate.reduced_terms:
                 recorded_min_credits = ledger_credits
@@ -528,8 +544,10 @@ class _RecordedCredits:
 
     credits_carried: Fraction = attr.ib(validator=attr.validators.instance_of(Fraction))
     """The part of a credit the days served have earned but not yet turned into
-    a whole day, which the days after through_date add to. Zero for credits a
-    state records as whole days."""
+    a whole day, which the days after through_date add to, less the whole
+    credits a mandatory forfeiture's shortfall still owes, which those days
+    earn back before any credit counts. Zero for credits a state records as
+    whole days."""
 
 
 def _subtract_recorded_credits(
@@ -877,7 +895,7 @@ def _days_served_projecting_from(
     days_to_cover when credit_rate projects credits only for those days, as when
     recorded credits cover the jail credit time and the days served so far.
     credits_carried is the part of a credit those recorded days earned but did
-    not yet turn into a whole day."""
+    not yet turn into a whole day, or below zero the credits they still owe."""
     if credit_rate.unit is CreditRateUnit.DAY:
         return _days_served_covering(
             days_to_cover=days_to_cover,
@@ -932,15 +950,17 @@ def _days_served_covering(
 ) -> int:
     """Returns the fewest days that cover days_to_cover when every day served
     earns rate_per_day days of credit on top of credits_carried, the part of a
-    credit already earned but not yet a whole day: the first day on which the
-    days served plus their whole credits reach days_to_cover. At one credit per
-    six days with nothing carried, a 100 day term takes 86 days."""
+    credit already earned but not yet a whole day, or below zero the credits
+    still owed: the first day on which the days served plus their whole
+    credits reach days_to_cover. Credits owed are earned back before any
+    counts, and never add days, so days_to_cover days always cover. At one
+    credit per six days with nothing carried, a 100 day term takes 86 days."""
     if days_to_cover <= 0:
         return 0
     low, high = 0, days_to_cover
     while low < high:
         mid = (low + high) // 2
-        credit_days = math.floor(credits_carried + mid * rate_per_day)
+        credit_days = max(0, math.floor(credits_carried + mid * rate_per_day))
         if mid + credit_days >= days_to_cover:
             high = mid
         else:

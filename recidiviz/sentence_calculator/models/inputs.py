@@ -132,6 +132,13 @@ class CreditForfeiture:
     """How many credit days are forfeited. Days later restored are not
     counted."""
 
+    is_mandatory: bool = attr.ib(validator=attr_validators.is_bool)
+    """Whether the statute sets the days, as it does the five days for a
+    positive drug test. A mandatory forfeiture takes its full days: what the
+    credits held on the day of the violation cannot cover carries forward
+    against later credits. Any other forfeiture takes at most the credits
+    held that day."""
+
     source_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """Identifier of the record the forfeiture came from, for the trace."""
 

@@ -83,8 +83,16 @@ def _delay(rule_name: str, earning_start_date: date) -> EarningDelay:
     )
 
 
-def _forfeiture(source_id: str, on: date, days: int) -> CreditForfeiture:
-    return CreditForfeiture(sentence_id="S1", date=on, days=days, source_id=source_id)
+def _forfeiture(
+    source_id: str, on: date, days: int, is_mandatory: bool = False
+) -> CreditForfeiture:
+    return CreditForfeiture(
+        sentence_id="S1",
+        date=on,
+        days=days,
+        is_mandatory=is_mandatory,
+        source_id=source_id,
+    )
 
 
 class TestCreditLedger(unittest.TestCase):
@@ -188,6 +196,138 @@ class TestCreditLedger(unittest.TestCase):
 
         self.assertEqual(date(2024, 1, 14), ledger.end_date_exclusive)
         self.assertEqual(1, ledger.balance_days.value)
+
+    def test_a_mandatory_forfeiture_carries_its_shortfall_forward(self) -> None:
+        """Twelve days in, 2 credits are held. A mandatory forfeiture of 5 takes
+        both and carries 3 against the credits earned after it, so 60 days
+        earn 10 credits and hold 5. An ordinary forfeiture of 5 would take the
+        2 held and drop the rest, leaving 8."""
+
+        def balance(is_mandatory: bool, last_synced_date: date) -> int:
+            return credit_ledger(
+                sentence_id="S1",
+                start_date=date(2024, 1, 1),
+                last_synced_date=last_synced_date,
+                term_days=_TERM_DAYS,
+                credit_rate=_ONE_FOR_SIX,
+                earning_delay=None,
+                earning_stops=[],
+                forfeitures=[_forfeiture("FF-1", date(2024, 1, 12), 5, is_mandatory)],
+                earning_stops_rule=None,
+            ).balance_days.value
+
+        self.assertEqual(5, balance(True, date(2024, 3, 1)))
+        self.assertEqual(8, balance(False, date(2024, 3, 1)))
+        # Two days after the violation the shortfall is still owed.
+        self.assertEqual(-3, balance(True, date(2024, 1, 14)))
+        self.assertEqual(0, balance(False, date(2024, 1, 14)))
+
+    def test_a_mandatory_shortfall_leaves_nothing_for_the_next_forfeiture(
+        self,
+    ) -> None:
+        """After the mandatory forfeiture above, a 5 day forfeiture on day 18,
+        when 3 credits are earned and 3 are still owed, finds no credits to
+        take."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            last_synced_date=date(2024, 3, 1),
+            term_days=_TERM_DAYS,
+            credit_rate=_ONE_FOR_SIX,
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[
+                _forfeiture("FF-1", date(2024, 1, 12), 5, is_mandatory=True),
+                _forfeiture("FF-2", date(2024, 1, 18), 5),
+            ],
+            earning_stops_rule=None,
+        )
+
+        [mandatory, ordinary] = ledger.forfeitures
+        self.assertEqual(
+            (2, 5, 3),
+            (mandatory.credits_on_date, mandatory.days_taken, mandatory.days_carried),
+        )
+        self.assertEqual(
+            (0, 0, 0),
+            (ordinary.credits_on_date, ordinary.days_taken, ordinary.days_carried),
+        )
+        self.assertEqual(5, ledger.balance_days.value)
+        tree = ledger.balance_days.to_derivation_tree()
+        _, forfeited = tree["derived_from"]
+        self.assertEqual(
+            "5 forfeited on 2024-01-12, mandatory, 2 credits held that day; 3 "
+            "carried against later credits = 5",
+            forfeited["derived_from"][0]["formula"],
+        )
+
+    def test_a_shortfall_never_holds_the_term_past_the_days_served(self) -> None:
+        """A flat 100 day term earns nothing, so a mandatory forfeiture of 5 on
+        the tenth day can never be earned back. The days served cover the term
+        on the hundredth day all the same, and the shortfall is dropped."""
+        ledger = credit_ledger(
+            sentence_id="S1",
+            start_date=date(2024, 1, 1),
+            last_synced_date=date(2024, 6, 1),
+            term_days=100,
+            credit_rate=attr.evolve(_ONE_FOR_SIX, rate=0.0),
+            earning_delay=None,
+            earning_stops=[],
+            forfeitures=[_forfeiture("FF-1", date(2024, 1, 10), 5, is_mandatory=True)],
+            earning_stops_rule=None,
+        )
+
+        self.assertEqual(date(2024, 4, 10), ledger.end_date_exclusive)
+        self.assertEqual(0, ledger.balance_days.value)
+        self.assertEqual(
+            "0 earned - 5 forfeited = -5, the 5 still owed dropped since the days "
+            "served covered the term on 2024-04-09",
+            ledger.balance_days.formula,
+        )
+
+    def test_ordinary_forfeitures_take_the_credits_held_before_a_mandatory_one(
+        self,
+    ) -> None:
+        """On 2024-01-20, 3 credits are held. An ordinary forfeiture of 2 and a
+        mandatory one of 5 on that day take 7 in all whichever record comes
+        first: the ordinary one takes 2 of the 3 held, the mandatory one its
+        full 5 with 4 carried."""
+        for ordinary_id, mandatory_id in (("A", "B"), ("B", "A")):
+            with self.subTest(ordinary_id=ordinary_id, mandatory_id=mandatory_id):
+                ledger = credit_ledger(
+                    sentence_id="S1",
+                    start_date=date(2024, 1, 1),
+                    last_synced_date=date(2024, 1, 21),
+                    term_days=_TERM_DAYS,
+                    credit_rate=_ONE_FOR_SIX,
+                    earning_delay=None,
+                    earning_stops=[],
+                    forfeitures=[
+                        _forfeiture(mandatory_id, date(2024, 1, 20), 5, True),
+                        _forfeiture(ordinary_id, date(2024, 1, 20), 2),
+                    ],
+                    earning_stops_rule=None,
+                )
+
+                [ordinary, mandatory] = ledger.forfeitures
+                self.assertEqual(ordinary_id, ordinary.forfeiture.source_id)
+                self.assertEqual(
+                    (3, 2, 0),
+                    (
+                        ordinary.credits_on_date,
+                        ordinary.days_taken,
+                        ordinary.days_carried,
+                    ),
+                )
+                self.assertEqual(
+                    (1, 5, 4),
+                    (
+                        mandatory.credits_on_date,
+                        mandatory.days_taken,
+                        mandatory.days_carried,
+                    ),
+                )
+                self.assertEqual(3 - 7, ledger.balance_days.value)
 
     def test_the_last_synced_date_ends_the_ledger_before_the_term_is_covered(
         self,
