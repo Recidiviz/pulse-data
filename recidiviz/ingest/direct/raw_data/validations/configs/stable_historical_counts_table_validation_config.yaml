@@ -65,6 +65,16 @@ custom:
               "This table's median row count is driven down by some early versions of the table
               that were much smaller. The table size should be relatively stable from April 2026 onwards."
 
+  US_AZ:
+    file_tags:
+      UCCI_ORAS_assessments:
+        tolerance_override:
+          percent_change_tolerance: 0.5
+          reason:
+            "Each file is a full snapshot of every ORAS-CST assessment recorded in the UCCI system,
+            so the row count grows as staff record new assessments. With only a few dozen rows,
+            each new assessment moves the row count by several percent."
+
   US_CO:
     file_tags:
       eomis_codevaluedesc:
