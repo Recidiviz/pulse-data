@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_CARASAssessment`
+# to corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  ADCNUMBER: STRING
+  risk_srl: STRING
+  assessment_date: DATE
+  q_tot: STRING
+  c7_group: STRING
+  c7_score: STRING
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: ADCNUMBER
+          id_type: $literal("US_CO_ADCNUMBER")
+    assessments:
+      - StateAssessment:
+          external_id:
+            $concat:
+              $separator: "@@"
+              $values:
+                - $literal("CARAS")
+                - risk_srl
+          assessment_date: assessment_date
+          assessment_class: $literal_enum(StateAssessmentClass.RISK)
+          assessment_type: $literal_enum(StateAssessmentType.CO_CARAS)
+          assessment_score: q_tot
+          assessment_level:
+            $enum_mapping:
+              $raw_text: c7_group
+              $mappings:
+                # There is no VERY_LOW level, so "VERY LOW" maps to MINIMUM, as "very
+                # low" risk bands do in US_IX, US_MI and US_NE.
+                StateAssessmentLevel.MINIMUM:
+                  - "VERY LOW"
+                StateAssessmentLevel.LOW:
+                  - "LOW"
+                StateAssessmentLevel.MEDIUM:
+                  - "MEDIUM"
+                StateAssessmentLevel.HIGH:
+                  - "HIGH"
+                StateAssessmentLevel.VERY_HIGH:
+                  - "VERY HIGH"
+          assessment_metadata:
+            $normalized_values_json_dict:
+              # The CARAS v7 recidivism probability, from 0 to 1. The score is this
+              # value times 100, rounded.
+              c7_score: c7_score

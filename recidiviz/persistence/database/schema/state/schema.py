@@ -174,6 +174,7 @@ state_assessment_type = Enum(
     state_enum_strings.state_assessment_type_ia_custody_class,
     state_enum_strings.state_assessment_type_tn_stg,
     state_enum_strings.state_assessment_type_vrag,
+    state_enum_strings.state_assessment_type_co_caras,
     state_enum_strings.internal_unknown,
     state_enum_strings.external_unknown,
     name="state_assessment_type",

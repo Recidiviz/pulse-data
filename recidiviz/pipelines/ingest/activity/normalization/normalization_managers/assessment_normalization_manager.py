@@ -247,6 +247,7 @@ class AssessmentNormalizationManager(EntityNormalizationManager):
                 StateAssessmentType.TN_STG,
                 StateAssessmentType.AZ_INTERNAL_RISK_CLASS,
                 StateAssessmentType.VRAG,
+                StateAssessmentType.CO_CARAS,
             ]:
                 pass
             else:

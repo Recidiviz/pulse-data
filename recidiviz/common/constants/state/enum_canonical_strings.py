@@ -136,6 +136,7 @@ state_assessment_type_ne_custody_class = "NE_CUSTODY_CLASS"
 state_assessment_type_tn_stg = "TN_STG"
 state_assessment_type_az_internal_risk_class = "AZ_INTERNAL_RISK_CLASS"
 state_assessment_type_vrag = "VRAG"
+state_assessment_type_co_caras = "CO_CARAS"
 
 state_assessment_level_minimum = "MINIMUM"
 state_assessment_level_low = "LOW"
