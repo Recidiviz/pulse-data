@@ -239,6 +239,7 @@ class TestPathwaysMetrics(PathwaysBlueprintTestCase):
                         "charge_county_code, offense_type, charge_description, "
                         "date_in_population, custody_status, admission_type, "
                         "release_type, community_supervision, calendar_year, "
+                        "calendar_month, "
                         "movement_date_event_type."
                     ]
                 }

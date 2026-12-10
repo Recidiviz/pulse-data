@@ -276,6 +276,8 @@ class PublicPrisonAdmissionsAndReleases(PublicPathwaysBase):
     movement_date = Column(Date, nullable=False)
     # Calendar year of movement_date
     calendar_year = Column(Integer, nullable=False)
+    # Calendar month of movement_date, from 1 (January) to 12 (December)
+    calendar_month = Column(Integer, nullable=False)
     # Binned time period between movement_date and the current date
     time_period = Column(String, nullable=False)
     # Custody type of the person being admitted/released
