@@ -151,5 +151,7 @@ identity_cluster:
       may have multiple `identity_cluster_id` values over time.
     cluster_hash: >-
       SHA-256 of the cluster's full content (external IDs, flat fields, and
-      child entities). Used by the Identity Service to detect whether a
-      cluster has changed since the last import.
+      child entities), computed over a canonical form that drops null-valued
+      fields so that adding a new nullable field to the cluster entities does
+      not change existing hashes. Used by the Identity Service to detect
+      whether a cluster has changed since the last import.

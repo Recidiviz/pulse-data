@@ -28,6 +28,7 @@ entities (name, gender, sex, races, ethnicity, phone numbers, emails).
 """
 import datetime
 from collections.abc import Sequence
+from typing import Any
 
 import attr
 
@@ -71,6 +72,7 @@ from recidiviz.persistence.entity.reasonable_date_validators import (
     REASONABLE_OPT_BIRTHDATE_VALIDATOR,
 )
 from recidiviz.persistence.entity.serialization import serialize_entity_tree_into_json
+from recidiviz.utils.types import assert_type
 
 
 @attr.s(eq=False, kw_only=True, on_setattr=attr.setters.frozen)
@@ -233,8 +235,9 @@ class IdentityCluster(
         init=False, default="", on_setattr=attr.setters.validate
     )
 
-    # SHA-256 of the cluster's full content. Full semantics documented in
-    # entity_field_descriptions.yaml.
+    # SHA-256 of the cluster's full content, computed over a canonical form
+    # that drops null fields (see _without_null_fields). Full semantics
+    # documented in entity_field_descriptions.yaml.
     #
     # Declared with on_setattr=validate because its value is derived from
     # the fully-constructed, back-edge-resolved tree and so must be
@@ -279,7 +282,7 @@ class IdentityCluster(
         # derives), so they can't be determined at construction time, but must
         # be computed here.
         self.identity_cluster_id = get_hash_of_json(json_entity_tree["external_ids"])
-        self.cluster_hash = get_hash_of_json(json_entity_tree)
+        self.cluster_hash = get_hash_of_json(_without_null_fields(json_entity_tree))
 
     @classmethod
     def cluster_id_for_external_ids(
@@ -315,3 +318,33 @@ class IdentityCluster(
             f"[{cls.__name__}] is the flattened root of the cluster tree and "
             f"has no single fragment-tree counterpart"
         )
+
+
+def _without_null_fields(serialized_entity_tree: dict[str, Any]) -> dict[str, Any]:
+    """Returns a copy of the serialized entity tree with every None-valued
+    field removed, recursively through nested child entities.
+
+    cluster_hash hashes this canonicalized form so that null fields are
+    excluded from the hash: adding a new nullable field to the cluster entities
+    leaves every existing cluster's hash unchanged, and a cluster's hash starts
+    differing exactly when a real value appears in the new field. This property
+    is what lets additive schema changes deploy without the Identity Service's
+    next import seeing every cluster as updated and rewriting its attribute
+    rows for nothing.
+
+    Only None values are dropped. An empty string or an empty child collection
+    is a real value and stays in the hashed form.
+    """
+    result: dict[str, Any] = {}
+    for field_name, value in serialized_entity_tree.items():
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            result[field_name] = _without_null_fields(value)
+        elif isinstance(value, list):
+            result[field_name] = [
+                _without_null_fields(assert_type(child, dict)) for child in value
+            ]
+        else:
+            result[field_name] = value
+    return result

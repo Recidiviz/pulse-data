@@ -23,6 +23,7 @@ from typing import Type
 
 import attr
 
+from recidiviz.common.common_utils import get_hash_of_json
 from recidiviz.common.constants.identity import PersonType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
@@ -50,6 +51,7 @@ from recidiviz.persistence.entity.identity.identity_cluster_entities import (
     IdentityClusterPhoneNumber,
     IdentityClusterRace,
     IdentityClusterSex,
+    _without_null_fields,
 )
 from recidiviz.persistence.entity.identity.identity_cluster_entities_module_context import (
     IDENTITY_CLUSTER_ENTITIES_CONTEXT,
@@ -447,6 +449,73 @@ class TestIdentityCluster(unittest.TestCase):
         cluster_b = self._make_cluster(races=(race_white, race_black))
         self.assertEqual(cluster_a.cluster_hash, cluster_b.cluster_hash)
 
+    def test_cluster_hash_omits_null_fields(self) -> None:
+        """The hashed form drops every None-valued field, so a sparse cluster's
+        cluster_hash is computable from a literal dict with no null entries.
+        Fields that exist on the entities but hold None here (birthdate, name,
+        gender, sex, ethnicity, person_type_raw_text) do not appear at all,
+        which is what guarantees that adding a new nullable field to the
+        entities leaves existing hashes unchanged. Empty child collections are
+        real values and stay in the hashed form."""
+        cluster = self._make_cluster()
+        self.assertEqual(
+            get_hash_of_json(
+                {
+                    "tenant": "US_XX",
+                    "person_type": "JII",
+                    "external_ids": [
+                        {
+                            "tenant": "US_XX",
+                            "external_id": "EXT_001",
+                            "id_type": "US_XX_ID_TYPE",
+                        }
+                    ],
+                    "races": [],
+                    "phone_numbers": [],
+                    "emails": [],
+                    "aliases": [],
+                }
+            ),
+            cluster.cluster_hash,
+        )
+
+    def test_cluster_hash_unchanged_by_hypothetical_new_nullable_field(self) -> None:
+        """Simulates deploying an additive schema change: a serialized cluster
+        tree that carries a new nullable field nothing populates yet hashes to
+        the same value the cluster already has."""
+        cluster = self._make_cluster()
+        serialized_tree = serialize_entity_tree_into_json(
+            cluster, IDENTITY_CLUSTER_ENTITIES_CONTEXT
+        )
+        serialized_tree.pop("identity_cluster_id")
+        serialized_tree.pop("cluster_hash")
+        serialized_tree["new_nullable_field"] = None
+        self.assertEqual(
+            get_hash_of_json(_without_null_fields(serialized_tree)),
+            cluster.cluster_hash,
+        )
+
+    def test_without_null_fields_drops_nulls_recursively_keeping_empty_values(
+        self,
+    ) -> None:
+        self.assertEqual(
+            {
+                "tenant": "US_XX",
+                "name": {"given_name": "John"},
+                "emails": [{"address": ""}],
+                "races": [],
+            },
+            _without_null_fields(
+                {
+                    "tenant": "US_XX",
+                    "birthdate": None,
+                    "name": {"given_name": "John", "surname": None},
+                    "emails": [{"address": "", "preferred": None}],
+                    "races": [],
+                }
+            ),
+        )
+
     def test_empty_external_ids_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError, r"Field \[external_ids\].*must be a non-empty tuple"
@@ -514,7 +583,7 @@ class TestIdentityCluster(unittest.TestCase):
         )
         self.assertEqual(
             cluster.cluster_hash,
-            "7004e335dfbb43f550083ee6971c409eb12200c9f44e04b9a8ec6b704a698b93",
+            "00d494f87873bef2e9f4df0dfdb90da73f2c36c302e8536cf76b5c52850b4c4d",
         )
 
     def test_full_graph_field_coverage(self) -> None:
