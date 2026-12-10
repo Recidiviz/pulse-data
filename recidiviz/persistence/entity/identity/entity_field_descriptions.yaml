@@ -59,10 +59,22 @@ identity_ethnicity:
 identity_phone_number:
   fields: &identity_phone_number_fields
     number: A phone number associated with the person.
+    phone_type: >-
+      The category of phone (cell, home, work, other), normalized to the
+      Recidiviz PhoneType enum. NULL when the source does not say.
+    phone_type_raw_text: >-
+      The raw text value from the source data system that was mapped to the
+      phone_type enum.
+    preferred: >-
+      TRUE when the tenant's identity views mark this number as the person's
+      preferred contact phone. NULL when the source does not say.
 
 identity_email:
   fields: &identity_email_fields
     address: An email address associated with the person.
+    preferred: >-
+      TRUE when the tenant's identity views mark this address as the person's
+      preferred contact email. NULL when the source does not say.
 
 identity_alias:
   fields: &identity_alias_fields

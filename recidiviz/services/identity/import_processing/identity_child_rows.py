@@ -156,8 +156,8 @@ def build_attribute_rows(
         schema.PhoneNumber(
             recidiviz_id=recidiviz_id,
             number=phone_number.number,
-            type=None,
-            preferred=None,
+            type=phone_number.phone_type,
+            preferred=phone_number.preferred,
             source_type=SourceType.EXTERNAL_DATA_SYSTEM,
             source_product_app=None,
             last_updated_utc=now,
@@ -271,9 +271,7 @@ def _build_email_rows(
                 recidiviz_id=recidiviz_id,
                 address=email.address,
                 address_hash=address_hash,
-                # TODO(OBT-46729): Write the cluster's value once the identity
-                # pipeline supplies a preferred marker.
-                preferred=None,
+                preferred=email.preferred,
                 source_type=SourceType.EXTERNAL_DATA_SYSTEM,
                 source_product_app=None,
                 last_updated_utc=now,

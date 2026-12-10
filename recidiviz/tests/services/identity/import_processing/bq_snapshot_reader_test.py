@@ -20,7 +20,7 @@ from collections import defaultdict
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
-from recidiviz.common.constants.identity import NameUse, PersonType
+from recidiviz.common.constants.identity import NameUse, PersonType, PhoneType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
 from recidiviz.persistence.entity.entity_utils import get_all_entities_from_tree
@@ -87,8 +87,20 @@ def _rich_cluster(tenant: Tenant) -> IdentityCluster:
             IdentityClusterRace(tenant=tenant, race=Race.WHITE, race_raw_text="W"),
             IdentityClusterRace(tenant=tenant, race=Race.ASIAN, race_raw_text="A"),
         ),
-        phone_numbers=(IdentityClusterPhoneNumber(tenant=tenant, number="5551234567"),),
-        emails=(IdentityClusterEmail(tenant=tenant, address="frodo@shire.test"),),
+        phone_numbers=(
+            IdentityClusterPhoneNumber(
+                tenant=tenant,
+                number="5551234567",
+                phone_type=PhoneType.CELL,
+                phone_type_raw_text="C",
+                preferred=True,
+            ),
+        ),
+        emails=(
+            IdentityClusterEmail(
+                tenant=tenant, address="frodo@shire.test", preferred=True
+            ),
+        ),
         aliases=(
             IdentityClusterAlias(
                 tenant=tenant,

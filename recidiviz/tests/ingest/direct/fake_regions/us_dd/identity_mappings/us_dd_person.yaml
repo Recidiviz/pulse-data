@@ -62,9 +62,12 @@ output:
         phone_numbers:
           - IdentityPhoneNumber:
               number: PhoneNumber
+              phone_type: $literal_enum(PhoneType.CELL)
+              preferred: $literal_bool(True)
         emails:
           - IdentityEmail:
               address: Email
+              preferred: $literal_bool(True)
         aliases:
           - $conditional:
               - $if:

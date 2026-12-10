@@ -29,6 +29,7 @@ from recidiviz.common.constants.identity import (
     IdentityStatus,
     NameUse,
     PersonType,
+    PhoneType,
 )
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.persistence.database.schema.identity import schema
@@ -277,9 +278,18 @@ class BuildIdentityRowsMappingTest(IdentityDatabaseTestCase):
                 tenant=_TENANT, ethnicity=demographics.Ethnicity.NOT_HISPANIC
             ),
             phone_numbers=(
-                IdentityClusterPhoneNumber(tenant=_TENANT, number="5551234567"),
+                IdentityClusterPhoneNumber(
+                    tenant=_TENANT,
+                    number="5551234567",
+                    phone_type=PhoneType.CELL,
+                    preferred=True,
+                ),
             ),
-            emails=(IdentityClusterEmail(tenant=_TENANT, address="frodo@fake.com"),),
+            emails=(
+                IdentityClusterEmail(
+                    tenant=_TENANT, address="frodo@fake.com", preferred=True
+                ),
+            ),
             aliases=(
                 IdentityClusterAlias(
                     tenant=_TENANT,
@@ -401,7 +411,9 @@ class BuildIdentityRowsMappingTest(IdentityDatabaseTestCase):
                     phone_numbers=[
                         make_sourced_attribute(
                             types.PhoneNumber(
-                                number="5551234567", type=None, preferred=None
+                                number="5551234567",
+                                type=PhoneType.CELL,
+                                preferred=True,
                             ),
                             last_updated_utc=_NOW,
                         )
@@ -411,7 +423,7 @@ class BuildIdentityRowsMappingTest(IdentityDatabaseTestCase):
                             types.Email(
                                 address="frodo@fake.com",
                                 address_hash="bP+aE9fr5aEDYU9byX+Dcerca+uB2+Y3tUTygk8DInY=",
-                                preferred=None,
+                                preferred=True,
                             ),
                             last_updated_utc=_NOW,
                         )

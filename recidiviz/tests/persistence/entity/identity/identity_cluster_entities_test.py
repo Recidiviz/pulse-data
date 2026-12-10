@@ -514,7 +514,7 @@ class TestIdentityCluster(unittest.TestCase):
         )
         self.assertEqual(
             cluster.cluster_hash,
-            "b91dc9b29beec6b86ece4f2810bf78e48e70d733c9d5513d574222c8f0c04930",
+            "7004e335dfbb43f550083ee6971c409eb12200c9f44e04b9a8ec6b704a698b93",
         )
 
     def test_full_graph_field_coverage(self) -> None:

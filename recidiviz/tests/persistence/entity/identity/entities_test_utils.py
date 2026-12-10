@@ -17,7 +17,7 @@
 """Test utils for generating identity ingest pipeline `Entity` trees."""
 import datetime
 
-from recidiviz.common.constants.identity import NameUse, PersonType
+from recidiviz.common.constants.identity import NameUse, PersonType, PhoneType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
 from recidiviz.persistence.entity.entity_utils import (
@@ -129,18 +129,26 @@ def generate_full_graph_identity_fragment(
         ],
         phone_numbers=[
             identity_fragment_entities.IdentityPhoneNumber(
-                tenant=_TENANT, number="5550100001"
+                tenant=_TENANT,
+                number="5550100001",
+                phone_type=PhoneType.CELL,
+                phone_type_raw_text="C",
+                preferred=True,
             ),
             identity_fragment_entities.IdentityPhoneNumber(
-                tenant=_TENANT, number="5550100002"
+                tenant=_TENANT,
+                number="5550100002",
+                phone_type=PhoneType.HOME,
+                phone_type_raw_text="H",
+                preferred=False,
             ),
         ],
         emails=[
             identity_fragment_entities.IdentityEmail(
-                tenant=_TENANT, address="a@example.com"
+                tenant=_TENANT, address="a@example.com", preferred=True
             ),
             identity_fragment_entities.IdentityEmail(
-                tenant=_TENANT, address="b@example.com"
+                tenant=_TENANT, address="b@example.com", preferred=False
             ),
         ],
         aliases=[
@@ -246,18 +254,26 @@ def generate_full_graph_identity_cluster() -> identity_cluster_entities.Identity
         ),
         phone_numbers=(
             identity_cluster_entities.IdentityClusterPhoneNumber(
-                tenant=_TENANT, number="5550100001"
+                tenant=_TENANT,
+                number="5550100001",
+                phone_type=PhoneType.CELL,
+                phone_type_raw_text="C",
+                preferred=True,
             ),
             identity_cluster_entities.IdentityClusterPhoneNumber(
-                tenant=_TENANT, number="5550100002"
+                tenant=_TENANT,
+                number="5550100002",
+                phone_type=PhoneType.HOME,
+                phone_type_raw_text="H",
+                preferred=False,
             ),
         ),
         emails=(
             identity_cluster_entities.IdentityClusterEmail(
-                tenant=_TENANT, address="a@example.com"
+                tenant=_TENANT, address="a@example.com", preferred=True
             ),
             identity_cluster_entities.IdentityClusterEmail(
-                tenant=_TENANT, address="b@example.com"
+                tenant=_TENANT, address="b@example.com", preferred=False
             ),
         ),
         aliases=(

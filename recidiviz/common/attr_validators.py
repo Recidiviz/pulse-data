@@ -56,6 +56,12 @@ class IsOptionalValidator:
             attr.validators.instance_of(self._expected_cls_type)
         )(instance, attribute, value)
 
+    def __repr__(self) -> str:
+        # attr's own validators (instance_of, optional, ...) define __repr__ so
+        # validation errors and comparisons print readably; two is_opt(X)
+        # instances for the same X also get equal reprs this way.
+        return f"is_opt({self._expected_cls_type.__name__})"
+
 
 def is_opt(cls_type: Type) -> Callable:
     """Returns an attrs validator that checks if the value is an instance of |cls_type|

@@ -29,12 +29,16 @@ oldest-first by (upper_bound_date, ingest view) so the latest value is last.
 from collections.abc import Callable
 from typing import TypeVar
 
+import attr
+
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.persistence.entity.identity.identity_fragment_entities import (
     IdentityAlias,
     IdentityAttributes,
+    IdentityEmail,
     IdentityFragment,
     IdentityName,
+    IdentityPhoneNumber,
 )
 from recidiviz.pipelines.ingest.identity.fragment_attribute_conflict_checking.signals import (
     canonical_suffix,
@@ -89,10 +93,16 @@ def resolve_cluster_attributes(
     )
     races = _union(attributes, lambda a: a.races, key=lambda r: r.race)
     phone_numbers = _union(
-        attributes, lambda a: a.phone_numbers, key=lambda p: p.number
+        attributes,
+        lambda a: a.phone_numbers,
+        key=lambda p: p.number,
+        merge=_merge_duplicate_phone,
     )
     emails = _union(
-        attributes, lambda a: a.emails, key=lambda e: normalize_email(e.address)
+        attributes,
+        lambda a: a.emails,
+        key=lambda e: normalize_email(e.address),
+        merge=_merge_duplicate_email,
     )
     aliases = _union(
         attributes,
@@ -223,6 +233,7 @@ def _union(
     attributes: list[IdentityAttributes],
     getter: Callable[[IdentityAttributes], list[_ValueT]],
     key: Callable[[_ValueT], object],
+    merge: Callable[[_ValueT, _ValueT], _ValueT] | None = None,
 ) -> list[_ValueT]:
     """Returns the deduplicated union of a list-valued attribute across all
     fragments, keeping the latest representative for each key (as _resolve_scalar
@@ -233,12 +244,49 @@ def _union(
     race_raw_text="B") and IdentityRace(race=BLACK, race_raw_text="BLACK"))
     collapse to one carrying the latest fragment's raw text. Relies on attributes
     being ordered oldest-first.
+
+    When items carry optional fields beyond the key (a phone's type, an email's
+    preferred marker), keeping the latest item wholesale would let a later
+    fragment that lists the bare key wipe an earlier fragment's values. Such
+    callers pass merge, which combines the previously kept item with the later
+    duplicate; callers whose items carry nothing beyond the key and raw text
+    omit it.
     """
     latest_by_key: dict[object, _ValueT] = {}
     for attribute in attributes:
         for item in getter(attribute):
-            latest_by_key[key(item)] = item
+            item_key = key(item)
+            if merge is not None and item_key in latest_by_key:
+                item = merge(latest_by_key[item_key], item)
+            latest_by_key[item_key] = item
     return list(latest_by_key.values())
+
+
+def _merge_duplicate_phone(
+    older: IdentityPhoneNumber, newer: IdentityPhoneNumber
+) -> IdentityPhoneNumber:
+    """Returns the newer duplicate, backfilling phone_type and preferred from the
+    older one where the newer fragment does not supply them, so a view that lists
+    the bare number cannot wipe another view's values. A newer non-null value
+    wins outright; phone_type and its raw text travel as a pair."""
+    if newer.phone_type is None and older.phone_type is not None:
+        newer = attr.evolve(
+            newer,
+            phone_type=older.phone_type,
+            phone_type_raw_text=older.phone_type_raw_text,
+        )
+    if newer.preferred is None and older.preferred is not None:
+        newer = attr.evolve(newer, preferred=older.preferred)
+    return newer
+
+
+def _merge_duplicate_email(older: IdentityEmail, newer: IdentityEmail) -> IdentityEmail:
+    """Returns the newer duplicate, backfilling preferred from the older one when
+    the newer fragment does not supply it, so a view that lists the bare address
+    cannot wipe another view's marker. A newer non-null value wins outright."""
+    if newer.preferred is None and older.preferred is not None:
+        newer = attr.evolve(newer, preferred=older.preferred)
+    return newer
 
 
 def _alias_duplicates_name(alias: IdentityAlias, name: IdentityName) -> bool:

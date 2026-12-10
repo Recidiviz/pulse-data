@@ -20,7 +20,7 @@ import unittest
 
 import attr
 
-from recidiviz.common.constants.identity import NameUse, PersonType
+from recidiviz.common.constants.identity import NameUse, PersonType, PhoneType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
 from recidiviz.persistence.entity.identity.identity_fragment_entities import (
@@ -563,6 +563,142 @@ class TestResolveClusterAttributes(unittest.TestCase):
                 resolution_strategy_config=_DEFAULT_CONFIG,
             )
         )
+
+
+class TestContactMarkerMerging(unittest.TestCase):
+    """Tests that deduplicating phones and emails across fragments merges the
+    optional marker fields (phone_type, preferred) instead of letting a later
+    fragment's bare entry wipe an earlier fragment's values."""
+
+    @staticmethod
+    def _phone_fragment(
+        external_id: str, phone: IdentityPhoneNumber
+    ) -> IdentityFragment:
+        return IdentityFragment(
+            tenant=_TENANT,
+            external_ids=[
+                IdentityExternalId(
+                    tenant=_TENANT, external_id=external_id, id_type="US_OZ_T1"
+                )
+            ],
+            person_type=PersonType.JII,
+            attributes=IdentityAttributes(tenant=_TENANT, phone_numbers=[phone]),
+        )
+
+    @staticmethod
+    def _email_fragment(external_id: str, email: IdentityEmail) -> IdentityFragment:
+        return IdentityFragment(
+            tenant=_TENANT,
+            external_ids=[
+                IdentityExternalId(
+                    tenant=_TENANT, external_id=external_id, id_type="US_OZ_T1"
+                )
+            ],
+            person_type=PersonType.JII,
+            attributes=IdentityAttributes(tenant=_TENANT, emails=[email]),
+        )
+
+    def test_later_bare_phone_keeps_earlier_type_and_preferred(self) -> None:
+        resolved = resolve_cluster_attributes(
+            tenant=_TENANT,
+            sorted_fragments=[
+                self._phone_fragment(
+                    "A",
+                    IdentityPhoneNumber(
+                        tenant=_TENANT,
+                        number="5550100001",
+                        phone_type=PhoneType.CELL,
+                        phone_type_raw_text="C",
+                        preferred=True,
+                    ),
+                ),
+                self._phone_fragment(
+                    "B", IdentityPhoneNumber(tenant=_TENANT, number="5550100001")
+                ),
+            ],
+            resolution_strategy_config=_DEFAULT_CONFIG,
+        )
+        assert resolved is not None
+        self.assertEqual(len(resolved.phone_numbers), 1)
+        phone = resolved.phone_numbers[0]
+        self.assertEqual(phone.number, "5550100001")
+        self.assertEqual(phone.phone_type, PhoneType.CELL)
+        self.assertEqual(phone.phone_type_raw_text, "C")
+        self.assertTrue(phone.preferred)
+
+    def test_later_typed_phone_wins_over_earlier_bare(self) -> None:
+        resolved = resolve_cluster_attributes(
+            tenant=_TENANT,
+            sorted_fragments=[
+                self._phone_fragment(
+                    "A", IdentityPhoneNumber(tenant=_TENANT, number="5550100001")
+                ),
+                self._phone_fragment(
+                    "B",
+                    IdentityPhoneNumber(
+                        tenant=_TENANT,
+                        number="5550100001",
+                        phone_type=PhoneType.HOME,
+                        phone_type_raw_text="H",
+                        preferred=False,
+                    ),
+                ),
+            ],
+            resolution_strategy_config=_DEFAULT_CONFIG,
+        )
+        assert resolved is not None
+        self.assertEqual(len(resolved.phone_numbers), 1)
+        phone = resolved.phone_numbers[0]
+        self.assertEqual(phone.phone_type, PhoneType.HOME)
+        self.assertEqual(phone.phone_type_raw_text, "H")
+        self.assertFalse(phone.preferred)
+
+    def test_later_non_null_preferred_overrides_earlier_value(self) -> None:
+        # A newer explicit False beats an older True; only a newer None defers.
+        resolved = resolve_cluster_attributes(
+            tenant=_TENANT,
+            sorted_fragments=[
+                self._phone_fragment(
+                    "A",
+                    IdentityPhoneNumber(
+                        tenant=_TENANT, number="5550100001", preferred=True
+                    ),
+                ),
+                self._phone_fragment(
+                    "B",
+                    IdentityPhoneNumber(
+                        tenant=_TENANT, number="5550100001", preferred=False
+                    ),
+                ),
+            ],
+            resolution_strategy_config=_DEFAULT_CONFIG,
+        )
+        assert resolved is not None
+        self.assertEqual(len(resolved.phone_numbers), 1)
+        self.assertFalse(resolved.phone_numbers[0].preferred)
+
+    def test_later_bare_email_keeps_earlier_preferred(self) -> None:
+        resolved = resolve_cluster_attributes(
+            tenant=_TENANT,
+            sorted_fragments=[
+                self._email_fragment(
+                    "A",
+                    IdentityEmail(
+                        tenant=_TENANT, address="john@example.com", preferred=True
+                    ),
+                ),
+                self._email_fragment(
+                    "B", IdentityEmail(tenant=_TENANT, address="JOHN@EXAMPLE.COM")
+                ),
+            ],
+            resolution_strategy_config=_DEFAULT_CONFIG,
+        )
+        assert resolved is not None
+        self.assertEqual(len(resolved.emails), 1)
+        email = resolved.emails[0]
+        # The later duplicate's casing is kept, per the latest-representative rule.
+        self.assertEqual(email.address, "JOHN@EXAMPLE.COM")
+        self.assertTrue(email.preferred)
 
 
 class TestResolveClusterAttributesFieldCoverage(unittest.TestCase):

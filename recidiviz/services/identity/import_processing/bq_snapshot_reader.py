@@ -39,7 +39,7 @@ from google.cloud import bigquery
 from more_itertools import one
 
 from recidiviz.common import attr_validators
-from recidiviz.common.constants.identity import NameUse, PersonType
+from recidiviz.common.constants.identity import NameUse, PersonType, PhoneType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
 from recidiviz.persistence.entity.identity.identity_cluster_entities import (
@@ -290,13 +290,19 @@ def _hydrate_ethnicity(row: _Row) -> IdentityClusterEthnicity:
 
 def _hydrate_phone_number(row: _Row) -> IdentityClusterPhoneNumber:
     return IdentityClusterPhoneNumber(
-        tenant=_row_tenant(row), number=assert_type(row["number"], str)
+        tenant=_row_tenant(row),
+        number=assert_type(row["number"], str),
+        phone_type=_as_opt_phone_type(row["phone_type"]),
+        phone_type_raw_text=_as_opt_str(row["phone_type_raw_text"]),
+        preferred=_as_opt_bool(row["preferred"]),
     )
 
 
 def _hydrate_email(row: _Row) -> IdentityClusterEmail:
     return IdentityClusterEmail(
-        tenant=_row_tenant(row), address=assert_type(row["address"], str)
+        tenant=_row_tenant(row),
+        address=assert_type(row["address"], str),
+        preferred=_as_opt_bool(row["preferred"]),
     )
 
 
@@ -318,3 +324,11 @@ def _as_opt_str(value: object) -> str | None:
 
 def _as_opt_date(value: object) -> datetime.date | None:
     return None if value is None else assert_type(value, datetime.date)
+
+
+def _as_opt_bool(value: object) -> bool | None:
+    return None if value is None else assert_type(value, bool)
+
+
+def _as_opt_phone_type(value: object) -> PhoneType | None:
+    return None if value is None else PhoneType(assert_type(value, str))

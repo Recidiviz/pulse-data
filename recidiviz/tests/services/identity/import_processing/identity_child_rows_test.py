@@ -22,7 +22,12 @@ from unittest import TestCase
 import attr
 
 from recidiviz.common import demographics
-from recidiviz.common.constants.identity import IdentifierType, NameUse, PersonType
+from recidiviz.common.constants.identity import (
+    IdentifierType,
+    NameUse,
+    PersonType,
+    PhoneType,
+)
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.persistence.database.schema.identity import schema
 from recidiviz.persistence.entity.identity.identity_cluster_entities import (
@@ -79,8 +84,17 @@ _FULLY_POPULATED_CLUSTER = IdentityCluster(
     ethnicity=IdentityClusterEthnicity(
         tenant=_TENANT, ethnicity=demographics.Ethnicity.NOT_HISPANIC
     ),
-    phone_numbers=(IdentityClusterPhoneNumber(tenant=_TENANT, number="5551234567"),),
-    emails=(IdentityClusterEmail(tenant=_TENANT, address="frodo@fake.com"),),
+    phone_numbers=(
+        IdentityClusterPhoneNumber(
+            tenant=_TENANT,
+            number="5551234567",
+            phone_type=PhoneType.CELL,
+            preferred=True,
+        ),
+    ),
+    emails=(
+        IdentityClusterEmail(tenant=_TENANT, address="frodo@fake.com", preferred=True),
+    ),
     aliases=(
         IdentityClusterAlias(
             tenant=_TENANT,
@@ -126,14 +140,9 @@ class AttributeRowTypesTest(TestCase):
 
 
 class EmailPreferredMarkerTest(TestCase):
-    """Tests that the built Email rows leave the preferred marker unset while
-    the identity pipeline does not yet supply one.
+    """Tests that the built Email rows carry the cluster's preferred marker."""
 
-    TODO(OBT-46729): Remove once the identity pipeline supplies the marker and
-    the import writes it.
-    """
-
-    def test_email_row_preferred_is_none(self) -> None:
+    def test_email_row_carries_preferred(self) -> None:
         rows = build_attribute_rows(
             _FULLY_POPULATED_CLUSTER,
             recidiviz_id=_RECIDIVIZ_ID,
@@ -143,7 +152,60 @@ class EmailPreferredMarkerTest(TestCase):
         )
         email_rows = [row for row in rows if isinstance(row, schema.Email)]
         self.assertEqual(1, len(email_rows))
+        self.assertTrue(email_rows[0].preferred)
+
+    def test_email_row_preferred_defaults_to_none(self) -> None:
+        cluster = attr.evolve(
+            _FULLY_POPULATED_CLUSTER,
+            emails=(IdentityClusterEmail(tenant=_TENANT, address="frodo@fake.com"),),
+        )
+        rows = build_attribute_rows(
+            cluster,
+            recidiviz_id=_RECIDIVIZ_ID,
+            now=_NOW,
+            emails_to_add=cluster.emails,
+            email_owners_to_be_added={},
+        )
+        email_rows = [row for row in rows if isinstance(row, schema.Email)]
+        self.assertEqual(1, len(email_rows))
         self.assertIsNone(email_rows[0].preferred)
+
+
+class PhoneTypeAndPreferredMarkerTest(TestCase):
+    """Tests that the built PhoneNumber rows carry the cluster's type and
+    preferred marker."""
+
+    def test_phone_row_carries_type_and_preferred(self) -> None:
+        rows = build_attribute_rows(
+            _FULLY_POPULATED_CLUSTER,
+            recidiviz_id=_RECIDIVIZ_ID,
+            now=_NOW,
+            emails_to_add=_FULLY_POPULATED_CLUSTER.emails,
+            email_owners_to_be_added={},
+        )
+        phone_rows = [row for row in rows if isinstance(row, schema.PhoneNumber)]
+        self.assertEqual(1, len(phone_rows))
+        self.assertEqual(PhoneType.CELL, phone_rows[0].type)
+        self.assertTrue(phone_rows[0].preferred)
+
+    def test_phone_row_type_and_preferred_default_to_none(self) -> None:
+        cluster = attr.evolve(
+            _FULLY_POPULATED_CLUSTER,
+            phone_numbers=(
+                IdentityClusterPhoneNumber(tenant=_TENANT, number="5551234567"),
+            ),
+        )
+        rows = build_attribute_rows(
+            cluster,
+            recidiviz_id=_RECIDIVIZ_ID,
+            now=_NOW,
+            emails_to_add=cluster.emails,
+            email_owners_to_be_added={},
+        )
+        phone_rows = [row for row in rows if isinstance(row, schema.PhoneNumber)]
+        self.assertEqual(1, len(phone_rows))
+        self.assertIsNone(phone_rows[0].type)
+        self.assertIsNone(phone_rows[0].preferred)
 
 
 class CanonicalFlagTest(TestCase):

@@ -35,6 +35,7 @@ from recidiviz.common.attr_validators import (
     is_non_empty_tuple,
     is_none,
     is_opt,
+    is_opt_bool,
     is_opt_str,
     is_opt_valid_name_part,
     is_opt_valid_name_suffix,
@@ -43,7 +44,7 @@ from recidiviz.common.attr_validators import (
     is_valid_phone_number,
 )
 from recidiviz.common.common_utils import get_hash_of_json
-from recidiviz.common.constants.identity import NameUse, PersonType
+from recidiviz.common.constants.identity import NameUse, PersonType, PhoneType
 from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.demographics import Ethnicity, Gender, Race, Sex
 from recidiviz.persistence.entity.base_entity import (
@@ -130,6 +131,9 @@ class IdentityClusterEthnicity(IdentityClusterEntity, EnumEntity):
 @attr.s(eq=False, kw_only=True, on_setattr=attr.setters.frozen)
 class IdentityClusterPhoneNumber(IdentityClusterEntity, Entity):
     number: str = attr.ib(validator=is_valid_phone_number)
+    phone_type: PhoneType | None = attr.ib(default=None, validator=is_opt(PhoneType))
+    phone_type_raw_text: str | None = attr.ib(default=None, validator=is_opt_str)
+    preferred: bool | None = attr.ib(default=None, validator=is_opt_bool)
     identity_cluster: "IdentityCluster | None" = attr.ib(
         default=None, on_setattr=attr.setters.validate
     )
@@ -138,6 +142,7 @@ class IdentityClusterPhoneNumber(IdentityClusterEntity, Entity):
 @attr.s(eq=False, kw_only=True, on_setattr=attr.setters.frozen)
 class IdentityClusterEmail(IdentityClusterEntity, Entity):
     address: str = attr.ib(validator=is_valid_email)
+    preferred: bool | None = attr.ib(default=None, validator=is_opt_bool)
     identity_cluster: "IdentityCluster | None" = attr.ib(
         default=None, on_setattr=attr.setters.validate
     )

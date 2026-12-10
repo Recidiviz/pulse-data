@@ -46,6 +46,15 @@ from recidiviz.common.attr_validators import (
 class AttrValidatorsTest(unittest.TestCase):
     """Tests for attr_validators.py."""
 
+    def test_is_opt_instances_for_same_type_have_equal_reprs(self) -> None:
+        """Two is_opt(X) instances built at different call sites must print and
+        compare the same; the identity fragment/cluster parity test compares
+        field validators by repr."""
+        self.assertEqual("is_opt(str)", repr(attr_validators.is_opt(str)))
+        self.assertEqual(
+            repr(attr_validators.is_opt(str)), repr(attr_validators.is_opt(str))
+        )
+
     def test_str_validators(self) -> None:
         @attr.s
         class _TestClass:
