@@ -27,7 +27,7 @@ from recidiviz.calculator.query.sessions_query_fragments import (
     create_sub_sessions_with_attributes,
 )
 from recidiviz.ingest.direct.regions.us_tn.constants import (
-    CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES,
+    CLASSIFICATION_2026_VIOLENT_INFRACTION_TYPES,
 )
 
 # These are the raw-text supervision levels that correspond with participation in Day
@@ -696,7 +696,7 @@ def offense_severity_rank_count(generation_keys: list[str]) -> int:
 
 
 _US_TN_VIOLENT_INFRACTION_TYPES_STR = list_to_query_string(
-    CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES,
+    sorted([t.value for t in CLASSIFICATION_2026_VIOLENT_INFRACTION_TYPES]),
     quoted=True,
     single_quote=True,
 )

@@ -24,7 +24,9 @@ my_flat_field:
             arg_1: <expression>
             arg_2: <expression>
 """
+
 import datetime
+import logging
 from typing import Optional
 
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
@@ -34,8 +36,9 @@ from recidiviz.common.constants.state.state_supervision_sentence import (
 )
 from recidiviz.common.str_field_utils import parse_days_from_duration_pieces
 from recidiviz.ingest.direct.regions.us_tn.constants import (
-    CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES,
+    CLASSIFICATION_2026_VIOLENT_INFRACTION_TYPES,
     TOMIS_2_0_GO_LIVE_DATE,
+    TnInfractionType,
 )
 
 
@@ -171,10 +174,18 @@ def parse_incarceration_incident_is_violent(
     infraction_code: str, offense_class: str
 ) -> bool:
     """Returns whether TN's 2026 classification policy treats an incident as violent,
-    which requires a Class A incident whose infraction code is on the violent list."""
+    which requires a Class A incident whose infraction code is on the violent list.
+    Treats an infraction code TnInfractionType doesn't recognize as not violent,
+    rather than raising, since TN adds and recodes these with no warning to us."""
+    try:
+        infraction_type = TnInfractionType.from_raw_text(infraction_code)
+    except ValueError:
+        # TODO(TN-1892): configure better, louder error handling for this
+        logging.error("Could not parse infraction code: [%s]", infraction_code)
+        return False
     return (
         offense_class == "A"
-        and infraction_code in CLASSIFICATION_2026_VIOLENT_INFRACTION_CODES
+        and infraction_type in CLASSIFICATION_2026_VIOLENT_INFRACTION_TYPES
     )
 
 
