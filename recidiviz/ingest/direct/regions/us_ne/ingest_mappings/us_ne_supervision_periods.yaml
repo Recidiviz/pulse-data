@@ -58,6 +58,8 @@ output:
                   - Parole Officer Change # Recidiviz-made to indicate new periods from parole office changes
                 StateSupervisionPeriodAdmissionReason.ABSCONSION:
                   - ABSCOND
+                StateSupervisionPeriodAdmissionReason.RETURN_FROM_ABSCONSION:
+                  - RETURN FROM ABSCOND # Recidiviz-made to indicate someone left abscond status without parole ending
           termination_reason:
             $enum_mapping:
               $raw_text: endReason
@@ -68,6 +70,8 @@ output:
                 StateSupervisionPeriodTerminationReason.ABSCONSION:
                   - ABSCOND (ENDED SUERVISION) # This closes out the supervision period, only used when non NE case absconds
                   - ABSCOND # Recidiviz-made to indicate someone absconded from supervision
+                StateSupervisionPeriodTerminationReason.RETURN_FROM_ABSCONSION:
+                  - RETURN FROM ABSCOND # Recidiviz-made to indicate someone left abscond status without parole ending
                 StateSupervisionPeriodTerminationReason.VACATED:
                   - SENTENCE VACATED
                 StateSupervisionPeriodTerminationReason.DEATH:
