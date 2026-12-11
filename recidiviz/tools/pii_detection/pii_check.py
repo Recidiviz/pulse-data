@@ -123,7 +123,12 @@ Code Changes to Analyze:
 
 def parse_arguments(argv: List[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--head", required=True, help="Head commit SHA")
+    parser.add_argument(
+        "--head", required=True, help="Commit SHA of the pull request's branch tip"
+    )
+    parser.add_argument(
+        "--base", required=True, help="Commit SHA of the pull request's base branch"
+    )
     parser.add_argument("--pr", required=True, help="Pull Request number")
     return parser.parse_args(argv)
 
@@ -307,11 +312,13 @@ def update_pr_comment(
 
 def _get_changed_file_path_to_diff(base_ref: str, head_ref: str) -> dict[str, str]:
     """
-    Returns a dictionary mapping file paths to their diffs between the base and head references.
+    Returns a dictionary mapping each file that head_ref changed to its diff, counted
+    from the merge base of base_ref and head_ref. Commits that reached base_ref after
+    head_ref branched off are not in the diff.
     """
     try:
         changed_files = subprocess.check_output(  # nosec B603, B607
-            ["git", "diff", "--name-only", f"{base_ref}..{head_ref}"], text=True
+            ["git", "diff", "--name-only", f"{base_ref}...{head_ref}"], text=True
         ).splitlines()
     except subprocess.CalledProcessError as e:
         print(f"::error::Failed to get changed files: {e}")
@@ -321,7 +328,7 @@ def _get_changed_file_path_to_diff(base_ref: str, head_ref: str) -> dict[str, st
     for file_path in changed_files:
         try:
             diff = subprocess.check_output(  # nosec B603, B607
-                ["git", "diff", f"{base_ref}..{head_ref}", "--", file_path], text=True
+                ["git", "diff", f"{base_ref}...{head_ref}", "--", file_path], text=True
             )
             if diff.strip():
                 file_to_diff[file_path] = diff
@@ -460,9 +467,18 @@ def run_prompt_and_collect_findings(
     )
 
 
-def main(head: str, pr_number: str) -> int:
+def main(*, head: str, base: str, pr_number: str) -> int:
     """
     Main function to analyze code changes for PII and update the pull request with findings.
+    It scans only the changes on the pull request's branch since it branched off its
+    base, so a pull request stacked on another branch is not charged with that
+    branch's changes or with commits that reached main later.
+
+    Args:
+        head: The pull request's branch tip, not GitHub's merge commit. A merge commit
+            also contains every base commit up to the moment GitHub built it.
+        base: The tip of the pull request's base branch.
+        pr_number: The pull request to comment on.
     """
     credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"]
@@ -475,8 +491,7 @@ def main(head: str, pr_number: str) -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
     token = os.environ["GITHUB_TOKEN"]
 
-    base = "origin/main"
-    subprocess.check_call(["git", "fetch", "origin", "main"])  # nosec B603, B607
+    subprocess.check_call(["git", "fetch", "origin", base])  # nosec B603, B607
 
     changed_file_to_diff = _get_changed_file_path_to_diff(base, head)
     if not changed_file_to_diff:
@@ -538,4 +553,4 @@ Please manually review these files for potential PII."""
 
 if __name__ == "__main__":
     args = parse_arguments(sys.argv[1:])
-    sys.exit(main(args.head, args.pr))
+    sys.exit(main(head=args.head, base=args.base, pr_number=args.pr))

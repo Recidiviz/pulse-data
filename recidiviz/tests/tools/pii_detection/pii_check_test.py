@@ -1,6 +1,9 @@
 """
 Unit tests for the pii_check module, which analyzes code changes for potential PII.
 """
+import os
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -9,6 +12,7 @@ from recidiviz.tools.pii_detection.pii_check import (
     CONTEXT_LENGTH_ERROR_TEXT,
     FIND_PII_PROMPT,
     _backoff_seconds,
+    _get_changed_file_path_to_diff,
     _split_file_diff,
     build_markdown_comment,
     estimate_tokens_from_chars,
@@ -20,6 +24,34 @@ from recidiviz.tools.pii_detection.pii_check import (
 )
 
 _ENDPOINT = "https://us-central1-aiplatform.googleapis.com/v1/projects/recidiviz-456/locations/us-central1/endpoints/openapi/chat/completions"
+
+
+# Keeps a developer's own git config (commit signing, diff prefixes, hash length) out
+# of tests that run real git commands and compare their exact output.
+_GIT_ENV_WITHOUT_USER_CONFIG = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+
+def _commit_file(*, file_name: str, contents: str) -> None:
+    """Writes file_name with contents in the current directory and commits it."""
+    with open(file_name, "w", encoding="utf-8") as f:
+        f.write(contents)
+    subprocess.check_call(["git", "add", file_name])
+    subprocess.check_call(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            f"Add {file_name}",
+        ]
+    )
 
 
 def _chat_response(status_code: int, body: dict) -> MagicMock:
@@ -37,6 +69,40 @@ class TestPIICheck(unittest.TestCase):
 
     # Allow full diff visibility for debugging test failures
     maxDiff = None
+
+    def test_changed_files_leave_out_commits_that_reached_the_base_later(
+        self,
+    ) -> None:
+        """A pull request branched from main before main gained a new file. Only the
+        file the pull request added is scanned, not the file main gained later."""
+        self.addCleanup(os.chdir, os.getcwd())
+        with patch.dict(
+            os.environ, _GIT_ENV_WITHOUT_USER_CONFIG
+        ), tempfile.TemporaryDirectory() as repo_dir:
+            os.chdir(repo_dir)
+            subprocess.check_call(["git", "init", "--quiet", "--initial-branch=main"])
+            _commit_file(file_name="base.txt", contents="base\n")
+            subprocess.check_call(["git", "checkout", "--quiet", "-b", "feature"])
+            _commit_file(file_name="feature.txt", contents="added on the branch\n")
+            subprocess.check_call(["git", "checkout", "--quiet", "main"])
+            _commit_file(
+                file_name="later_on_main.txt", contents="added on main later\n"
+            )
+
+            self.assertEqual(
+                {
+                    "feature.txt": (
+                        "diff --git a/feature.txt b/feature.txt\n"
+                        "new file mode 100644\n"
+                        "index 0000000..815a4bf\n"
+                        "--- /dev/null\n"
+                        "+++ b/feature.txt\n"
+                        "@@ -0,0 +1 @@\n"
+                        "+added on the branch\n"
+                    ),
+                },
+                _get_changed_file_path_to_diff("main", "feature"),
+            )
 
     def test_extract_json_from_markdown(self) -> None:
         markdown_text = """
