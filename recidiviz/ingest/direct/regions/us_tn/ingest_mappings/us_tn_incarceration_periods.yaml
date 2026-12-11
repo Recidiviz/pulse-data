@@ -898,6 +898,9 @@ output:
                   - FAPR-PBD # MiCase code; crosswalks to legacy FAPR-REINS-P (modal match, some ambiguity)
                   - FAPR-PBD-T
                   - FAPR-PBD-P
+                  - FAPR-POPMG # MiCase combination, first seen in the 12/11/2026 file; no legacy rows
+                  - FAPR-POPMG-T
+                  - FAPR-POPMG-P
                   - FAPR-REINS
                   - FAPR-REINS-T
                   - FAPR-REINS-P
