@@ -39,7 +39,6 @@ from recidiviz.documents.extraction.models.llm_extractor_config import (
     LLMExtractorConfig,
 )
 from recidiviz.persistence.database.session import Session
-from recidiviz.utils.types import assert_type
 
 
 def sync_extractor_metadata(config: LLMExtractorConfig, session: Session) -> str:
@@ -98,29 +97,31 @@ def raise_on_attention_required_extraction_failures(
     session: Session,
 ) -> None:
     """Raises if |job_id| produced any attention-required failure — a terminal
-    failure that originated from an LLM request error — naming each failing
+    failure whose error_type is LLM_REQUEST_UNKNOWN_ERROR — naming each failing
     document and its result/error type.
     """
     terminal_failures = job_manager.get_terminal_failures_with_session(
         session, state_code=state_code, job_id=job_id
     )
-    # TODO(OBT-56097) we currently only raise on terminal failures that originated
-    # from an LLM request error (a non-null error_type), filtering out
-    # validation-originated terminal failures. Because we have a large volume of
-    # validation failures, including them would be too noisy.
+    # We only raise on unknown errors. Every other error type is too noisy to
+    # raise on individual documents.
     failures = [
-        failure for failure in terminal_failures if failure.error_type is not None
+        failure
+        for failure in terminal_failures
+        if failure.error_type
+        is LLMDocumentExtractionErrorType.LLM_REQUEST_UNKNOWN_ERROR
     ]
     if not failures:
         return
-    failure_details = ", ".join(
-        f"[{failure.document_contents_id}: {failure.result_type.value} "
-        f"({assert_type(failure.error_type, LLMDocumentExtractionErrorType).value}) "
-        f"[{assert_type(failure.error_message, str)}]]"
-        for failure in failures
-    )
+    failure_details = "\n".join(failure.display_error_message for failure in failures)
     raise ValueError(
-        f"Job [{job_id}] for state [{state_code.value}] produced "
-        f"[{len(failures)}] document failure(s) requiring attention: "
-        f"{failure_details}."
+        f"[{len(failures)}] documents failed with LLM_REQUEST_UNKNOWN_ERROR. "
+        f"Classify these errors by adding a clause to _error_type_for_exception in "
+        f"vertex_ai_sync_llm_client.py mapping it to a dedicated LLMRequestErrorType "
+        f"(and a LLMDocumentExtractionErrorType in error_type_for_request_error) so "
+        f"future occurrences no longer land here. If the documents should be "
+        f"re-extracted reset them for re-selection with:\n\t`python -m "
+        f"recidiviz.tools.documents.reset_extraction_job_documents --project-id "
+        f"<project> --state-code {state_code.value} --job-id {job_id} --error-types "
+        f"LLM_REQUEST_UNKNOWN_ERROR --dry-run True`.\n\nFailures:\n{failure_details}."
     )

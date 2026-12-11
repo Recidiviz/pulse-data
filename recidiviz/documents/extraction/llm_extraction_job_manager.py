@@ -367,6 +367,17 @@ class LLMExtractionJobDocumentTerminalFailure:
     """A human-readable description of the failure, or None for a
     validation-originated failure."""
 
+    @property
+    def display_error_message(self) -> str:
+        """Returns a formatted failure summary."""
+        error_type = self.error_type.value if self.error_type is not None else None
+        return (
+            f"{self.document_contents_id}:\n"
+            f"\tresult_type: {self.result_type.value}\n"
+            f"\terror_type: {error_type}\n"
+            f"\terror_message: {self.error_message}"
+        )
+
     def __attrs_post_init__(self) -> None:
         if (self.error_type is None) != (self.error_message is None):
             raise ValueError(

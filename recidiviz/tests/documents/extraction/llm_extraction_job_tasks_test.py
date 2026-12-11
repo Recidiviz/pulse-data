@@ -53,9 +53,9 @@ class RaiseOnAttentionRequiredExtractionFailuresTest(unittest.TestCase):
     def test_no_terminal_failures_does_not_raise(self) -> None:
         self._call_with_terminal_failures([])
 
-    def test_only_validation_originated_failures_does_not_raise(self) -> None:
-        # Validation-originated terminal failures carry no error_type, so they are
-        # filtered out and do not require our attention.
+    def test_non_unknown_failures_do_not_raise(self) -> None:
+        # Only unknown errors are attention-required. Validation-originated failures
+        # (no error_type) and every known LLM request error are expected noise.
         self._call_with_terminal_failures(
             [
                 LLMExtractionJobDocumentTerminalFailure(
@@ -64,34 +64,46 @@ class RaiseOnAttentionRequiredExtractionFailuresTest(unittest.TestCase):
                     error_type=None,
                     error_message=None,
                 ),
+                LLMExtractionJobDocumentTerminalFailure(
+                    document_contents_id="doc_rate_limited",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_RATE_LIMITED,
+                    error_message="rate limited",
+                ),
+                LLMExtractionJobDocumentTerminalFailure(
+                    document_contents_id="doc_content_filtered",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_CONTENT_FILTERED,
+                    error_message="content filtered",
+                ),
             ]
         )
 
-    def test_request_error_failures_raise_naming_only_those(self) -> None:
-        # A validation-originated failure is mixed in but must be excluded from the
-        # raised message; only the two request-error failures are attention-required.
+    def test_unknown_error_failures_raise_naming_only_those(self) -> None:
+        # A rate-limited and a validation failure are mixed in but must be excluded
+        # from the raised message; only the unknown-error failure is attention-required.
         with self.assertRaisesRegex(
             ValueError,
-            r"^Job \[job-123\] for state \[US_XX\] produced \[2\] document "
-            r"failure\(s\) requiring attention: "
-            r"\[doc_exhausted: DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED "
-            r"\(LLM_REQUEST_RATE_LIMITED\) \[rate limited\]\], "
-            r"\[doc_permanent: DOCUMENT_LEVEL_FAILURE_PERMANENT "
-            r"\(LLM_REQUEST_CONTENT_FILTERED\) \[content filtered\]\]\.$",
+            r"(?s)^\[1\] documents failed with LLM_REQUEST_UNKNOWN_ERROR\. .* "
+            r"--job-id job-123 --error-types LLM_REQUEST_UNKNOWN_ERROR --dry-run "
+            r"True`\.\n\nFailures:\ndoc_unknown:\n"
+            r"\tresult_type: DOCUMENT_LEVEL_FAILURE_PERMANENT\n"
+            r"\terror_type: LLM_REQUEST_UNKNOWN_ERROR\n"
+            r"\terror_message: something went wrong\.$",
         ):
             self._call_with_terminal_failures(
                 [
                     LLMExtractionJobDocumentTerminalFailure(
-                        document_contents_id="doc_exhausted",
+                        document_contents_id="doc_unknown",
+                        result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                        error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_UNKNOWN_ERROR,
+                        error_message="something went wrong",
+                    ),
+                    LLMExtractionJobDocumentTerminalFailure(
+                        document_contents_id="doc_rate_limited",
                         result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
                         error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_RATE_LIMITED,
                         error_message="rate limited",
-                    ),
-                    LLMExtractionJobDocumentTerminalFailure(
-                        document_contents_id="doc_permanent",
-                        result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
-                        error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_CONTENT_FILTERED,
-                        error_message="content filtered",
                     ),
                     LLMExtractionJobDocumentTerminalFailure(
                         document_contents_id="doc_validation",
