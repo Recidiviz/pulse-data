@@ -150,6 +150,7 @@ def action_create() -> None:
                     storage_mode=TaskLogsRetentionConfig.TaskLogsStorageMode.CLOUD_LOGGING_AND_CLOUD_STORAGE
                 )
             ),
+            encryption_config=orchestration.config.encryption_config,
         ),
     )
 
