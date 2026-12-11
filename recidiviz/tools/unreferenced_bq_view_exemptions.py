@@ -329,6 +329,14 @@ PERMANENT_UNREFERENCED_ADDRESSES_TO_KEEP: dict[BigQueryAddress, str] = {
         "Looker views come in follow-up PRs. "
         "(Ajith Sakharia, 2026-11-17)"
     ),
+    BigQueryAddress.from_str(
+        "segment_events.all_parole_board_public_calendar_site_segment_events"
+    ): (
+        "Union view for Parole Board public calendar site segment events. The site "
+        "sends page views only, which all_segment_pages holds, so this view stays "
+        "empty unless the site starts sending events. "
+        "(Ajith Sakharia, 2026-12-07)"
+    ),
     BigQueryAddress.from_str("segment_events.all_pathways_segment_events"): (
         "Union view for pathways segment events. Kept for potential future use. "
         "(Mayuka Sarukkai, 2025-01-06)"

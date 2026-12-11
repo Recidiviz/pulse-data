@@ -30,6 +30,7 @@ from recidiviz.calculator.query.state.dataset_config import (
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
     PULSE_DASHBOARD_SEGMENT_DATASET,
     SENDGRID_EMAIL_DATA_DATASET,
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET,
 )
 from recidiviz.common.constants.states import StateCode
 from recidiviz.validation.views.dataset_config import (
@@ -96,6 +97,10 @@ EXTERNALLY_MANAGED_DATASETS_TO_DESCRIPTIONS = {
     ),
     PULSE_DASHBOARD_SEGMENT_DATASET: (
         "Stores events logged from pulse-dashboard via Segment."
+    ),
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET: (
+        "Stores page views logged from Colorado's public Parole Board calendar site "
+        "via Segment."
     ),
     SENDGRID_EMAIL_DATA_DATASET: (
         "Stores the output of email activity data from Sendgrid."

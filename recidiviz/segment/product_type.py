@@ -41,6 +41,14 @@ PUBLIC_PATHWAYS_HOST_TO_STATE_CODE: dict[str, StateCode] = {
     "dashboards.doccs.ny.gov": StateCode.US_NY,
 }
 
+# Every host Colorado's public Parole Board calendar site counts page views on. The
+# site's Firebase host (us-co-pb-public-calendar-prod.web.app) is left out because
+# the calendar's data doesn't load there in production, so a page view on it is not a
+# visit to the calendar.
+PAROLE_BOARD_PUBLIC_CALENDAR_SITE_HOST_TO_STATE_CODE: dict[str, StateCode] = {
+    "us-co-pb-public-calendar.recidiviz.org": StateCode.US_CO,
+}
+
 PAROLE_BOARD_PAGE_TYPE_DOCKET = "DOCKET"
 PAROLE_BOARD_PAGE_TYPE_CASE_PROFILE = "CASE_PROFILE"
 PAROLE_BOARD_PAGE_TYPE_RESIDENTS = "RESIDENTS"
@@ -67,28 +75,44 @@ def parole_board_page_type_query_fragment(
     return f"CASE {when_clauses} END"
 
 
-PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN = String(
+PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN = String(
     name="anonymous_id",
     description="Segment's per-browser identifier for an unauthenticated visitor. Only "
-    "populated for public pathways dashboard events, where it is the only way to count "
-    "distinct visitors.",
+    "populated for events from public access products, where it is the only way to "
+    "count distinct visitors.",
     mode="NULLABLE",
 )
 
 
-def public_pathways_state_code_from_host_query_fragment(
+def public_access_state_code_from_host_query_fragment(
+    product_types: list["ProductType"],
     context_page_url_col_name: str = "context_page_url",
 ) -> str:
-    """Returns a SQL expression for the state code of a public pathways event, looked
-    up from the host in its page URL via PUBLIC_PATHWAYS_HOST_TO_STATE_CODE. Hosts with
-    no entry produce NULL.
+    """Returns a SQL expression for the state code of an event from the given public
+    access products, looked up from the host in its page URL. Hosts that none of the
+    products is served from produce NULL.
     """
+    host_to_state_code = {
+        host: state_code
+        for product_type in product_types
+        for host, state_code in product_type.public_access_host_to_state_code.items()
+    }
     when_clauses = " ".join(
         f"WHEN '{host}' THEN '{state_code.value}'"
-        for host, state_code in sorted(PUBLIC_PATHWAYS_HOST_TO_STATE_CODE.items())
+        for host, state_code in sorted(host_to_state_code.items())
     )
     # RTRIM strips the trailing root dot some browsers include in the host.
     return f"CASE RTRIM(NET.HOST({context_page_url_col_name}), '.') {when_clauses} END"
+
+
+def _url_bases_for_hosts(hosts: list[str]) -> list[str]:
+    """Returns the base URL of each host, with and without the trailing root dot some
+    browsers include in the fully qualified host (e.g. "dashboards.doccs.ny.gov.")."""
+    return [
+        url_base
+        for host in hosts
+        for url_base in (f"https://{host}", f"https://{host}.")
+    ]
 
 
 class ProductType(Enum):
@@ -114,6 +138,7 @@ class ProductType(Enum):
     MILESTONES = "MILESTONES"
     PAROLE_BOARD = "PAROLE_BOARD"
     PAROLE_BOARD_PUBLIC_CALENDAR = "PAROLE_BOARD_PUBLIC_CALENDAR"
+    PAROLE_BOARD_PUBLIC_CALENDAR_SITE = "PAROLE_BOARD_PUBLIC_CALENDAR_SITE"
     PATHWAYS = "PATHWAYS"
     PUBLIC_PATHWAYS = "PUBLIC_PATHWAYS"
     PSI_CASE_INSIGHTS = "PSI_CASE_INSIGHTS"
@@ -135,7 +160,10 @@ class ProductType(Enum):
         """Returns the base URLs this product type is served from. Most products
         have a single host; the JII opportunities app is served from multiple
         vendor-hosted tablet domains in addition to its web app, and public pathways
-        is also served from state partner domains."""
+        is also served from state partner domains. PAROLE_BOARD_PUBLIC_CALENDAR is the
+        calendar's editing tool inside the staff dashboard, while
+        PAROLE_BOARD_PUBLIC_CALENDAR_SITE is the public site that shows what the
+        editors publish, on its own host."""
         if self is ProductType.CASE_PLANNING_ASSISTANT:
             return ["https://plan.recidiviz.org"]
         if self is ProductType.JII_OPPORTUNITIES_APP:
@@ -145,15 +173,19 @@ class ProductType(Enum):
             ]
         if self is ProductType.MEETINGS:
             return ["https://meet.recidiviz.org"]
-        if self is ProductType.PUBLIC_PATHWAYS:
-            return [
-                url_base
-                for host in PUBLIC_PATHWAYS_HOST_TO_STATE_CODE
-                # Some browsers report the fully qualified host with its trailing
-                # root dot (e.g. "dashboards.doccs.ny.gov.").
-                for url_base in (f"https://{host}", f"https://{host}.")
-            ]
+        if self.is_public_access:
+            return _url_bases_for_hosts(list(self.public_access_host_to_state_code))
         return ["https://dashboard.recidiviz.org"]
+
+    @property
+    def public_access_host_to_state_code(self) -> dict[str, StateCode]:
+        """Returns every host this public access product is served from, mapped to the
+        state each host serves. Products that require a login have no such hosts."""
+        if self is ProductType.PUBLIC_PATHWAYS:
+            return PUBLIC_PATHWAYS_HOST_TO_STATE_CODE
+        if self is ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE:
+            return PAROLE_BOARD_PUBLIC_CALENDAR_SITE_HOST_TO_STATE_CODE
+        return {}
 
     @property
     def pretty_name(self) -> str:
@@ -181,6 +213,7 @@ class ProductType(Enum):
             ProductType.MILESTONES,
             ProductType.PAROLE_BOARD,
             ProductType.PAROLE_BOARD_PUBLIC_CALENDAR,
+            ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE,
             ProductType.PATHWAYS,
             ProductType.PUBLIC_PATHWAYS,
             ProductType.PSI_CASE_INSIGHTS,
@@ -266,7 +299,10 @@ class ProductType(Enum):
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'://[^/]+/parole/public-calendar')"
         elif self == ProductType.PATHWAYS:
             path_filter = f"REGEXP_CONTAINS({context_page_url_col_name}, r'/system')"
-        elif self == ProductType.PUBLIC_PATHWAYS:
+        elif self in (
+            ProductType.PUBLIC_PATHWAYS,
+            ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE,
+        ):
             # No additional path filtering needed - just the url_base check
             return url_base_check
         elif self == ProductType.PSI_CASE_INSIGHTS:
@@ -348,8 +384,8 @@ class ProductType(Enum):
                     mode="NULLABLE",
                 )
             ]
-        if self is ProductType.PUBLIC_PATHWAYS:
-            return [PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN]
+        if self.is_public_access:
+            return [PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN]
         return []
 
     @property
@@ -519,7 +555,10 @@ class ProductType(Enum):
     def is_public_access(self) -> bool:
         """Returns True if this product type is accessible without authentication
         (i.e., no auth0 routes or feature variants are required to access it)."""
-        return self == ProductType.PUBLIC_PATHWAYS
+        return self in (
+            ProductType.PUBLIC_PATHWAYS,
+            ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE,
+        )
 
     @property
     def is_jii_product(self) -> bool:

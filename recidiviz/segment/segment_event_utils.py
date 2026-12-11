@@ -35,10 +35,11 @@ from recidiviz.calculator.query.state.dataset_config import (
     MEETINGS_APP_SEGMENT_DATASET,
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
     PULSE_DASHBOARD_SEGMENT_DATASET,
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET,
 )
 from recidiviz.segment.product_type import (
     ProductType,
-    public_pathways_state_code_from_host_query_fragment,
+    public_access_state_code_from_host_query_fragment,
 )
 from recidiviz.source_tables.externally_managed.collect_externally_managed_source_table_configs import (
     build_source_table_repository_for_externally_managed_tables,
@@ -57,6 +58,7 @@ SEGMENT_FRONTEND_TRACKING_DATASETS = [
     JII_FRONTEND_PROD_SEGMENT_DATASET,
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
     MEETINGS_APP_SEGMENT_DATASET,
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET,
 ]
 
 
@@ -422,8 +424,8 @@ def build_segment_event_view_query_template(
             # Public visitors are unauthenticated, so neither the staff nor the person
             # join can supply a state; the host the page was served from does instead.
             state_code_select = (
-                public_pathways_state_code_from_host_query_fragment(
-                    "events.context_page_url"
+                public_access_state_code_from_host_query_fragment(
+                    relevant_product_types, "events.context_page_url"
                 )
                 + " AS state_code"
             )

@@ -18,7 +18,11 @@
 import re
 import unittest
 
-from recidiviz.segment.product_type import REENTRY_ASSESSMENT_PATH, ProductType
+from recidiviz.segment.product_type import (
+    REENTRY_ASSESSMENT_PATH,
+    ProductType,
+    public_access_state_code_from_host_query_fragment,
+)
 
 
 class ProductTypeTest(unittest.TestCase):
@@ -106,6 +110,54 @@ class ProductTypeTest(unittest.TestCase):
                 "https://dashboards.doccs.ny.gov.",
             ],
             ProductType.PUBLIC_PATHWAYS.url_bases,
+        )
+
+    def test_parole_board_public_calendar_site_is_public_and_on_its_own_host(
+        self,
+    ) -> None:
+        site = ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE
+        self.assertTrue(site.is_public_access)
+        self.assertFalse(ProductType.PAROLE_BOARD_PUBLIC_CALENDAR.is_public_access)
+        self.assertEqual(
+            [
+                "https://us-co-pb-public-calendar.recidiviz.org",
+                "https://us-co-pb-public-calendar.recidiviz.org.",
+            ],
+            site.url_bases,
+        )
+        self.assertEqual("(TRUE)", site.get_auth_filter_query_fragment())
+        self.assertEqual("(TRUE)", site.get_product_roster_filter_query_fragment())
+
+    def test_every_public_access_product_maps_its_hosts_to_a_state(self) -> None:
+        for product_type in ProductType:
+            hosts = product_type.public_access_host_to_state_code
+            if product_type.is_public_access:
+                self.assertTrue(hosts, product_type)
+            else:
+                self.assertEqual({}, hosts, product_type)
+
+    def test_public_access_state_code_fragment_covers_only_the_given_products(
+        self,
+    ) -> None:
+        self.assertEqual(
+            "CASE RTRIM(NET.HOST(context_page_url), '.') "
+            "WHEN 'us-co-pb-public-calendar.recidiviz.org' THEN 'US_CO' END",
+            public_access_state_code_from_host_query_fragment(
+                [ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE]
+            ),
+        )
+        self.assertEqual(
+            "CASE RTRIM(NET.HOST(url), '.') "
+            "WHEN 'dashboards.doccs.ny.gov' THEN 'US_NY' "
+            "WHEN 'pathways.recidiviz.org' THEN 'US_NY' "
+            "WHEN 'us-co-pb-public-calendar.recidiviz.org' THEN 'US_CO' END",
+            public_access_state_code_from_host_query_fragment(
+                [
+                    ProductType.PUBLIC_PATHWAYS,
+                    ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE,
+                ],
+                "url",
+            ),
         )
 
     def test_url_base_filter_matches_all_hosts(self) -> None:

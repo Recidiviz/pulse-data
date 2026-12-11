@@ -18,8 +18,9 @@
 along with the product type associated with each page. Also includes native-app
 "screen" tracking events (Segment's `screens` table) for products with no notion of a
 page URL, with the screen name mapped to `context_page_path`. Anonymous page views of
-the public pathways dashboard have no user_id or email_address; they are attributed to
-a state by host and carry the visitor's Segment anonymous_id instead."""
+public access products (the public pathways dashboard and Colorado's public Parole
+Board calendar site) have no user_id or email_address; they are attributed to a state
+by host and carry the visitor's Segment anonymous_id instead."""
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
@@ -30,9 +31,10 @@ from recidiviz.calculator.query.state.dataset_config import (
     MEETINGS_APP_SEGMENT_DATASET,
     PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
     PULSE_DASHBOARD_SEGMENT_DATASET,
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET,
 )
 from recidiviz.segment.product_type import (
-    PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN,
+    PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN,
     ProductType,
 )
 from recidiviz.segment.segment_event_utils import (
@@ -51,7 +53,7 @@ _NULL_UTM_COLS_SNIPPET = ", ".join(
 )
 
 _NULL_ANONYMOUS_ID_SNIPPET = (
-    f"CAST(NULL AS STRING) AS {PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN.name}"
+    f"CAST(NULL AS STRING) AS {PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN.name}"
 )
 
 _DATASETS_WITH_UTM_COLS = [PULSE_DASHBOARD_SEGMENT_DATASET]
@@ -69,9 +71,13 @@ _MEETINGS_SCREENS_DATASETS = [
     MEETINGS_APP_SEGMENT_DATASET,
 ]
 
-_PUBLIC_PAGES_DATASETS = [
-    PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET,
-]
+# Each public access product writes its page views to a Segment source of its own.
+_PUBLIC_PAGES_DATASET_TO_PRODUCT_TYPE = {
+    PUBLIC_PATHWAYS_PRODUCTION_SEGMENT_DATASET: ProductType.PUBLIC_PATHWAYS,
+    US_CO_PB_PUBLIC_CALENDAR_PRODUCTION_SEGMENT_DATASET: (
+        ProductType.PAROLE_BOARD_PUBLIC_CALENDAR_SITE
+    ),
+}
 
 event_schema = {col.name: col for col in segment_event_schema()}
 _SCHEMA = [
@@ -104,7 +110,7 @@ _SCHEMA = [
         description="The utm_term query parameter in the URL that led to this pageview.",
         mode="NULLABLE",
     ),
-    PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN,
+    PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN,
 ]
 
 
@@ -144,19 +150,20 @@ def _get_jii_pages_query(dataset: str) -> str:
     )
 
 
-def _get_public_pages_query(dataset: str) -> str:
-    """Returns page views of the public pathways dashboard, keeping anonymous visitors
-    and attributing each view to a state by the host it was served from, using
-    PUBLIC_PATHWAYS_HOST_TO_STATE_CODE.
+def _get_public_pages_query(dataset: str, product_type: ProductType) -> str:
+    """Returns page views of the public access product that writes to the given
+    dataset, keeping anonymous visitors and attributing each view to a state by the
+    host it was served from. Page views on a host the product doesn't list in its
+    url_bases are dropped.
     """
-    # Scoping relevant_product_types to public pathways makes the template derive
-    # state_code from the host. product_type still comes from the URL, as for every
-    # other pages source.
+    # Scoping relevant_product_types to a public access product makes the template
+    # derive state_code from the host. product_type still comes from the URL, as for
+    # every other pages source.
     base_query = build_segment_event_view_query_template(
         segment_table_sql_source=BigQueryAddress(dataset_id=dataset, table_id="pages"),
         segment_table_jii_pseudonymized_id_columns=[],
-        additional_attribute_cols=[PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN.name],
-        relevant_product_types=[ProductType.PUBLIC_PATHWAYS],
+        additional_attribute_cols=[PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN.name],
+        relevant_product_types=[product_type],
         has_user_id=False,
     )
     # Select columns explicitly to guarantee this branch's column order matches the
@@ -172,9 +179,9 @@ def _get_public_pages_query(dataset: str) -> str:
         context_page_url,
         product_type,
         {_NULL_UTM_COLS_SNIPPET},
-        {PUBLIC_PATHWAYS_ANONYMOUS_ID_COLUMN.name}
+        {PUBLIC_ACCESS_ANONYMOUS_ID_COLUMN.name}
     FROM ({base_query})
-    WHERE {ProductType.PUBLIC_PATHWAYS.url_base_filter()}
+    WHERE {product_type.url_base_filter()}
     """
 
 
@@ -229,7 +236,10 @@ ALL_SEGMENT_PAGES_VIEW_BUILDER = SimpleBigQueryViewBuilder(
             _get_meetings_screens_query(dataset)
             for dataset in _MEETINGS_SCREENS_DATASETS
         ]
-        + [_get_public_pages_query(dataset) for dataset in _PUBLIC_PAGES_DATASETS]
+        + [
+            _get_public_pages_query(dataset, product_type)
+            for dataset, product_type in _PUBLIC_PAGES_DATASET_TO_PRODUCT_TYPE.items()
+        ]
     ),
     view_id=_VIEW_ID,
     description=__doc__,
