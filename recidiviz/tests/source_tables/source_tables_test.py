@@ -102,7 +102,7 @@ COMMON_VESTIGES = [
     # Raw crawl table read by no view yet; TODO(OBT-55695) removes it when the
     # reviewable lines view lands.
     "github_api_raw.files",
-    # TODO(OBT-55694) The review facts will read this.
+    # TODO(OBT-57803) The inline review comment view will read this.
     "github_api_raw.review_comments",
     # Run log of the github-metrics-crawl job. Only the
     # github_metrics_crawl_freshness_check scheduled query reads it, never a

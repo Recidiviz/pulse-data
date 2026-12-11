@@ -237,6 +237,9 @@ from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_review_requests import (
+    PR_REVIEW_REQUESTS_VIEW_BUILDER,
+)
 from recidiviz.monitoring.eng_metrics.pr_stage_times import PR_STAGE_TIMES_VIEW_BUILDER
 from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
     PR_STATE_INTERVALS_VIEW_BUILDER,
@@ -451,6 +454,7 @@ def state_agnostic_deployed_views_without_state_code_column(
         # no state.
         PR_FIRST_FEEDBACK_VIEW_BUILDER.address,
         PR_LATEST_CRAWL_VIEW_BUILDER.address,
+        PR_REVIEW_REQUESTS_VIEW_BUILDER.address,
         PR_STATE_INTERVALS_VIEW_BUILDER.address,
         PR_STAGE_TIMES_VIEW_BUILDER.address,
         # These views calculate cross-state metrics for orgwide impact tracking

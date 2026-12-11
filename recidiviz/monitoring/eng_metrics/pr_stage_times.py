@@ -71,6 +71,7 @@ from recidiviz.monitoring.eng_metrics.dataset_config import (
 from recidiviz.monitoring.eng_metrics.exclusions import (
     PRAuthorKind,
     author_kind_sql,
+    is_known_pr_author_sql,
     sql_string_list,
 )
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
@@ -140,14 +141,6 @@ _PR_ALIAS = "pr"
 # counts as the branch's creation. branch_created_at is for comparison only, so
 # the slack does not affect any duration.
 _BRANCH_CREATE_DELIVERY_LAG_MINUTES = 5
-
-
-def _is_not_pr_author_sql(*, login: str, pr_author_login: str) -> str:
-    """Returns a SQL condition that is false only when login and pr_author_login
-    are both non-null and equal. A null login is a deleted account, so a review
-    from a deleted account counts even when the PR author is also deleted.
-    """
-    return f"({login} IS NULL OR {pr_author_login} IS NULL OR {login} != {pr_author_login})"
 
 
 def _interval_hours_sql(
@@ -307,7 +300,7 @@ first_feedback AS (
             OR feedback.feedback_at < {_INTERVALS_CTE}.{INTERVAL_END_EXCLUSIVE_COLUMN}
         )
         AND ({author_kind_sql("feedback.feedback_login", "feedback.feedback_type")}) = '{PRAuthorKind.HUMAN.value}'
-        AND {_is_not_pr_author_sql(login="feedback.feedback_login", pr_author_login="feedback.pr_author_login")}
+        AND NOT {is_known_pr_author_sql(login="feedback.feedback_login", pr_author_login="feedback.pr_author_login")}
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY feedback.repository_full_name, feedback.pr_number
         ORDER BY feedback.feedback_at, feedback.kind_rank, feedback.feedback_login
@@ -365,7 +358,7 @@ first_approvals AS (
         AND reviews.submitted_at >= first_feedback.first_feedback_at
         AND (prs.merged_at IS NULL OR reviews.submitted_at <= prs.merged_at)
         AND ({author_kind_sql("reviews.author_login", "reviews.author_type")}) = '{PRAuthorKind.HUMAN.value}'
-        AND {_is_not_pr_author_sql(login="reviews.author_login", pr_author_login="prs.author_login")}
+        AND NOT {is_known_pr_author_sql(login="reviews.author_login", pr_author_login="prs.author_login")}
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY reviews.repository_full_name, reviews.pr_number
         ORDER BY reviews.submitted_at, reviews.review_id

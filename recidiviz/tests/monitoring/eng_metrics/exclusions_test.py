@@ -13,8 +13,12 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Tests for the author_kind_sql helper in exclusions.py."""
-from recidiviz.monitoring.eng_metrics.exclusions import PRAuthorKind, author_kind_sql
+"""Tests for the SQL helpers in exclusions.py."""
+from recidiviz.monitoring.eng_metrics.exclusions import (
+    PRAuthorKind,
+    author_kind_sql,
+    is_known_pr_author_sql,
+)
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
 )
@@ -97,6 +101,55 @@ FROM UNNEST([
                     "login": None,
                     "author_type": "User",
                     "author_kind": PRAuthorKind.HUMAN.value,
+                },
+            ],
+        )
+
+
+class IsKnownPrAuthorSqlTest(BigQueryEmulatorTestCase):
+    """Tests for is_known_pr_author_sql."""
+
+    def test_is_known_pr_author_sql(self) -> None:
+        self.run_query_test(
+            query_str=f"""
+SELECT
+    login,
+    pr_author_login,
+    {is_known_pr_author_sql(login="login", pr_author_login="pr_author_login")} AS is_known_pr_author
+FROM UNNEST([
+    STRUCT('alice' AS login, 'alice' AS pr_author_login),
+    STRUCT('alice', 'bob'),
+    STRUCT(CAST(NULL AS STRING), 'alice'),
+    STRUCT('alice', CAST(NULL AS STRING)),
+    STRUCT(CAST(NULL AS STRING), CAST(NULL AS STRING))
+])
+""",
+            expected_result=[
+                {
+                    "login": "alice",
+                    "pr_author_login": "alice",
+                    "is_known_pr_author": True,
+                },
+                {
+                    "login": "alice",
+                    "pr_author_login": "bob",
+                    "is_known_pr_author": False,
+                },
+                # A deleted account is never the PR author.
+                {
+                    "login": None,
+                    "pr_author_login": "alice",
+                    "is_known_pr_author": False,
+                },
+                {
+                    "login": "alice",
+                    "pr_author_login": None,
+                    "is_known_pr_author": False,
+                },
+                {
+                    "login": None,
+                    "pr_author_login": None,
+                    "is_known_pr_author": False,
                 },
             ],
         )

@@ -19,7 +19,8 @@
 The GitHub org webhook covers every repo in the org, including forks, prototypes,
 and the public mirrors, so the views only count repos listed here.
 
-Each PR author is labeled with a PRAuthorKind by author_kind_sql.
+Each PR author is labeled with a PRAuthorKind by author_kind_sql, and
+is_known_pr_author_sql tells the PR author apart from a reviewer or commenter.
 """
 
 from enum import Enum
@@ -101,3 +102,12 @@ def author_kind_sql(login_expr: str, type_expr: str) -> str:
         AND IFNULL({login_expr}, '') NOT IN ({sql_string_list(EXCLUDED_FEEDBACK_LOGINS)}) THEN '{PRAuthorKind.HUMAN.value}'
     ELSE '{PRAuthorKind.AUTOMATION.value}'
 END"""
+
+
+def is_known_pr_author_sql(*, login: str, pr_author_login: str) -> str:
+    """Returns a SQL condition that is true when the row's login provably belongs
+    to the PR author, so callers can filter the author's own reviews and comments
+    out of review metrics with NOT. It is true only when login and pr_author_login
+    are both non-null and equal, so a deleted account is never the PR author.
+    """
+    return f"({login} IS NOT NULL AND {pr_author_login} IS NOT NULL AND {login} = {pr_author_login})"
