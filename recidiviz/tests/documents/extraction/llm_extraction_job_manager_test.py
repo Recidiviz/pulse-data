@@ -1262,6 +1262,109 @@ class LLMExtractionJobManagerTest(unittest.TestCase):
                 ),
             )
 
+    def test_get_llm_processed_counts_by_result_type(self) -> None:
+        # Counts cover the LLM-processed result types: success, permanent, transient,
+        # and retries-exhausted. doc_unmarked has no result row (modeling a
+        # stale/skipped doc), so it is absent from the counts entirely.
+        documents = [
+            "doc_success_a",
+            "doc_success_b",
+            "doc_permanent",
+            "doc_transient",
+            "doc_exhausted",
+            "doc_unmarked",
+        ]
+        self._record_eligible(documents)
+        job = self.manager.create_job(
+            state_code=_STATE,
+            extractor_version_id=_EXTRACTOR_VERSION,
+            document_contents_ids=documents,
+        )
+        self.manager.mark_job_started(state_code=_STATE, job_id=job.job_id)
+        self.manager.set_job_document_results(
+            state_code=_STATE,
+            results=[
+                _success_result(
+                    job_id=job.job_id, document_contents_id="doc_success_a"
+                ),
+                _success_result(
+                    job_id=job.job_id, document_contents_id="doc_success_b"
+                ),
+                _failure_result(
+                    job_id=job.job_id,
+                    document_contents_id="doc_permanent",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_CONTENT_FILTERED,
+                ),
+                _failure_result(
+                    job_id=job.job_id,
+                    document_contents_id="doc_transient",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_TRANSIENT,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_TIMEOUT,
+                ),
+                _failure_result(
+                    job_id=job.job_id,
+                    document_contents_id="doc_exhausted",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_RATE_LIMITED,
+                ),
+            ],
+        )
+
+        with SessionFactory.using_database(self.database_key) as session:
+            self.assertEqual(
+                {
+                    LLMExtractionJobDocumentResultType.SUCCESS: 2,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT: 1,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_TRANSIENT: 1,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED: 1,
+                },
+                self.manager.get_llm_processed_counts_by_result_type_with_session(
+                    session, state_code=_STATE, job_id=job.job_id
+                ),
+            )
+
+    def test_llm_processed_counts_scoped_to_job(self) -> None:
+        # A failure under a different job does not count toward this job's counts.
+        self._record_eligible(["doc1", "doc2"])
+        other_job = self.manager.create_job(
+            state_code=_STATE,
+            extractor_version_id=_EXTRACTOR_VERSION,
+            document_contents_ids=["doc1"],
+        )
+        self.manager.mark_job_started(state_code=_STATE, job_id=other_job.job_id)
+        self.manager.set_job_document_results(
+            state_code=_STATE,
+            results=[
+                _failure_result(
+                    job_id=other_job.job_id,
+                    document_contents_id="doc1",
+                    result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                    error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_CONTENT_FILTERED,
+                )
+            ],
+        )
+        self.manager.mark_job_completed(state_code=_STATE, job_id=other_job.job_id)
+
+        job = self.manager.create_job(
+            state_code=_STATE,
+            extractor_version_id=_EXTRACTOR_VERSION,
+            document_contents_ids=["doc2"],
+        )
+        self.manager.mark_job_started(state_code=_STATE, job_id=job.job_id)
+        self.manager.set_job_document_results(
+            state_code=_STATE,
+            results=[_success_result(job_id=job.job_id, document_contents_id="doc2")],
+        )
+
+        with SessionFactory.using_database(self.database_key) as session:
+            self.assertEqual(
+                {LLMExtractionJobDocumentResultType.SUCCESS: 1},
+                self.manager.get_llm_processed_counts_by_result_type_with_session(
+                    session, state_code=_STATE, job_id=job.job_id
+                ),
+            )
+
     def test_mark_job_failed(self) -> None:
         self._record_eligible(["doc1"])
         job = self.manager.create_job(

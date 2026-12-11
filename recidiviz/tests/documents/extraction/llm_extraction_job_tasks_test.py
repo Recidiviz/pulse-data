@@ -33,21 +33,41 @@ from recidiviz.documents.extraction.llm_extraction_job_tasks import (
 
 _STATE = StateCode.US_XX
 _JOB_ID = "job-123"
+_SUCCESS = LLMExtractionJobDocumentResultType.SUCCESS
+_PERMANENT = LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT
+
+# Processed counts well below both thresholds, so only the unknown-error check can
+# raise when a test passes this (20 processed, 0 failed).
+_NO_ALERT_COUNTS = {_SUCCESS: 20}
 
 
 class RaiseOnAttentionRequiredExtractionFailuresTest(unittest.TestCase):
     """Tests for raise_on_attention_required_extraction_failures."""
 
-    def _call_with_terminal_failures(
-        self, terminal_failures: list[LLMExtractionJobDocumentTerminalFailure]
+    def _call(
+        self,
+        *,
+        terminal_failures: list[LLMExtractionJobDocumentTerminalFailure],
+        llm_processed_counts: dict[LLMExtractionJobDocumentResultType, int],
     ) -> None:
         job_manager = MagicMock()
         job_manager.get_terminal_failures_with_session.return_value = terminal_failures
+        job_manager.get_llm_processed_counts_by_result_type_with_session.return_value = (
+            llm_processed_counts
+        )
         raise_on_attention_required_extraction_failures(
             state_code=_STATE,
             job_id=_JOB_ID,
             job_manager=job_manager,
             session=MagicMock(),
+        )
+
+    def _call_with_terminal_failures(
+        self, terminal_failures: list[LLMExtractionJobDocumentTerminalFailure]
+    ) -> None:
+        self._call(
+            terminal_failures=terminal_failures,
+            llm_processed_counts=_NO_ALERT_COUNTS,
         )
 
     def test_no_terminal_failures_does_not_raise(self) -> None:
@@ -112,4 +132,55 @@ class RaiseOnAttentionRequiredExtractionFailuresTest(unittest.TestCase):
                         error_message=None,
                     ),
                 ]
+            )
+
+    def test_high_failure_fraction_raises(self) -> None:
+        # 15 of 20 processed documents failed (75% >= 40% on >= 20 processed), so the
+        # run is surfaced as a whole-run failure even with no unknown-error documents.
+        # The breakdown is ordered by result-type value.
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Job \[job-123\] for state \[US_XX\] requires attention\. \[15\] of "
+            r"\[20\] LLM-processed documents failed \(\[75%\] >= \[40%\]\): "
+            r"DOCUMENT_LEVEL_FAILURE_PERMANENT: \[15\], SUCCESS: \[5\]\. See "
+            r"run_extraction task logs for details\.$",
+        ):
+            self._call(
+                terminal_failures=[],
+                llm_processed_counts={_SUCCESS: 5, _PERMANENT: 15},
+            )
+
+    def test_failure_fraction_below_thresholds_does_not_raise(self) -> None:
+        # 35% failed is below the 40% fraction; 100% of a 6-document run is below the
+        # 20-document floor. Neither trips the check.
+        self._call(
+            terminal_failures=[],
+            llm_processed_counts={_SUCCESS: 13, _PERMANENT: 7},
+        )
+        self._call(
+            terminal_failures=[],
+            llm_processed_counts={_PERMANENT: 6},
+        )
+
+    def test_high_failure_fraction_takes_precedence_over_unknown_errors(self) -> None:
+        # Both conditions hold, but the fraction is checked first and raises alone;
+        # the unknown-error document is never surfaced (the message ends after the
+        # fraction sentence).
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Job \[job-123\] for state \[US_XX\] requires attention\. \[18\] of "
+            r"\[20\] LLM-processed documents failed \(\[90%\] >= \[40%\]\): "
+            r"DOCUMENT_LEVEL_FAILURE_PERMANENT: \[18\], SUCCESS: \[2\]\. See "
+            r"run_extraction task logs for details\.$",
+        ):
+            self._call(
+                terminal_failures=[
+                    LLMExtractionJobDocumentTerminalFailure(
+                        document_contents_id="doc_unknown",
+                        result_type=LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                        error_type=LLMDocumentExtractionErrorType.LLM_REQUEST_UNKNOWN_ERROR,
+                        error_message="something went wrong",
+                    ),
+                ],
+                llm_processed_counts={_SUCCESS: 2, _PERMANENT: 18},
             )

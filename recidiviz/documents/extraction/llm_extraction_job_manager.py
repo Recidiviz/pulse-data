@@ -711,6 +711,35 @@ class LLMExtractionJobManager:
             for document_contents_id, result_type, error_type, error_message in rows
         ]
 
+    def get_llm_processed_counts_by_result_type_with_session(
+        self, session: Session, *, state_code: StateCode, job_id: str
+    ) -> dict[LLMExtractionJobDocumentResultType, int]:
+        """Returns the count of |job_id|'s documents by result type, over the types a
+        document reaches by being processed through the LLM. Runs within |session|.
+        """
+        rows = (
+            session.query(
+                schema.LLMExtractionJobDocument.result_type,
+                func.count().label("count"),
+            )
+            .filter(
+                schema.LLMExtractionJobDocument.state_code == state_code.value,
+                schema.LLMExtractionJobDocument.job_id == job_id,
+                schema.LLMExtractionJobDocument.result_type.in_(
+                    [
+                        t.value
+                        for t in LLMExtractionJobDocumentResultType.llm_processed_result_types()
+                    ]
+                ),
+            )
+            .group_by(schema.LLMExtractionJobDocument.result_type)
+            .all()
+        )
+        return {
+            LLMExtractionJobDocumentResultType(result_type): count
+            for result_type, count in rows
+        }
+
     def get_open_job(
         self, *, state_code: StateCode, extractor_version_id: str
     ) -> LLMExtractionJob | None:

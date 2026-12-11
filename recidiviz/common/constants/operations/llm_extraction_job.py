@@ -137,6 +137,41 @@ class LLMExtractionJobDocumentResultType(OperationsEnum):
             return False
         raise ValueError(f"Unexpected result_type: [{result_type}]")
 
+    @classmethod
+    def is_llm_processed_result_type(
+        cls, result_type: "LLMExtractionJobDocumentResultType"
+    ) -> bool:
+        """Returns whether a document with |result_type| was processed through the
+        LLM.
+        """
+        if result_type in {
+            # Document was filtered out before any LLM request was made
+            cls.DOCUMENT_LEVEL_FAILURE_STALE_DOCUMENT,
+            # Job errored before any LLM request was made for this document
+            cls.JOB_LEVEL_FAILURE,
+        }:
+            return False
+        if result_type in {
+            cls.SUCCESS,
+            cls.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+            cls.DOCUMENT_LEVEL_FAILURE_TRANSIENT,
+            cls.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
+        }:
+            return True
+        raise ValueError(f"Unexpected result_type: [{result_type}]")
+
+    @classmethod
+    def llm_processed_result_types(
+        cls,
+    ) -> frozenset["LLMExtractionJobDocumentResultType"]:
+        """Returns the result types a document reaches by being processed through
+        the LLM."""
+        return frozenset(
+            result_type
+            for result_type in cls
+            if cls.is_llm_processed_result_type(result_type)
+        )
+
 
 _LLM_EXTRACTION_JOB_DOCUMENT_RESULT_TYPE_VALUE_DESCRIPTIONS: dict[
     OperationsEnum, str

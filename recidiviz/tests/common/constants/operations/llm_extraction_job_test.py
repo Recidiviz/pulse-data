@@ -50,3 +50,34 @@ class LLMExtractionJobDocumentResultTypeTest(unittest.TestCase):
                 result_type in terminal,
                 LLMExtractionJobDocumentResultType.is_terminal_result_type(result_type),
             )
+
+    def test_is_llm_processed_result_type_all_enums(self) -> None:
+        # Processed = sent to the LLM in a job. STALE_DOCUMENT (left the job first)
+        # and JOB_LEVEL_FAILURE (job errored first) are the excluded members.
+        llm_processed = {
+            LLMExtractionJobDocumentResultType.SUCCESS,
+            LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+            LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_TRANSIENT,
+            LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
+        }
+        # Every member must be classified — an unenumerated member raises.
+        for result_type in LLMExtractionJobDocumentResultType:
+            self.assertEqual(
+                result_type in llm_processed,
+                LLMExtractionJobDocumentResultType.is_llm_processed_result_type(
+                    result_type
+                ),
+            )
+
+    def test_llm_processed_result_types(self) -> None:
+        self.assertEqual(
+            frozenset(
+                {
+                    LLMExtractionJobDocumentResultType.SUCCESS,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_PERMANENT,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_TRANSIENT,
+                    LLMExtractionJobDocumentResultType.DOCUMENT_LEVEL_FAILURE_RETRIES_EXHAUSTED,
+                }
+            ),
+            LLMExtractionJobDocumentResultType.llm_processed_result_types(),
+        )

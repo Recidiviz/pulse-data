@@ -23,6 +23,7 @@ from contextlib import AbstractContextManager
 from recidiviz.big_query.big_query_client import BigQueryClient
 from recidiviz.common.constants.operations.llm_extraction_job import (
     LLMDocumentExtractionErrorType,
+    LLMExtractionJobDocumentResultType,
 )
 from recidiviz.common.constants.states import StateCode
 from recidiviz.documents.extraction.llm_extraction_eligible_document_query_builder import (
@@ -39,6 +40,16 @@ from recidiviz.documents.extraction.models.llm_extractor_config import (
     LLMExtractorConfig,
 )
 from recidiviz.persistence.database.session import Session
+
+# Fraction of a job's LLM-processed documents that must have failed before the job
+# is surfaced for attention. The threshold is quite high since a large percentage
+# of our documents fail validation. TODO(OBT-56097): lower the threshold once the
+# baseline validation failure rate drops.
+HIGH_FAILURE_FRACTION_THRESHOLD = 0.4
+
+# Minimum LLM-processed-document count before the high-failure-fraction check fires,
+# so a tiny run does not alert on noise.
+HIGH_FAILURE_FRACTION_MIN_PROCESSED = 20
 
 
 def sync_extractor_metadata(config: LLMExtractorConfig, session: Session) -> str:
@@ -96,10 +107,44 @@ def raise_on_attention_required_extraction_failures(
     job_manager: LLMExtractionJobManager,
     session: Session,
 ) -> None:
-    """Raises if |job_id| produced any attention-required failure — a terminal
-    failure whose error_type is LLM_REQUEST_UNKNOWN_ERROR — naming each failing
-    document and its result/error type.
+    """Raises if |job_id| produced an attention-required failure. Checks the
+    whole-run failure fraction first — when most of the run failed, that is the
+    headline and the per-document errors are beside the point — and only if that
+    is within tolerance falls through to surface any unknown per-document errors.
     """
+    # --- High whole-run failure fraction ---
+    counts_by_result_type = (
+        job_manager.get_llm_processed_counts_by_result_type_with_session(
+            session, state_code=state_code, job_id=job_id
+        )
+    )
+    failed_count = sum(
+        count
+        for result_type, count in counts_by_result_type.items()
+        if not LLMExtractionJobDocumentResultType.is_success_result_type(result_type)
+    )
+    llm_processed_count = sum(counts_by_result_type.values())
+    failure_fraction = (
+        failed_count / llm_processed_count if llm_processed_count else 0.0
+    )
+    if (
+        llm_processed_count >= HIGH_FAILURE_FRACTION_MIN_PROCESSED
+        and failure_fraction >= HIGH_FAILURE_FRACTION_THRESHOLD
+    ):
+        breakdown = ", ".join(
+            f"{result_type.value}: [{count}]"
+            for result_type, count in sorted(
+                counts_by_result_type.items(), key=lambda kv: kv[0].value
+            )
+        )
+        raise ValueError(
+            f"Job [{job_id}] for state [{state_code.value}] requires attention. "
+            f"[{failed_count}] of [{llm_processed_count}] LLM-processed documents "
+            f"failed ([{failure_fraction:.0%}] >= "
+            f"[{HIGH_FAILURE_FRACTION_THRESHOLD:.0%}]): {breakdown}. "
+            "See run_extraction task logs for details."
+        )
+
     terminal_failures = job_manager.get_terminal_failures_with_session(
         session, state_code=state_code, job_id=job_id
     )
