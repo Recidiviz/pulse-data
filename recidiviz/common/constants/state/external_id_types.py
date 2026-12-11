@@ -159,6 +159,10 @@ US_NE_STAFF_EMAIL: Final = "US_NE_STAFF_EMAIL"
 # US_NV
 # NDOC person ID (sysoffenders.OFFENDERID), shared by all of a person's bookings
 US_NV_OFFENDERID: Final = "US_NV_OFFENDERID"
+# NDOC person ID that NDOC staff see and use (sysoffenders.OFFENDERIDDISPLAY, with its
+# leading zeros removed). It is the same as US_NV_OFFENDERID for most people, but not
+# for everyone.
+US_NV_OFFENDERIDDISPLAY: Final = "US_NV_OFFENDERIDDISPLAY"
 
 
 # US_NY

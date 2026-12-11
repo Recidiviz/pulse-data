@@ -4,6 +4,7 @@
 manifest_language: 1.0.0
 input_columns:
   OFFENDERID: STRING
+  offender_id_display: STRING
   FIRSTNAME: STRING
   LASTNAME: STRING
   birthdate: DATE
@@ -15,6 +16,13 @@ output:
       - StatePersonExternalId:
           external_id: OFFENDERID
           id_type: $literal("US_NV_OFFENDERID")
+      - $conditional:
+          - $if:
+              $not_null: offender_id_display
+            $then:
+              StatePersonExternalId:
+                external_id: offender_id_display
+                id_type: $literal("US_NV_OFFENDERIDDISPLAY")
     # NDOC puts a person's middle name, when it has one, in FIRSTNAME.
     full_name:
       $person_name:

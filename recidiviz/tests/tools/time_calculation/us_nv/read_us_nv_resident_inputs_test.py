@@ -44,6 +44,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -77,6 +78,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -177,6 +179,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -210,6 +213,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -310,6 +314,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -343,6 +348,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -388,11 +394,73 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             logs.output,
         )
 
+    def test_resident_without_display_id_is_kept_with_warning(self) -> None:
+        def serving_life_sentence_row(
+            *, person_id: int, ndoc_id: str, has_display_id: bool
+        ) -> dict[str, Any]:
+            return {
+                "person_id": person_id,
+                "ndoc_id": ndoc_id,
+                "has_display_id": has_display_id,
+                "pseudonymized_id": f"pseudo-{person_id}",
+                "given_names": "TEST",
+                "surname": "PERSON",
+                "booking_number": f"50{person_id}",
+                "sentence_id": person_id * 10,
+                "sentence_external_id": f"90{person_id}",
+                "status": "SERVING",
+                "sentence_type": "LIFE",
+                "imposed_date": datetime.date(2024, 1, 5),
+                "start_date_before_jail_credit": datetime.date(2024, 1, 10),
+                "serving_end_date_exclusive": None,
+                "parent_sentence_ids": [],
+                "initial_time_served_days": 30,
+                "min_term_years": 10,
+                "min_term_months": 0,
+                "min_term_days": 0,
+                "max_term_years": None,
+                "max_term_months": None,
+                "max_term_days": None,
+                "statute": None,
+                "is_aggregate": False,
+                "aggregate_sentence_id": None,
+                "offense_date": None,
+                "offense_category": "A",
+                "offense_groups": [],
+                "offense_description": None,
+                "osm_retro_date": None,
+                "osm_parole_eligibility_date": None,
+                "osm_projected_expiration_date": None,
+            }
+
+        query_rows = [
+            serving_life_sentence_row(
+                person_id=1, ndoc_id="1001", has_display_id=False
+            ),
+            serving_life_sentence_row(person_id=2, ndoc_id="1002", has_display_id=True),
+        ]
+
+        with self.assertLogs(level="WARNING") as logs:
+            residents = build_us_nv_resident_inputs(query_rows)
+        self.assertEqual(
+            [(1, "1001"), (2, "1002")],
+            [(resident.person_id, resident.ndoc_id) for resident in residents],
+        )
+        self.assertEqual(
+            [
+                "WARNING:root:1 of 2 residents have no US_NV_OFFENDERIDDISPLAY, so "
+                "their NDOC ID is their US_NV_OFFENDERID. If this is most residents, "
+                "run the US_NV ingest pipeline. person_ids: [1]"
+            ],
+            logs.output,
+        )
+
     def test_resident_without_ndoc_id_is_left_out(self) -> None:
         query_rows: list[dict[str, Any]] = [
             {
                 "person_id": 1,
                 "ndoc_id": None,
+                "has_display_id": None,
                 "pseudonymized_id": None,
                 "given_names": None,
                 "surname": None,
@@ -444,6 +512,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -477,6 +546,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 2,
                 "ndoc_id": "1002",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-2",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -563,6 +633,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -612,6 +683,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -656,6 +728,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -700,6 +773,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -749,6 +823,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -782,6 +857,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -831,6 +907,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -864,6 +941,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": "1001",
+                "has_display_id": True,
                 "pseudonymized_id": "pseudo-1",
                 "given_names": "TEST",
                 "surname": "PERSON",
@@ -920,6 +998,7 @@ class ReadUsNvResidentInputsTest(unittest.TestCase):
             {
                 "person_id": 1,
                 "ndoc_id": None,
+                "has_display_id": None,
                 "pseudonymized_id": None,
                 "given_names": None,
                 "surname": None,

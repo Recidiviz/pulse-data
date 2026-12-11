@@ -194,7 +194,8 @@ class UsNvResidentInputs:
     """Stable pseudonymous ID. The resident's page URL uses this ID."""
 
     ndoc_id: str = attr.ib(validator=attr_validators.is_non_empty_str)
-    """NDOC's ID for the resident, their US_NV_OFFENDERID."""
+    """NDOC's ID for the resident, their US_NV_OFFENDERIDDISPLAY, which NDOC staff
+    see and use."""
 
     given_names: str = attr.ib(validator=attr_validators.is_str)
     """The resident's given names. Empty when the person record has none."""

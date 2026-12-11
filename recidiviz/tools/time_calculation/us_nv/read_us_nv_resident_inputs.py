@@ -40,6 +40,10 @@ from recidiviz.calculator.query.bq_utils import get_pseudonymized_id_query_str
 from recidiviz.calculator.query.state.views.sentence_calculator_inputs.sentence_inputs import (
     SENTENCE_INPUTS_VIEW_BUILDER,
 )
+from recidiviz.common.constants.state.external_id_types import (
+    US_NV_OFFENDERID,
+    US_NV_OFFENDERIDDISPLAY,
+)
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
@@ -60,6 +64,7 @@ SENTENCE_INPUTS_ADDRESS = SENTENCE_INPUTS_VIEW_BUILDER.table_for_query
 
 _PERSON_ID_COLUMN = "person_id"
 _NDOC_ID_COLUMN = "ndoc_id"
+_HAS_DISPLAY_ID_COLUMN = "has_display_id"
 _PSEUDONYMIZED_ID_COLUMN = "pseudonymized_id"
 _GIVEN_NAMES_COLUMN = "given_names"
 _SURNAME_COLUMN = "surname"
@@ -99,8 +104,12 @@ def us_nv_resident_inputs_query(
     usually holds just the views being changed. The person, sentence length,
     and charge tables are read from project_id itself.
 
-    The pseudonymized ID is built the way workflows_views.resident_record
-    builds it, from the NDOC offender ID, Nevada's only person ID type.
+    The resident's NDOC ID is their US_NV_OFFENDERIDDISPLAY, the ID NDOC
+    staff see and use. A person without one, for example because the ingest
+    pipeline has not run since US_NV_OFFENDERIDDISPLAY was added, gets their
+    US_NV_OFFENDERID instead, and has_display_id is FALSE. The pseudonymized ID is built the way
+    workflows_views.resident_record builds it, from the person's
+    US_NV_OFFENDERID, which never changes for a person.
 
     OSM's PED and PEXD for a sentence come from its latest row in
     normalized_state.state_sentence_length, which holds the dates NDOC's
@@ -121,6 +130,7 @@ def us_nv_resident_inputs_query(
 SELECT
     inputs.person_id AS {_PERSON_ID_COLUMN},
     person_info.{_NDOC_ID_COLUMN},
+    person_info.{_HAS_DISPLAY_ID_COLUMN},
     person_info.{_PSEUDONYMIZED_ID_COLUMN},
     person_info.{_GIVEN_NAMES_COLUMN},
     person_info.{_SURNAME_COLUMN},
@@ -164,7 +174,12 @@ FROM {inputs_address.format_address_for_query()} inputs
 LEFT JOIN (
     SELECT
         person.person_id,
-        external_id.external_id AS {_NDOC_ID_COLUMN},
+        IF(
+            display_external_id.person_id IS NULL,
+            external_id.external_id,
+            display_external_id.external_id
+        ) AS {_NDOC_ID_COLUMN},
+        display_external_id.person_id IS NOT NULL AS {_HAS_DISPLAY_ID_COLUMN},
 {fix_indent(pseudonymized_id, indent_level=8)} AS {_PSEUDONYMIZED_ID_COLUMN},
         JSON_VALUE(person.full_name, '$.given_names') AS {_GIVEN_NAMES_COLUMN},
         JSON_VALUE(person.full_name, '$.surname') AS {_SURNAME_COLUMN},
@@ -172,7 +187,12 @@ LEFT JOIN (
     JOIN `{project_id}.normalized_state.state_person_external_id` external_id
         ON external_id.state_code = person.state_code
         AND external_id.person_id = person.person_id
-        AND external_id.id_type = 'US_NV_OFFENDERID'
+        AND external_id.id_type = '{US_NV_OFFENDERID}'
+    LEFT JOIN `{project_id}.normalized_state.state_person_external_id`
+        display_external_id
+        ON display_external_id.state_code = person.state_code
+        AND display_external_id.person_id = person.person_id
+        AND display_external_id.id_type = '{US_NV_OFFENDERIDDISPLAY}'
     JOIN `{project_id}.static_reference_tables.workflows_keys` salt
         ON salt.key = 'resident_record_salt'
     WHERE person.state_code = 'US_NV'
@@ -232,7 +252,8 @@ def read_us_nv_resident_inputs(
         raise ValueError(
             f"The query returned [{len(query_rows)}] sentence rows, but every "
             f"resident was left out. Read the warning above for why. If every "
-            f"resident has no US_NV_OFFENDERID or more than one pseudonymized_id, "
+            f"resident has no {US_NV_OFFENDERID} or more than one "
+            f"pseudonymized_id, "
             f"check that {bq_client.project_id}.static_reference_tables."
             f"workflows_keys has exactly one row with key resident_record_salt."
         )
@@ -271,11 +292,27 @@ def build_us_nv_resident_inputs(
     that disagree on a resident field, two rows for the same sentence, or an
     aggregate the page can't show. One resident's bad rows don't stop the others.
     A single warning counts the residents left out and gives each one's person_id
-    and reason.
+    and reason. Another warning gives the person_id of each resident whose NDOC ID
+    is their US_NV_OFFENDERID because they have no US_NV_OFFENDERIDDISPLAY.
     """
     rows_by_person_id: dict[int, list[dict[str, Any]]] = {}
     for row in query_rows:
         rows_by_person_id.setdefault(row[_PERSON_ID_COLUMN], []).append(row)
+    person_ids_without_display_id = [
+        person_id
+        for person_id, rows in sorted(rows_by_person_id.items())
+        if rows[0][_HAS_DISPLAY_ID_COLUMN] is False
+    ]
+    if person_ids_without_display_id:
+        logging.warning(
+            "%d of %d residents have no %s, so their NDOC ID is their %s. If this "
+            "is most residents, run the US_NV ingest pipeline. person_ids: %s",
+            len(person_ids_without_display_id),
+            len(rows_by_person_id),
+            US_NV_OFFENDERIDDISPLAY,
+            US_NV_OFFENDERID,
+            person_ids_without_display_id,
+        )
     residents = []
     left_out_errors = []
     for person_id, rows in sorted(rows_by_person_id.items()):
@@ -317,7 +354,7 @@ def _build_resident(
             )
     if None in resident_values[_NDOC_ID_COLUMN]:
         raise UnreadableResidentError(
-            f"Person [{person_id}] has no US_NV_OFFENDERID in "
+            f"Person [{person_id}] has no {US_NV_OFFENDERID} in "
             f"normalized_state.state_person_external_id."
         )
     # The page shows every sentence's status and the booking number, and
