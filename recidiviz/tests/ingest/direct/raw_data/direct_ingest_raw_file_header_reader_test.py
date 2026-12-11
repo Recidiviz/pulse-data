@@ -217,9 +217,53 @@ class ValidateRawFileColumnHeadersTest(unittest.TestCase):
         with self.assertRaises(ValueError) as context:
             header_reader.read_and_validate_column_headers(file_path)
         self.assertEqual(
-            "Found unexpected header [COL1] in the CSV. Please remove the header row from the CSV.",
+            "Found unexpected header row in the CSV for [tagFileConfigHeadersUnexpectedHeader]: "
+            "[3] of [3] non-empty values in the first row match expected column names "
+            "[COL1, COL2, COL3]. Please remove the header row from the CSV.",
             str(context.exception),
         )
+
+    def test_infer_columns_data_value_matches_one_column_name(self) -> None:
+        file_tag = "tagFileConfigHeadersUnexpectedHeader"
+        file_config = self.region_raw_file_config.raw_file_configs[file_tag]
+        file_path = self._register_csv_contents(
+            file_tag, "value1,COL2,value3\nvalue4,value5,value6\n"
+        )
+
+        header_reader = DirectIngestRawFileHeaderReader(self.fs, file_config)
+        result = header_reader.read_and_validate_column_headers(file_path)
+
+        self.assertEqual(result, ["COL1", "COL2", "COL3"])
+
+    def test_infer_columns_partial_header_row(self) -> None:
+        file_tag = "tagFileConfigHeadersUnexpectedHeader"
+        file_config = self.region_raw_file_config.raw_file_configs[file_tag]
+        file_path = self._register_csv_contents(
+            file_tag, "COL1,COL2,RENAMED_COL\nvalue1,value2,value3\n"
+        )
+
+        header_reader = DirectIngestRawFileHeaderReader(self.fs, file_config)
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Found unexpected header row in the CSV for "
+            r"\[tagFileConfigHeadersUnexpectedHeader\]: \[2\] of \[3\] non-empty values "
+            r"in the first row match expected column names \[COL1, COL2\]. "
+            r"Please remove the header row from the CSV.$",
+        ):
+            header_reader.read_and_validate_column_headers(file_path)
+
+    def test_infer_columns_single_match_in_sparse_row_not_flagged(self) -> None:
+        file_tag = "tagFileConfigHeadersUnexpectedHeader"
+        file_config = self.region_raw_file_config.raw_file_configs[file_tag]
+        file_path = self._register_csv_contents(
+            file_tag, "COL1,,\nvalue1,value2,value3\n"
+        )
+
+        header_reader = DirectIngestRawFileHeaderReader(self.fs, file_config)
+        result = header_reader.read_and_validate_column_headers(file_path)
+
+        self.assertEqual(result, ["COL1", "COL2", "COL3"])
 
     def test_infer_columns_invalid_bq_header_chars(self) -> None:
         file_tag = "tagInvalidBQHeaderChars"
@@ -345,6 +389,13 @@ class ValidateRawFileColumnHeadersTest(unittest.TestCase):
 
         self.fs.test_add_path(gcs_path, local_path)
 
+        return gcs_path
+
+    def _register_csv_contents(self, file_tag: str, contents: str) -> GcsfsFilePath:
+        gcs_path = GcsfsFilePath.from_absolute_path(
+            f"gs://test-bucket/{self.state_code}/{file_tag}.csv"
+        )
+        self.fs.upload_from_string(gcs_path, contents, content_type="text/csv")
         return gcs_path
 
 

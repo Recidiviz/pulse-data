@@ -302,9 +302,15 @@ class DirectIngestRawFileHeaderReader:
         csv_first_row: List[str],
         lowercase_col_name_to_expected_col_name: Dict[str, str],
     ) -> None:
-        """We do not expect the file to contain a header row, so validate that none of the values
-        in the first row are found in the expected columns, and validate that the number of columns
-        found in the file match the number of expected columns.
+        """We do not expect the file to contain a header row, so validate that the first row does
+        not look like one, and validate that the number of columns found in the file match the
+        number of expected columns.
+
+        The first row looks like a header row when at least two of its non-empty values match
+        expected column names and those matches make up more than half of its non-empty values.
+        A single match is not enough, because a data value can equal a column name, e.g. a
+        Name_Type value of "Alias" in a file that also has an Alias column. This holds even when
+        "Alias" is the only non-empty value in the row.
 
         Args:
             csv_first_row: The first row of the CSV file.
@@ -319,11 +325,9 @@ class DirectIngestRawFileHeaderReader:
                 f"defined in the raw data configuration."
             )
 
-        # Check if any of the values in the first row are found in the file config
-        # if so we can assume that this is a header row
-        for possible_column_name in csv_first_row:
-            if not possible_column_name:
-                continue
+        non_empty_values = [value for value in csv_first_row if value]
+        matched_column_names: list[str] = []
+        for possible_column_name in non_empty_values:
             try:
                 normalized_col = normalize_column_name_for_bq(possible_column_name)
             except ValueError:
@@ -331,6 +335,14 @@ class DirectIngestRawFileHeaderReader:
                 continue
 
             if normalized_col.lower() in lowercase_col_name_to_expected_col_name:
-                raise ValueError(
-                    f"Found unexpected header [{normalized_col}] in the CSV. Please remove the header row from the CSV."
-                )
+                matched_column_names.append(normalized_col)
+
+        if len(matched_column_names) >= 2 and len(matched_column_names) * 2 > len(
+            non_empty_values
+        ):
+            raise ValueError(
+                f"Found unexpected header row in the CSV for [{self.file_config.file_tag}]: "
+                f"[{len(matched_column_names)}] of [{len(non_empty_values)}] non-empty values "
+                f"in the first row match expected column names "
+                f"[{', '.join(matched_column_names)}]. Please remove the header row from the CSV."
+            )
