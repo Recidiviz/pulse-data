@@ -40,9 +40,6 @@ from recidiviz.calculator.query.state.views.outliers.supervision_client_events i
 from recidiviz.calculator.query.state.views.reference.workflows_opportunity_configs import (
     US_TN_INITIAL_CLASSIFICATION_REVIEW_2026_POLICY_V2_RECORD_VIEW_BUILDER,
 )
-from recidiviz.calculator.query.state.views.sessions.us_tn.us_tn_drug_screens_preprocessed import (
-    US_TN_DRUG_SCREENS_PREPROCESSED_VIEW_BUILDER,
-)
 from recidiviz.calculator.query.state.views.us_tn_tomis_1_0_analog_views.Classification import (
     US_TN_TOMIS_CLASSIFICATION_ANALOG_VIEW_BUILDER,
 )
@@ -106,11 +103,6 @@ US_TN_LEGACY_TOMIS_REFERENCE_EXEMPTIONS: dict[
         "us_tn_raw_data_up_to_date_views.DailyCommunitySupervisionForRecidiviz_latest"
     ): {
         US_TN_SUPERVISION_POPULATION_PERSON_LEVEL_VIEW_BUILDER.address: "Intentionally reads TDOC's own supervision population extract: the validation compares against state-reported counts, so after cutover it keeps checking the dates TDOC sent",
-    },
-    BigQueryAddress.from_str(
-        "us_tn_raw_data_up_to_date_views.DrugTestDrugClass_latest"
-    ): {
-        US_TN_DRUG_SCREENS_PREPROCESSED_VIEW_BUILDER.address: "TODO(TN-2005): Migrate this reference off of legacy TOMIS 1.0 raw data",
     },
     BigQueryAddress.from_str("us_tn_raw_data_up_to_date_views.JOVictim_latest"): {
         US_TN_TRANSFER_TO_COMPLIANT_REPORTING_2025_POLICY_RECORD_VIEW_BUILDER.address: "TODO(TN-2015): Migrate this reference off of legacy TOMIS 1.0 raw data",
