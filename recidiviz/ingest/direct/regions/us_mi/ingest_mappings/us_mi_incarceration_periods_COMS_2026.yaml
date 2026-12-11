@@ -157,6 +157,7 @@ output:
                         - "Transfer Between Offices in Michigan"
                         - "Overnight Transfer Hold"
                         - "Initial Supervision Transfer"
+                        - "Supervision Transfer"
                         - "Transfer In ... Institutional or Caseload"
                         - "Transferred Out ... Institutional or Caseload"
                       # Release and supervision movements only start a period when the Prison
@@ -166,6 +167,7 @@ output:
                         - "Absconder from Probation"
                         - "Conviction Reversed by Court"
                         - "Death in Institution"
+                        - "Death on Parole"
                         - "Death on Probation"
                         - "Death on Temporary Release"
                         - "Discharged - Court - Nolle Prosequi"
@@ -296,6 +298,7 @@ output:
                             StateIncarcerationPeriodReleaseReason.DEATH:
                               - "Death on Temporary Release"
                               - "Death in Institution"
+                              - "Death on Parole"
                               - "Death on Probation"
                             StateIncarcerationPeriodReleaseReason.CONDITIONAL_RELEASE:
                               - "Paroled"
@@ -324,6 +327,7 @@ output:
                               - "Transfer Between Offices in Michigan"
                               - "Overnight Transfer Hold"
                               - "Initial Supervision Transfer"
+                              - "Supervision Transfer"
                               - "Transfer In ... Institutional or Caseload"
                               - "Transferred Out ... Institutional or Caseload"
                             StateIncarcerationPeriodReleaseReason.TRANSFER_TO_OTHER_JURISDICTION:

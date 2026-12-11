@@ -134,6 +134,7 @@ output:
                         - "Held Under Custody"
                         - "Held Under Custody - Probationer"
                         - "Initial Supervision Transfer"
+                        - "Supervision Transfer"
                         - "Transfer In ... Institutional or Caseload"
                         - "Transferred Out ... Institutional or Caseload"
                       StateSupervisionPeriodAdmissionReason.INTERNAL_UNKNOWN:
@@ -146,6 +147,7 @@ output:
                         - "New Commitment - SAI Only"
                         - "Death on Temporary Release"
                         - "Death in Institution"
+                        - "Death on Parole"
                         - "Death on Probation"
                         - "Interstate Compact Transfer Request Rescinded"
                         - "Interest Closed for Interstate Order"
@@ -227,6 +229,7 @@ output:
                         - "New Commitment - While Under Sentence"
                         - "New Commitment - SAI Only"
                       StateSupervisionPeriodTerminationReason.DEATH:
+                        - "Death on Parole"
                         - "Death on Probation"
                         - "Death in Institution"
                         - "Death on Temporary Release"
@@ -275,6 +278,7 @@ output:
                         - "Discharged - From Prison Under HYTA & Continued on Probation"
                         - "Transfer Between Facilities"
                         - "Initial Supervision Transfer"
+                        - "Supervision Transfer"
                         - "Transfer In ... Institutional or Caseload"
                         - "Transferred Out ... Institutional or Caseload"
                       StateSupervisionPeriodTerminationReason.VACATED:
