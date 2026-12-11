@@ -428,6 +428,7 @@ output:
                         - Unsupv/Court Prob
                       StateSupervisionLevel.IN_CUSTODY:
                         - ICE Detainer
+                        - USM Detainer
                         - Federal Custody
                       StateSupervisionLevel.LIMITED:
                         - Limited Supervision
@@ -467,6 +468,7 @@ output:
                       StateSupervisionCaseType.GENERAL:
                         - Unsupv/Court Prob
                         - ICE Detainer
+                        - USM Detainer
                         - Federal Custody
                         - Limited Supervision
                         - Limited Supervision - Est
