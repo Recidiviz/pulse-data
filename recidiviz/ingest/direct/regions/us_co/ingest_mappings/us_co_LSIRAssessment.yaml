@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
+# This file associates the columns outputted from the query in `view_LSIRAssessment`
+# to corresponding Ingest Object fields.
+manifest_language: 1.0.0
+input_columns:
+  OFFENDERID: STRING
+  assessment_date: DATE
+  LSITOTALSCORE: STRING
+  LSIRISKLEVEL: STRING
+  LSIRATERSCORE: STRING
+  assessment_max_score: INTEGER
+  domain_criminal_history: INTEGER
+  domain_criminal_history_max: INTEGER
+  domain_education_employment: INTEGER
+  domain_education_employment_max: INTEGER
+  domain_financial: INTEGER
+  domain_financial_max: INTEGER
+  domain_family_marital: INTEGER
+  domain_family_marital_max: INTEGER
+  domain_accommodation: INTEGER
+  domain_accommodation_max: INTEGER
+  domain_leisure_recreation: INTEGER
+  domain_leisure_recreation_max: INTEGER
+  domain_companions: INTEGER
+  domain_companions_max: INTEGER
+  domain_alcohol_drug_problems: INTEGER
+  domain_alcohol_drug_problems_max: INTEGER
+  domain_emotional_personal: INTEGER
+  domain_emotional_personal_max: INTEGER
+  domain_attitudes_orientation: INTEGER
+  domain_attitudes_orientation_max: INTEGER
+unused_columns: []
+output:
+  StatePerson:
+    external_ids:
+      - StatePersonExternalId:
+          external_id: OFFENDERID
+          id_type: $literal("US_CO_OFFENDERID")
+    assessments:
+      - StateAssessment:
+          # OFFENDERID and the assessment date are the raw table's primary key.
+          external_id:
+            $concat:
+              $separator: "@@"
+              $values:
+                - $literal("LSIR")
+                - OFFENDERID
+                - assessment_date
+          assessment_date: assessment_date
+          assessment_class: $literal_enum(StateAssessmentClass.RISK)
+          assessment_type: $literal_enum(StateAssessmentType.LSIR)
+          assessment_score: LSITOTALSCORE
+          assessment_level:
+            $enum_mapping:
+              $raw_text: LSIRISKLEVEL
+              # The codes are from eomis_codevaluedesc, DATANAME = 'LSIRiskLevel'.
+              $mappings:
+                StateAssessmentLevel.LOW:
+                  - "1"
+                StateAssessmentLevel.MEDIUM:
+                  - "3"
+                StateAssessmentLevel.HIGH:
+                  - "5"
+          assessment_metadata:
+            $normalized_values_json_dict:
+              # The most points the assessment can score, one per item.
+              ASSESSMENT_MAX_SCORE: assessment_max_score
+              # The number of items flagged in each LSI-R domain, and each domain's
+              # maximum, its item count. The domain keys match the ones US_ND uses
+              # for its LSI-R domains.
+              DOMAIN_CRIMINAL_HISTORY: domain_criminal_history
+              DOMAIN_CRIMINAL_HISTORY_MAX: domain_criminal_history_max
+              DOMAIN_EDUCATION_EMPLOYMENT: domain_education_employment
+              DOMAIN_EDUCATION_EMPLOYMENT_MAX: domain_education_employment_max
+              DOMAIN_FINANCIAL: domain_financial
+              DOMAIN_FINANCIAL_MAX: domain_financial_max
+              DOMAIN_FAMILY_MARITAL: domain_family_marital
+              DOMAIN_FAMILY_MARITAL_MAX: domain_family_marital_max
+              DOMAIN_ACCOMMODATION: domain_accommodation
+              DOMAIN_ACCOMMODATION_MAX: domain_accommodation_max
+              DOMAIN_LEISURE_RECREATION: domain_leisure_recreation
+              DOMAIN_LEISURE_RECREATION_MAX: domain_leisure_recreation_max
+              DOMAIN_COMPANIONS: domain_companions
+              DOMAIN_COMPANIONS_MAX: domain_companions_max
+              DOMAIN_ALCOHOL_DRUG_PROBLEMS: domain_alcohol_drug_problems
+              DOMAIN_ALCOHOL_DRUG_PROBLEMS_MAX: domain_alcohol_drug_problems_max
+              DOMAIN_EMOTIONAL_PERSONAL: domain_emotional_personal
+              DOMAIN_EMOTIONAL_PERSONAL_MAX: domain_emotional_personal_max
+              DOMAIN_ATTITUDES_ORIENTATION: domain_attitudes_orientation
+              DOMAIN_ATTITUDES_ORIENTATION_MAX: domain_attitudes_orientation_max
+              # The sum of the thirteen items graded 0 to 3, from 0 to 39.
+              LSIRATERSCORE: LSIRATERSCORE

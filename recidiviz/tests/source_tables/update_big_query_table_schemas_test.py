@@ -436,6 +436,7 @@ EXPECTED_DATAFLOW_OUTPUT_TABLES = [
     "us_co_identity_rejections.sentinel_stripped_identity_fragment",
     "us_co_ingest_view_results.CARASAssessment",
     "us_co_ingest_view_results.IncarcerationPeriod",
+    "us_co_ingest_view_results.LSIRAssessment",
     "us_co_ingest_view_results.SentenceLength",
     "us_co_ingest_view_results.SentenceStatusSnapshot",
     "us_co_ingest_view_results.SentencesAndCharges",
