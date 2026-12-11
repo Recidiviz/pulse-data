@@ -61,7 +61,15 @@ from recidiviz.utils.service_accounts import (
     get_default_compute_engine_service_account_email,
 )
 
-COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME = f"us-docker.pkg.dev/recidiviz-staging/appengine/composer-gke-test-{get_gcloud_auth_user()}:latest"
+# The Composer 3 image the staging cutover targets. It runs the same Airflow as
+# orchestration-v2 does on Composer 2 today.
+COMPOSER_3_IMAGE_VERSION = "composer-3-airflow-2.11.1-build.22"
+
+
+def experiment_appengine_image_name() -> str:
+    """Returns the appengine image an experiment environment runs, one per gcloud user."""
+    return f"us-docker.pkg.dev/recidiviz-staging/appengine/composer-gke-test-{get_gcloud_auth_user()}:latest"
+
 
 COMPOSER_SMALL_WORKLOADS_CONFIG = types.WorkloadsConfig(
     scheduler=types.WorkloadsConfig.SchedulerResource(
@@ -88,15 +96,44 @@ COMPOSER_SMALL_WORKLOADS_CONFIG = types.WorkloadsConfig(
 )
 
 
-def action_create() -> None:
-    """Creates a new experiment environment"""
-    # Base the new experiment environment's configuration off of the orchestration environment
-    orchestration = get_environment_by_name(
-        project_id=GCP_PROJECT_STAGING,
-        name="orchestration-v2",
+def experiment_workloads_config(*, composer_3: bool) -> types.WorkloadsConfig:
+    """Returns the small workloads config for an experiment environment. Composer 3
+    runs the DAG processor as its own workload and rejects a config without one.
+    """
+    config = (
+        ProtoPlusBuilder(types.WorkloadsConfig)
+        .compose(COMPOSER_SMALL_WORKLOADS_CONFIG)
+        .build()
     )
-    client = service.EnvironmentsClient()
+    if composer_3:
+        config.dag_processor = types.WorkloadsConfig.DagProcessorResource(
+            cpu=1,
+            memory_gb=4,
+            storage_gb=1,
+            count=1,
+        )
+        # Composer 3 refuses a triggerer with less than 1 GB.
+        config.triggerer.memory_gb = 1
+    return config
 
+
+def experiment_environment_config(
+    orchestration: types.Environment, *, composer_3: bool
+) -> types.EnvironmentConfig:
+    """Returns the config for a new experiment environment: orchestration-v2's
+    config with the experiment image, no outbound email, and the small workload
+    sizes.
+
+    Args:
+        orchestration: The orchestration-v2 environment the experiment copies.
+        composer_3: Create the experiment on Composer 3. The image becomes
+            COMPOSER_3_IMAGE_VERSION, the private config drops the cluster
+            options only Composer 2 accepts, the workloads gain a DAG processor
+            and a 1 GB triggerer, and the task-log retention block is left out
+            because Composer 3 rejects it. The network and subnetwork stay; on
+            Composer 3 that attaches the VPC, so egress keeps the NAT addresses
+            states allowlist.
+    """
     # Disable sending emails from the development environment
     new_environment_variables = {
         key: value
@@ -107,7 +144,7 @@ def action_create() -> None:
     # Run using an experiment appengine image
     new_environment_variables[
         "RECIDIVIZ_APP_ENGINE_IMAGE"
-    ] = COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME
+    ] = experiment_appengine_image_name()
 
     software_config_builder = (
         ProtoPlusBuilder(proto_cls=types.SoftwareConfig)
@@ -115,8 +152,59 @@ def action_create() -> None:
         # env_variables must be cleared as it is a repeated field. re-assigning would append entries
         # pypi_packages must be set after the environment is created
         .clear_field("env_variables", "pypi_packages")
-        .update_args(env_variables=new_environment_variables)
+        .update_args(
+            env_variables=new_environment_variables,
+            **({"image_version": COMPOSER_3_IMAGE_VERSION} if composer_3 else {}),
+        )
     )
+
+    if composer_3:
+        private_environment_config = types.PrivateEnvironmentConfig(
+            enable_private_environment=True
+        )
+    else:
+        private_environment_config = types.PrivateEnvironmentConfig(
+            enable_private_environment=True,
+            private_cluster_config=types.PrivateClusterConfig(
+                enable_private_endpoint=True
+            ),
+        )
+
+    config = types.EnvironmentConfig(
+        software_config=software_config_builder.build(),
+        environment_size=types.EnvironmentConfig.EnvironmentSize.ENVIRONMENT_SIZE_SMALL,
+        workloads_config=experiment_workloads_config(composer_3=composer_3),
+        private_environment_config=private_environment_config,
+        node_config=types.NodeConfig(
+            service_account=get_default_compute_engine_service_account_email(
+                project_id=GCP_PROJECT_STAGING
+            ),
+            network=network_path(project_id=GCP_PROJECT_STAGING, network="default"),
+            subnetwork=subnetwork_path(
+                project_id=GCP_PROJECT_STAGING,
+                region=COMPOSER_LOCATION,
+                subnetwork="default",
+            ),
+        ),
+        encryption_config=orchestration.config.encryption_config,
+    )
+    if not composer_3:
+        config.data_retention_config = types.DataRetentionConfig(
+            task_logs_retention_config=TaskLogsRetentionConfig(
+                storage_mode=TaskLogsRetentionConfig.TaskLogsStorageMode.CLOUD_LOGGING_AND_CLOUD_STORAGE
+            )
+        )
+    return config
+
+
+def action_create(composer_3: bool = False) -> None:
+    """Creates a new experiment environment, on Composer 3 when composer_3 is set."""
+    # Base the new experiment environment's configuration off of the orchestration environment
+    orchestration = get_environment_by_name(
+        project_id=GCP_PROJECT_STAGING,
+        name="orchestration-v2",
+    )
+    client = service.EnvironmentsClient()
 
     environment = types.Environment(
         name=client.environment_path(
@@ -124,34 +212,7 @@ def action_create() -> None:
             location=COMPOSER_LOCATION,
             environment=get_user_experiment_environment_name(),
         ),
-        config=types.EnvironmentConfig(
-            software_config=software_config_builder.build(),
-            environment_size=types.EnvironmentConfig.EnvironmentSize.ENVIRONMENT_SIZE_SMALL,
-            workloads_config=COMPOSER_SMALL_WORKLOADS_CONFIG,
-            private_environment_config=types.PrivateEnvironmentConfig(
-                enable_private_environment=True,
-                private_cluster_config=types.PrivateClusterConfig(
-                    enable_private_endpoint=True
-                ),
-            ),
-            node_config=types.NodeConfig(
-                service_account=get_default_compute_engine_service_account_email(
-                    project_id=GCP_PROJECT_STAGING
-                ),
-                network=network_path(project_id=GCP_PROJECT_STAGING, network="default"),
-                subnetwork=subnetwork_path(
-                    project_id=GCP_PROJECT_STAGING,
-                    region=COMPOSER_LOCATION,
-                    subnetwork="default",
-                ),
-            ),
-            data_retention_config=types.DataRetentionConfig(
-                task_logs_retention_config=TaskLogsRetentionConfig(
-                    storage_mode=TaskLogsRetentionConfig.TaskLogsStorageMode.CLOUD_LOGGING_AND_CLOUD_STORAGE
-                )
-            ),
-            encryption_config=orchestration.config.encryption_config,
-        ),
+        config=experiment_environment_config(orchestration, composer_3=composer_3),
     )
 
     # Submit a create request unless one already exists
@@ -177,24 +238,20 @@ def action_create() -> None:
     # Must be done after the environment is created
     logging.info("Updating pypi environment packages...")
 
-    environment_builder = (
-        ProtoPlusBuilder(types.Environment)
-        .compose(environment)
-        .compose(
-            types.Environment(
+    # Send only the field in the mask. Composer 3 validates the whole payload
+    # of an update, and re-sending the network and private config it got at
+    # creation is refused as an org-policy violation.
+    client.update_environment(
+        request=types.UpdateEnvironmentRequest(
+            name=environment.name,
+            environment=types.Environment(
+                name=environment.name,
                 config=types.EnvironmentConfig(
                     software_config=types.SoftwareConfig(
                         pypi_packages=orchestration.config.software_config.pypi_packages
                     )
-                )
-            )
-        )
-    )
-
-    client.update_environment(
-        request=types.UpdateEnvironmentRequest(
-            name=environment.name,
-            environment=environment_builder.build(),
+                ),
+            ),
             # Camel-case is expected here
             update_mask="config.softwareConfig.pypiPackages",
         )
@@ -237,14 +294,14 @@ def action_update_image() -> None:
             [
                 "# To update your environment's appengine image to be the latest image from `main`, run the following:",
                 f'docker pull "{latest_image}"',
-                f'docker tag "{latest_image}" "{COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME}"',
-                f'docker push "{COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME}"',
+                f'docker tag "{latest_image}" "{experiment_appengine_image_name()}"',
+                f'docker push "{experiment_appengine_image_name()}"',
                 "",
                 "------------",
                 "",
                 "# To build a new appengine image from local source code, run the following:",
-                f'make docker-build ARGS="-t {COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME}"',
-                f'docker push "{COMPOSER_EXPERIMENT_APPENGINE_IMAGE_NAME}"',
+                f'make docker-build ARGS="-t {experiment_appengine_image_name()}"',
+                f'docker push "{experiment_appengine_image_name()}"',
                 "",
                 "------------",
                 "",
@@ -290,6 +347,15 @@ if __name__ == "__main__":
 
     update_files_parser = subparsers_by_name["update_files"]
     update_files_parser.add_argument("--dry-run", action="store_true")
+
+    create_parser = subparsers_by_name["create"]
+    create_parser.add_argument(
+        "--composer-3",
+        dest="composer_3",
+        action="store_true",
+        help="Create the experiment environment on Cloud Composer 3 instead of "
+        "orchestration-v2's Composer 2, to test DAGs ahead of the staging cutover.",
+    )
 
     parsed_args = parser.parse_args()
     kwargs = vars(parsed_args).copy()
