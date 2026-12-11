@@ -156,6 +156,9 @@ entries: []
 **Skip this step** if the state already has reference data files (i.e., other
 CNI document collections already exist for this state).
 
+To fill these files in once the extractors exist, use the
+[`source-cni-reference-data`](../source-cni-reference-data/SKILL.md) skill.
+
 ### 4. `recidiviz/view_registry/deployed_views.py` — add 4 dataset IDs
 
 **Skip this step** if the state already has
@@ -244,4 +247,5 @@ After all steps are complete, ask the user:
 
 If the user says yes, invoke the `create_recidiviz_data_issues` skill for each
 ticket, adding "Project: Case Note Insights" and the state code label (e.g.
-"US_TN") to each.
+"US_TN") to each. Point the known organizations and acronyms ticket at the
+`source-cni-reference-data` skill.
