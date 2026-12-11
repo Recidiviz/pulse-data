@@ -69,8 +69,10 @@ import {
 }
 
 # Source range Private NAT draws from when translating traffic onto the tunnel.
-# A PRIVATE_NAT subnetwork carries no instances, so it has no flow logs and no
-# Private Google Access.
+# A PRIVATE_NAT subnetwork carries no instances, so it has no Private Google
+# Access. Flow logs are on so the subnet passes the Vanta check that every
+# non-proxy subnet logs flows (AUR-406), with the same settings as the ingest
+# subnetwork.
 resource "google_compute_subnetwork" "private_nat" {
   name    = "private-nat"
   project = var.project_id
@@ -79,6 +81,12 @@ resource "google_compute_subnetwork" "private_nat" {
 
   ip_cidr_range = "10.180.0.0/20"
   purpose       = "PRIVATE_NAT"
+
+  log_config {
+    aggregation_interval = "INTERVAL_5_SEC"
+    flow_sampling        = 0.5
+    metadata             = "INCLUDE_ALL_METADATA"
+  }
 }
 
 import {

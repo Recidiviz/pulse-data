@@ -80,3 +80,9 @@ variable "vpn_peer_icmp_cidr_range" {
     default, for the same reason as vpn_peer_ip.
   EOT
 }
+
+variable "pagerduty_forwarder_topic" {
+  type        = string
+  default     = "projects/recidiviz-123/topics/cloud-monitoring-alerts-to-forward"
+  description = "Pub/Sub topic of the shared PagerDuty Alert Forwarder. The CPU alert publishes here."
+}

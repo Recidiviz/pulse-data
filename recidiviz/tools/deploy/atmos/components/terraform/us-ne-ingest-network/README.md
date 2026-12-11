@@ -29,6 +29,7 @@ Remove the `import` blocks after the first successful apply.
 | `vpn_peer_ip`                | `string`       | Nebraska's VPN endpoint; required, never set in the stack    |
 | `vpn_peer_routed_cidr_range` | `string`       | Nebraska range routed over the tunnel, allowed on tcp/1433   |
 | `vpn_peer_icmp_cidr_range`   | `string`       | Wider Nebraska range allowed to ping into the VPC            |
+| `pagerduty_forwarder_topic`  | `string`       | Shared PagerDuty Alert Forwarder topic the CPU alert uses    |
 
 ## Outputs
 
@@ -50,7 +51,10 @@ Everything attached to the `recidiviz-ingest-us-ne-vpc` network:
   `allow-vpn-traffic`, `allow-icmp-vpn`. None has a target tag.
 - `private-nat-gateway-router-ne` and its Private NAT gateway, plus the peerless
   `recidiviz-ingest-us-ne-vpc-ha-cloud-router`.
-- The jump box `us-ne-vpn-jump-box` (no external IP, no network tags).
+- The jump box `us-ne-vpn-jump-box` (no external IP, no network tags), and a
+  CPU utilization alert for it that pages through the PagerDuty Alert
+  Forwarder (`monitoring.tf`). The alert and its channel are new, not
+  imported.
 - The Classic VPN: reserved IP `recidiviz-ingest-us-ne-vpn-ip-address`, target
   gateway, three IPsec forwarding rules, tunnel
   `recidiviz-ingest-us-ne-vpn-gateway-tunnel1` and its route, plus the

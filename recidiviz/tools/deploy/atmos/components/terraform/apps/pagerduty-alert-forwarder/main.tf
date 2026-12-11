@@ -411,6 +411,33 @@ resource "google_pubsub_topic_iam_member" "jii_production_publisher" {
   member  = "serviceAccount:service-${data.google_project.jii_production.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
 }
 
+# The ingest projects with VMs page on high CPU through this topic: the SFTPGo
+# cluster nodes (sftpgo-kubernetes-cluster) and the us-ne VPN jump box
+# (us-ne-ingest-network). Their notification service agents only exist once
+# those components have created their pubsub channels, so apply them first.
+locals {
+  ingest_vm_project_ids = toset([
+    "recidiviz-ingest-us-nc",
+    "recidiviz-ingest-us-ne",
+    "recidiviz-ingest-us-nv",
+    "recidiviz-ingest-us-nyc",
+    "recidiviz-ingest-us-tn",
+  ])
+}
+
+data "google_project" "ingest_vm_projects" {
+  for_each   = local.ingest_vm_project_ids
+  project_id = each.key
+}
+
+resource "google_pubsub_topic_iam_member" "ingest_vm_project_publishers" {
+  for_each = local.ingest_vm_project_ids
+  project  = var.project_id
+  topic    = google_pubsub_topic.monitoring_alerts.name
+  role     = "roles/pubsub.publisher"
+  member   = "serviceAccount:service-${data.google_project.ingest_vm_projects[each.key].number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+}
+
 # IAM: Secret Manager access for PagerDuty keys
 resource "google_project_iam_member" "secret_accessor" {
   project = var.project_id
