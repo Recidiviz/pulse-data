@@ -39,6 +39,7 @@ import logging
 import re
 import threading
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -139,7 +140,21 @@ _CONTACT_STAFF_FIELD = "contactStaff"
 _CONTACT_TYPE_FIELD = "contactType"
 _CONTACT_METHOD_FIELD = "contactMethod"
 _CONTACT_DURATION_FIELD = "contactDuration"
+_NUM_COLLATERAL_FIELD = "numCollateral"
 _EMPLOYMENT_STATUS_FIELD = "employmentStatus"
+_UUID_FIELD = "uuid"
+
+# Save fields whose values are eOMIS codes or counts, so they may be printed.
+# Every other field may hold the note, a PARTYID, the OFFENDERID or the session
+# uuid.
+SAVE_FIELDS_SAFE_TO_PRINT = frozenset(
+    {
+        _CONTACT_TYPE_FIELD,
+        _CONTACT_METHOD_FIELD,
+        _CONTACT_DURATION_FIELD,
+        _NUM_COLLATERAL_FIELD,
+    }
+)
 
 # The fields compared between what we posted and the saved contact's detail page,
 # which carries the date and time as origContactDate and origContactTime.
@@ -336,7 +351,7 @@ class UsCoSupervisionContactForm:
             _CONTACT_STAFF_FIELD: self.contact_staff_party_id,
             _CONTACT_TYPE_FIELD: self.contact_location.value,
             _CONTACT_METHOD_FIELD: self.contact_method.value,
-            "numCollateral": str(self.num_collateral),
+            _NUM_COLLATERAL_FIELD: str(self.num_collateral),
             _CONTACT_DURATION_FIELD: str(self.contact_duration_minutes),
             _EMPLOYMENT_STATUS_FIELD: (
                 self.employment_status.value if self.employment_status else ""
@@ -398,6 +413,18 @@ def _with_values(
         else:
             result.append((name, value))
     return result
+
+
+def _check_fields_appear_once(
+    *, payload: list[tuple[str, str]], field_names: set[str]
+) -> None:
+    """Raises UnexpectedContactScreenPage if any field in field_names appears more
+    than once in payload. _with_values sets only the first field of a name, so a
+    second would post eOMIS's value after ours."""
+    name_counts = Counter(name for name, _ in payload)
+    repeated = sorted(name for name in field_names if name_counts[name] > 1)
+    if repeated:
+        raise UnexpectedContactScreenPage(f"Form repeats fields {repeated}")
 
 
 def _apply_screen_rules(payload: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -464,6 +491,38 @@ def _failures_as(step: UsCoContactNoteStep, *, is_save_sent: bool) -> Iterator[N
                 step=step, category=UsCoContactNoteFailureCategory.EOMIS_UNAVAILABLE
             ) from e
         raise
+
+
+@attr.define(frozen=True, kw_only=True)
+class UsCoContactSavePayload:
+    """The addAndPrepareToUpdate request that saves a Supervision Contact, as
+    prepare_contact_save builds it.
+
+    For example, fields holds (abridged):
+
+        [
+            ("option", "addAndPrepareToUpdate"),
+            ("contactType", "OV2"),
+            ("contactMethod", "2"),
+            ("numCollateral", "0"),
+            ("contactComments", "<p>Met at the office.</p><p><br></p><p>Entered ...</p>"),
+        ]
+    """
+
+    fields: list[tuple[str, str]] = attr.ib(
+        validator=attr_validators.is_list, repr=False
+    )
+    """The form's fields in the order a browser posts them, without the session
+    uuid, which add_contact appends when it posts."""
+
+    referer: str = attr.ib(validator=attr_validators.is_non_empty_str, repr=False)
+    """URL of the page the form came from, sent as the save's Referer."""
+
+    def __attrs_post_init__(self) -> None:
+        if any(name == _UUID_FIELD for name, _ in self.fields):
+            raise UnexpectedContactScreenPage(
+                f"Form has a [{_UUID_FIELD}] field, which add_contact appends itself"
+            )
 
 
 class UsCoEomisContactClient:
@@ -547,9 +606,49 @@ class UsCoEomisContactClient:
         and requires it to hold the posted values and note, so a different
         contact at that time fails.
         """
+        save_payload = self.prepare_contact_save(form)
+        with _failures_as(UsCoContactNoteStep.SAVE_CONTACT, is_save_sent=True):
+            saved = self._eomis.post_write(
+                [*save_payload.fields, (_UUID_FIELD, self._eomis.uuid)],
+                referer=save_payload.referer,
+            )
+        with _failures_as(UsCoContactNoteStep.CHECK_SAVED_CONTACT, is_save_sent=True):
+            is_contact_added = SAVE_SUCCESS_MARKER in saved.text
+            # After a refused save, eOMIS answers a detail request with the failed
+            # add form until the screen is left, as a person would by going back
+            # to the listing.
+            self._eomis.browse(CONTACT_LISTING_BROWSE_PARAMS)
+            detail_html = self._eomis.browse(
+                {
+                    "task": CONTACT_SCREEN_TASK,
+                    "option": CONTACT_DETAIL_OPTION,
+                    _CONTACT_DATE_FIELD: form.contact_date,
+                    _CONTACT_TIME_FIELD: form.contact_time,
+                    "scrollTop": "0",
+                }
+            )
+            _check_contact_detail(detail_html=detail_html, form=form)
+        if not is_contact_added:
+            logging.info(
+                "US_CO contact note: eOMIS already held this contact; nothing new "
+                "was saved"
+            )
+            return False
+        logging.info("US_CO contact note: eOMIS saved the contact")
+        return True
+
+    def prepare_contact_save(
+        self, form: UsCoSupervisionContactForm
+    ) -> UsCoContactSavePayload:
+        """Returns the save add_contact would post for form, without posting it.
+
+        Opens the contacts listing, opens the add form (prepareToAdd) and chooses
+        form's contact location (contactTypeChosen). eOMIS only renders a page for
+        each, so nothing is written; the save that follows them is the only write.
+        """
         with _failures_as(UsCoContactNoteStep.OPEN_CONTACT_LISTING, is_save_sent=False):
             listing_query = urlencode(
-                {**CONTACT_LISTING_BROWSE_PARAMS, "uuid": self._eomis.uuid}
+                {**CONTACT_LISTING_BROWSE_PARAMS, _UUID_FIELD: self._eomis.uuid}
             )
             listing_url = f"{self._eomis.controller_url}?{listing_query}"
             listing_html = self._eomis.browse(CONTACT_LISTING_BROWSE_PARAMS)
@@ -580,44 +679,20 @@ class UsCoEomisContactClient:
             _check_dropdowns_offer(page_html=location_form.text, form=form)
 
         with _failures_as(UsCoContactNoteStep.SAVE_CONTACT, is_save_sent=False):
+            save_values = {
+                **form.form_values,
+                "option": ADD_AND_PREPARE_TO_UPDATE_OPTION,
+            }
             save_payload = _apply_screen_rules(
-                _with_values(
-                    browser_form_payload(location_form.text),
-                    {
-                        **form.form_values,
-                        "option": ADD_AND_PREPARE_TO_UPDATE_OPTION,
-                    },
-                )
+                _with_values(browser_form_payload(location_form.text), save_values)
             )
-        with _failures_as(UsCoContactNoteStep.SAVE_CONTACT, is_save_sent=True):
-            saved = self._eomis.post_write(
-                [*save_payload, ("uuid", self._eomis.uuid)],
-                referer=location_form.url,
+            _check_fields_appear_once(
+                payload=save_payload,
+                field_names={*save_values, *_NAMED_PARTICIPANT_FIELDS},
             )
-        with _failures_as(UsCoContactNoteStep.CHECK_SAVED_CONTACT, is_save_sent=True):
-            is_contact_added = SAVE_SUCCESS_MARKER in saved.text
-            # After a refused save, eOMIS answers a detail request with the failed
-            # add form until the screen is left, as a person would by going back
-            # to the listing.
-            self._eomis.browse(CONTACT_LISTING_BROWSE_PARAMS)
-            detail_html = self._eomis.browse(
-                {
-                    "task": CONTACT_SCREEN_TASK,
-                    "option": CONTACT_DETAIL_OPTION,
-                    _CONTACT_DATE_FIELD: form.contact_date,
-                    _CONTACT_TIME_FIELD: form.contact_time,
-                    "scrollTop": "0",
-                }
+            return UsCoContactSavePayload(
+                fields=save_payload, referer=location_form.url
             )
-            _check_contact_detail(detail_html=detail_html, form=form)
-        if not is_contact_added:
-            logging.info(
-                "US_CO contact note: eOMIS already held this contact; nothing new "
-                "was saved"
-            )
-            return False
-        logging.info("US_CO contact note: eOMIS saved the contact")
-        return True
 
     def _post_form(
         self, *, page_html: str, values: dict[str, str], referer: str
@@ -625,7 +700,7 @@ class UsCoEomisContactClient:
         """Posts the form on page_html as a browser would, with values filled in."""
         payload = _with_values(browser_form_payload(page_html), values)
         return self._eomis.post_write(
-            [*payload, ("uuid", self._eomis.uuid)], referer=referer
+            [*payload, (_UUID_FIELD, self._eomis.uuid)], referer=referer
         )
 
 

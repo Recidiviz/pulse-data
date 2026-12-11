@@ -1162,6 +1162,101 @@ class TestUsCoEomisContactClient(TestCase):
             with self.client.offender_session(offender_id=OFFENDER_ID):
                 self.client.add_contact(FORM)
 
+    def test_location_form_repeating_a_posted_field_raises_before_saving(
+        self,
+    ) -> None:
+        screens = self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "contactTypeChosen": contact_form_html(
+                    contact_type="OV2", revision_number="2499"
+                ).replace(
+                    "</form>",
+                    "<input type='hidden' name='contactMethod' value='1'></form>",
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step "
+            r"\[SAVE_CONTACT\] with category \[UNEXPECTED_PAGE\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(FORM)
+
+        self.assertEqual(
+            "Form repeats fields ['contactMethod']",
+            str(raised.exception.__cause__),
+        )
+        self.assertNotIn(
+            "addAndPrepareToUpdate",
+            [dict(body).get("option") for _, _, body in screens.requests],
+        )
+
+    def test_location_form_repeating_a_participant_field_raises_before_saving(
+        self,
+    ) -> None:
+        screens = self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "contactTypeChosen": contact_form_html(
+                    contact_type="OV2", revision_number="2499"
+                ).replace(
+                    "</form>",
+                    "<input type='hidden' name='secondStaff' value='900000302'></form>",
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step "
+            r"\[SAVE_CONTACT\] with category \[UNEXPECTED_PAGE\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(FORM)
+
+        self.assertEqual(
+            "Form repeats fields ['secondStaff']",
+            str(raised.exception.__cause__),
+        )
+        self.assertNotIn(
+            "addAndPrepareToUpdate",
+            [dict(body).get("option") for _, _, body in screens.requests],
+        )
+
+    def test_location_form_with_a_uuid_field_raises_before_saving(self) -> None:
+        screens = self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "contactTypeChosen": contact_form_html(
+                    contact_type="OV2", revision_number="2499"
+                ).replace(
+                    "</form>",
+                    "<input type='hidden' name='uuid' "
+                    "value='99999999-8888-4777-8666-555555555555'></form>",
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step "
+            r"\[SAVE_CONTACT\] with category \[UNEXPECTED_PAGE\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(FORM)
+
+        self.assertEqual(
+            "Form has a [uuid] field, which add_contact appends itself",
+            str(raised.exception.__cause__),
+        )
+        self.assertNotIn(
+            "addAndPrepareToUpdate",
+            [dict(body).get("option") for _, _, body in screens.requests],
+        )
+
     def test_listing_timeout_raises_eomis_unavailable(self) -> None:
         screens = self._serve(
             pages_by_option=PAGES_BY_OPTION, timed_out_options=frozenset({"browse"})
