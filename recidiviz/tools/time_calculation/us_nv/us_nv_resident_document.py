@@ -471,12 +471,14 @@ def _sb_413_credits(
 
 def _pre_sb_413_dates(resident: UsNvResidentInputs) -> dict[str, Any] | None:
     """Returns the resident's current law dates from NDOC's OSM system, shaped
-    like the page's regime dates, or None when OSM has no PED or PEXD for any of
-    the resident's sentences and every date could apply.
+    like the page's regime dates, or None when OSM has no PED, MPR, or PEXD for
+    any of the resident's sentences and every date could apply.
 
     The PED is the latest PED of any sentence, as SB 413's PED is the latest date
     any sentence becomes eligible for parole, so the page compares the same date
-    under both laws. The max discharge date is the latest PEXD. A finished
+    under both laws. The MPR is the latest MPR, and the max discharge date is the
+    latest PEXD. For sentences served one after another, the latest MPR is that
+    of the last sentence, the parole to the street. A finished
     sentence's dates don't count, and neither do those of a sentence inside an
     aggregate, since NDOC calculates the aggregate's dates in its place.
 
@@ -505,7 +507,7 @@ def _pre_sb_413_dates(resident: UsNvResidentInputs) -> dict[str, Any] | None:
         has_unstarted_sentence=False,
     )
     osm_dates_by_field = {
-        # TODO(NV-143): Fill in OSM's BPED and MPR once they're ingested.
+        # TODO(NV-143): Fill in OSM's BPED once it's ingested.
         _BOTTOM_PAROLE_ELIGIBILITY_DATE_FIELD: None,
         _PAROLE_ELIGIBILITY_DATE_FIELD: max(
             (
@@ -515,7 +517,14 @@ def _pre_sb_413_dates(resident: UsNvResidentInputs) -> dict[str, Any] | None:
             ),
             default=None,
         ),
-        _MANDATORY_PAROLE_RELEASE_DATE_FIELD: None,
+        _MANDATORY_PAROLE_RELEASE_DATE_FIELD: max(
+            (
+                r.osm_mandatory_parole_release_date
+                for r in rows
+                if r.osm_mandatory_parole_release_date
+            ),
+            default=None,
+        ),
         _MAX_DISCHARGE_DATE_FIELD: max(
             (
                 r.osm_projected_expiration_date

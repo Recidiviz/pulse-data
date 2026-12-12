@@ -181,6 +181,14 @@ class UsNvSentenceInputRow:
     assumes the resident keeps earning every credit they can. Null when OSM has
     none."""
 
+    osm_mandatory_parole_release_date: datetime.date | None = attr.ib(
+        validator=attr_validators.is_opt_date
+    )
+    """The mandatory parole release date (MPR) OSM calculated under current law,
+    the date NDOC must release the resident to parole from this sentence if the
+    parole board hasn't done so earlier. Null when OSM has none, or when OSM's MPR
+    is after the sentence's PEXD or CEXD, which ingest treats as out of date."""
+
 
 @attr.define(frozen=True, kw_only=True)
 class UsNvResidentInputs:

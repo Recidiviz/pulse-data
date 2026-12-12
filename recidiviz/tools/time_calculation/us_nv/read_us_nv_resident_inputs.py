@@ -79,6 +79,7 @@ _OFFENSE_DESCRIPTION_COLUMN = "offense_description"
 _OSM_RETRO_DATE_COLUMN = "osm_retro_date"
 _OSM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_parole_eligibility_date"
 _OSM_PROJECTED_EXPIRATION_DATE_COLUMN = "osm_projected_expiration_date"
+_OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN = "osm_mandatory_parole_release_date"
 
 
 def sentence_inputs_address(*, sandbox_dataset_prefix: str | None) -> BigQueryAddress:
@@ -111,7 +112,7 @@ def us_nv_resident_inputs_query(
     workflows_views.resident_record builds it, from the person's
     US_NV_OFFENDERID, which never changes for a person.
 
-    OSM's PED and PEXD for a sentence come from its latest row in
+    OSM's PED, PEXD, and MPR for a sentence come from its latest row in
     normalized_state.state_sentence_length, which holds the dates NDOC's
     system calculated most recently. Its RETRO date comes from the sentence
     inputs view's state_specific_inputs.
@@ -170,6 +171,7 @@ SELECT
     ) AS {_OSM_RETRO_DATE_COLUMN},
     osm_dates.{_OSM_PAROLE_ELIGIBILITY_DATE_COLUMN},
     osm_dates.{_OSM_PROJECTED_EXPIRATION_DATE_COLUMN},
+    osm_dates.{_OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN},
 FROM {inputs_address.format_address_for_query()} inputs
 LEFT JOIN (
     SELECT
@@ -204,6 +206,8 @@ LEFT JOIN (
         parole_eligibility_date_external AS {_OSM_PAROLE_ELIGIBILITY_DATE_COLUMN},
         projected_completion_date_min_external
             AS {_OSM_PROJECTED_EXPIRATION_DATE_COLUMN},
+        projected_parole_release_date_external
+            AS {_OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN},
     FROM `{project_id}.normalized_state.state_sentence_length`
     WHERE state_code = 'US_NV'
     QUALIFY ROW_NUMBER() OVER (
@@ -488,4 +492,7 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
         osm_retro_date=row[_OSM_RETRO_DATE_COLUMN],
         osm_parole_eligibility_date=row[_OSM_PAROLE_ELIGIBILITY_DATE_COLUMN],
         osm_projected_expiration_date=row[_OSM_PROJECTED_EXPIRATION_DATE_COLUMN],
+        osm_mandatory_parole_release_date=row[
+            _OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN
+        ],
     )

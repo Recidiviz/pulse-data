@@ -79,6 +79,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=12,
@@ -102,6 +103,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -257,6 +259,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -331,6 +334,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -398,6 +402,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=21,
@@ -421,6 +426,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=22,
@@ -444,6 +450,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=23,
@@ -467,6 +474,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=24,
@@ -490,6 +498,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -669,6 +678,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=31,
@@ -692,6 +702,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=32,
@@ -715,6 +726,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -838,6 +850,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -933,6 +946,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=52,
@@ -956,6 +970,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
             ],
         )
@@ -1068,6 +1083,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                 osm_retro_date=datetime.date(2024, 1, 22),
                 osm_parole_eligibility_date=osm_date,
                 osm_projected_expiration_date=osm_date,
+                osm_mandatory_parole_release_date=None,
             )
 
         resident = UsNvResidentInputs(
@@ -1135,7 +1151,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
     def test_osm_dates_are_the_latest_of_unfinished_sentences(self) -> None:
         # Aggregate 30 combines sentences 31 and 32, and sentence 33 runs
         # concurrently. Sentences 31, 32, and the completed sentence 34 have later
-        # dates, which don't count.
+        # dates, which don't count. Sentence 33 has the latest MPR, while the
+        # aggregate has the latest PED.
         resident = UsNvResidentInputs(
             person_id=3,
             pseudonymized_id="pseudo-3",
@@ -1166,6 +1183,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2030, 1, 1),
                     osm_projected_expiration_date=datetime.date(2035, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2033, 1, 1),
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=31,
@@ -1189,6 +1207,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2040, 1, 1),
                     osm_projected_expiration_date=datetime.date(2040, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2039, 1, 1),
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=32,
@@ -1212,6 +1231,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2040, 1, 1),
                     osm_projected_expiration_date=datetime.date(2040, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2039, 1, 1),
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=33,
@@ -1235,6 +1255,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2029, 6, 1),
                     osm_projected_expiration_date=datetime.date(2036, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2034, 6, 1),
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=34,
@@ -1258,6 +1279,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2041, 1, 1),
                     osm_projected_expiration_date=datetime.date(2041, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2040, 6, 1),
                 ),
             ],
         )
@@ -1279,7 +1301,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "derivation": None,
                 },
                 "mandatoryParoleReleaseDate": {
-                    "date": None,
+                    "date": "2034-06-01",
                     "isNotApplicable": False,
                     "derivation": None,
                 },
@@ -1327,6 +1349,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2034, 2, 1),
                     osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=41,
@@ -1350,6 +1373,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_retro_date=None,
                     osm_parole_eligibility_date=datetime.date(2034, 1, 1),
                     osm_projected_expiration_date=datetime.date(2036, 1, 1),
+                    osm_mandatory_parole_release_date=datetime.date(2035, 1, 1),
                 ),
             ],
         )
@@ -1442,6 +1466,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         osm_retro_date=None,
                         osm_parole_eligibility_date=None,
                         osm_projected_expiration_date=None,
+                        osm_mandatory_parole_release_date=None,
                     ),
                 ],
             )
@@ -1487,6 +1512,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         osm_retro_date=None,
                         osm_parole_eligibility_date=None,
                         osm_projected_expiration_date=None,
+                        osm_mandatory_parole_release_date=None,
                     ),
                 ],
             )
@@ -1536,6 +1562,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         osm_retro_date=None,
                         osm_parole_eligibility_date=None,
                         osm_projected_expiration_date=None,
+                        osm_mandatory_parole_release_date=None,
                     ),
                 ],
             )
@@ -1573,6 +1600,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                 osm_retro_date=None,
                 osm_parole_eligibility_date=None,
                 osm_projected_expiration_date=None,
+                osm_mandatory_parole_release_date=None,
             )
 
         resident = UsNvResidentInputs(
