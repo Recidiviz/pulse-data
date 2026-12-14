@@ -199,6 +199,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseDate": None,
                                 "enhancements": [],
                                 "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                                "sb413Dates": None,
                             },
                             {
                                 "sequenceNumber": 2,
@@ -223,6 +224,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseDate": None,
                                 "enhancements": [],
                                 "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                                "sb413Dates": None,
                             },
                             {
                                 "sequenceNumber": 3,
@@ -249,6 +251,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseDate": None,
                                 "enhancements": [],
                                 "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                                "sb413Dates": None,
                             },
                         ],
                         "aggregates": [],

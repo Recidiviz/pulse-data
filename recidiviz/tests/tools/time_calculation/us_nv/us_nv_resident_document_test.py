@@ -24,12 +24,16 @@ import attr
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
-from recidiviz.sentence_calculator.models.outputs import TrackedProjectedDates
+from recidiviz.sentence_calculator.models.outputs import (
+    TrackedLongestSentencePath,
+    TrackedProjectedDates,
+)
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
 )
 from recidiviz.sentence_calculator.models.tracked import TrackedValue
 from recidiviz.tools.time_calculation.us_nv.us_nv_resident_document import (
+    _sb_413_sentence_dates,
     build_calculated_us_nv_resident_document,
     build_calculation_error_us_nv_resident_document,
     build_derivation_node,
@@ -233,8 +237,11 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": "2019-04-30",
                         "enhancements": [],
-                        # The LWO sentence rules out both dates.
+                        # The LWO sentence rules out both dates under both laws.
                         "preSb413Dates": _sentence_dates(
+                            ped=_NOT_APPLICABLE, pexd=_NOT_APPLICABLE
+                        ),
+                        "sb413Dates": _sentence_dates(
                             ped=_NOT_APPLICABLE, pexd=_NOT_APPLICABLE
                         ),
                     },
@@ -261,8 +268,12 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
-                        # OSM has no dates for it.
+                        # OSM has no dates for it. It never starts, so it
+                        # can't have SB 413 dates.
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": _sentence_dates(
+                            ped=_NOT_APPLICABLE, pexd=_NOT_APPLICABLE
+                        ),
                     },
                 ],
                 "aggregates": [],
@@ -716,6 +727,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "enhancements": [],
                         # The sentence is finished, so it has no dates of its own.
                         "preSb413Dates": None,
+                        "sb413Dates": None,
                     },
                     {
                         "sequenceNumber": 2,
@@ -740,6 +752,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": None,
+                        "sb413Dates": None,
                     },
                     {
                         "sequenceNumber": 3,
@@ -764,6 +777,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": None,
+                        "sb413Dates": None,
                     },
                     {
                         "sequenceNumber": 4,
@@ -790,6 +804,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": None,
                     },
                 ],
                 "aggregates": [
@@ -807,6 +822,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "currentLawCredits": None,
                         "sb413Credits": None,
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": None,
                     }
                 ],
             },
@@ -955,6 +971,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": None,
+                        "sb413Dates": None,
                     },
                     {
                         "sequenceNumber": 2,
@@ -979,6 +996,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": None,
+                        "sb413Dates": None,
                     },
                 ],
                 # The aggregate's placeholder description isn't on the page.
@@ -997,6 +1015,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "currentLawCredits": None,
                         "sb413Credits": None,
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": None,
                     }
                 ],
             },
@@ -1097,6 +1116,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "offenseDate": None,
                     "enhancements": [],
                     "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                    # The resident's dates, since this is their only sentence.
+                    "sb413Dates": _sentence_dates(ped="2024-09-02", pexd="2025-12-21"),
                 }
             ],
             document["sentences"],
@@ -1219,6 +1240,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": None,
                     },
                     {
                         "sequenceNumber": 2,
@@ -1243,6 +1265,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseDate": None,
                         "enhancements": [],
                         "preSb413Dates": _sentence_dates(ped=None, pexd=None),
+                        "sb413Dates": None,
                     },
                 ],
                 "aggregates": [],
@@ -1348,18 +1371,28 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "preSb413Dates": _sentence_dates(
                         ped="2025-03-01", pexd="2025-03-01"
                     ),
+                    # Its adjusted terms of 237 - 10 = 227 and 712 - 10 = 702
+                    # days, counted from 2024-02-01.
+                    "sb413Dates": _sentence_dates(ped="2024-09-14", pexd="2026-01-02"),
                 }
             ],
             document["aggregates"],
         )
-        # The sentences inside the aggregate get no dates of their own, though
-        # OSM dates them, since the page shows only the aggregate's.
+        # The sentences inside the aggregate get no dates of their own under
+        # either law, though OSM dates them, since the page shows only the
+        # aggregate's.
         self.assertEqual(
             [None, None],
             [sentence["preSb413Dates"] for sentence in document["sentences"]],
         )
+        self.assertEqual(
+            [None, None],
+            [sentence["sb413Dates"] for sentence in document["sentences"]],
+        )
 
-    def test_each_sentence_gets_its_own_current_law_dates(self) -> None:
+    def test_each_sentence_gets_its_own_dates_under_both_laws(self) -> None:
+        # Sentence 72 runs consecutive to sentence 71, so it starts the day after
+        # sentence 71's SB 413 PEXD, 2025-12-21.
         resident = UsNvResidentInputs(
             person_id=7,
             pseudonymized_id="pseudo-7",
@@ -1441,8 +1474,20 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
             ],
             [sentence["preSb413Dates"] for sentence in document["sentences"]],
         )
+        # Sentence 71 has 237 of its 366 min term days and 712 of its 1,096 max
+        # term days left after SB 413's reduction, counted from 2024-01-10.
+        # Sentence 72 has 237 of 365 and 474 of 730, counted from 2025-12-22.
+        self.assertEqual(
+            [
+                _sentence_dates(ped="2024-09-02", pexd="2025-12-21"),
+                _sentence_dates(ped="2026-08-15", pexd="2027-04-09"),
+            ],
+            [sentence["sb413Dates"] for sentence in document["sentences"]],
+        )
 
     def test_finished_sentence_has_no_dates_of_its_own(self) -> None:
+        # The person stopped serving sentence 81 on 2025-06-30, so sentence 82
+        # starts 2025-07-01.
         resident = UsNvResidentInputs(
             person_id=8,
             pseudonymized_id="pseudo-8",
@@ -1518,8 +1563,15 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            [None, _sentence_dates(ped=None, pexd=None)],
-            [sentence["preSb413Dates"] for sentence in document["sentences"]],
+            [None, None],
+            [
+                document["sentences"][0]["preSb413Dates"],
+                document["sentences"][0]["sb413Dates"],
+            ],
+        )
+        self.assertEqual(
+            _sentence_dates(ped="2026-02-22", pexd="2026-10-17"),
+            document["sentences"][1]["sb413Dates"],
         )
 
     def test_finished_aggregate_and_its_sentences_have_no_dates_of_their_own(
@@ -1583,15 +1635,210 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
 
         self.assertEqual(
             [
-                ("DISCHARGED", None),
-                ("DISCHARGED", None),
-                ("DISCHARGED", None),
+                ("DISCHARGED", None, None),
+                ("DISCHARGED", None, None),
+                ("DISCHARGED", None, None),
             ],
             [
-                (sentence["status"], sentence["preSb413Dates"])
+                (sentence["status"], sentence["preSb413Dates"], sentence["sb413Dates"])
                 for sentence in document["aggregates"] + document["sentences"]
             ],
         )
+
+    def test_pending_sentence_ndoc_ended_has_no_sb_413_pexd(self) -> None:
+        # NDOC records an end for a few pending sentences. The calculator ends the
+        # term on that day, which isn't a projection.
+        resident = UsNvResidentInputs(
+            person_id=10,
+            pseudonymized_id="pseudo-10",
+            ndoc_id="1010",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="510",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=101,
+                    sentence_external_id="9101",
+                    status=StateSentenceStatus.IMPOSED_PENDING_SERVING,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=datetime.date(2025, 7, 1),
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=3, months=0, days=0),
+                    offense_code="50501",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=None,
+                    osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+
+        document = build_calculated_us_nv_resident_document(
+            resident=resident,
+            result=calculate_sentences(
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
+            ),
+            calculated_date=_CALCULATED_DATE,
+        )
+
+        self.assertEqual(
+            _sentence_dates(ped="2024-09-02", pexd=None),
+            document["sentences"][0]["sb413Dates"],
+        )
+
+    def test_sentence_date_its_type_rules_out_is_dropped_with_a_warning(self) -> None:
+        # The calculator projects an end for a sentence with a max term, which a
+        # LIFE sentence never has, so pairing that term calculation with a LIFE
+        # row gives a PEXD the row's type rules out.
+        row = UsNvSentenceInputRow(
+            sentence_id=111,
+            sentence_external_id="9111",
+            status=StateSentenceStatus.SERVING,
+            sentence_type=SentenceType.OTHER,
+            imposed_date=datetime.date(2024, 1, 5),
+            start_date_before_jail_credit=datetime.date(2024, 1, 10),
+            actual_end_date_exclusive=None,
+            parent_sentence_ids=[],
+            jail_credit_days=0,
+            min_term=Term(years=1, months=0, days=0),
+            max_term=Term(years=3, months=0, days=0),
+            offense_code="50501",
+            offense_date=None,
+            offense_category=NevadaOffenseCategory.UNKNOWN,
+            offense_groups=[],
+            offense_description=None,
+            is_aggregate=False,
+            aggregate_sentence_id=None,
+            osm_retro_date=None,
+            osm_parole_eligibility_date=None,
+            osm_projected_expiration_date=None,
+            osm_mandatory_parole_release_date=None,
+            osm_bottom_parole_eligibility_date=None,
+            case_number=None,
+            offender_case_id=None,
+        )
+        resident = UsNvResidentInputs(
+            person_id=11,
+            pseudonymized_id="pseudo-11",
+            ndoc_id="1011",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="511",
+            sentence_rows=[row],
+        )
+        longest_path = calculate_sentences(
+            resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+            release_day_calendar=None,
+        ).longest_path
+        assert longest_path is not None
+        term_calculation = longest_path.sentence_terms["111"]
+        assert term_calculation.sentence_ped is not None
+
+        with self.assertLogs(level="WARNING") as logs:
+            dates = _sb_413_sentence_dates(
+                row=attr.evolve(row, sentence_type=SentenceType.LIFE, max_term=Term()),
+                term_calculation=term_calculation,
+            )
+
+        self.assertEqual(
+            [
+                "WARNING:root:Sentence [111] has an SB 413 [PEXD] although its "
+                "sentence type [LIFE] means it can't have one. Dropping the date."
+            ],
+            logs.output,
+        )
+        self.assertEqual(
+            {
+                "paroleEligibilityDate": {
+                    "date": term_calculation.sentence_ped.value.isoformat(),
+                    "isNotApplicable": False,
+                    "derivation": None,
+                },
+                "maxDischargeDate": {
+                    "date": None,
+                    "isNotApplicable": True,
+                    "derivation": None,
+                },
+            },
+            dates,
+        )
+
+    def test_started_sentence_with_no_term_calculation_raises(self) -> None:
+        resident = UsNvResidentInputs(
+            person_id=12,
+            pseudonymized_id="pseudo-12",
+            ndoc_id="1012",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="512",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=121,
+                    sentence_external_id="9121",
+                    status=StateSentenceStatus.SERVING,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=3, months=0, days=0),
+                    offense_code="50501",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=None,
+                    osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+        result = calculate_sentences(
+            resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+            release_day_calendar=None,
+        )
+        # The sentence starts, so the calculator gives it a term calculation.
+        # Leaving that out stands in for a bug that loses it.
+        result_with_no_term = attr.evolve(
+            result,
+            longest_path=attr.evolve(
+                assert_type(result.longest_path, TrackedLongestSentencePath),
+                sentence_terms={},
+            ),
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Sentence \[121\] has no SB 413 term calculation although it "
+            r"starts\.$",
+        ):
+            build_calculated_us_nv_resident_document(
+                resident=resident,
+                result=result_with_no_term,
+                calculated_date=_CALCULATED_DATE,
+            )
 
     def test_life_sentence_gets_a_ped_but_no_pexd(self) -> None:
         # OSM's PEXD for the LIFE sentence is left out, since a LIFE sentence never
@@ -1646,6 +1893,11 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         self.assertEqual(
             _sentence_dates(ped="2033-01-01", pexd=_NOT_APPLICABLE),
             document["sentences"][0]["preSb413Dates"],
+        )
+        # SB 413 leaves 2,374 of the 3,653 min term days, counted from 2024-01-10.
+        self.assertEqual(
+            _sentence_dates(ped="2030-07-10", pexd=_NOT_APPLICABLE),
+            document["sentences"][0]["sb413Dates"],
         )
 
     def test_osm_dates_are_the_latest_of_unfinished_sentences(self) -> None:

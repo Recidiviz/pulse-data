@@ -113,6 +113,12 @@ _PAROLE_ELIGIBILITY_DATE_FIELDS = {
     _BOTTOM_PAROLE_ELIGIBILITY_DATE_FIELD,
     _PAROLE_ELIGIBILITY_DATE_FIELD,
 }
+# The dates the page shows for each sentence and aggregate under both laws, with
+# the abbreviation the page's error messages use for each.
+_SENTENCE_DATE_ABBREVIATIONS_BY_FIELD = {
+    _PAROLE_ELIGIBILITY_DATE_FIELD: "PED",
+    _MAX_DISCHARGE_DATE_FIELD: "PEXD",
+}
 
 # Statuses that say a sentence is neither being served, imposed and waiting to
 # start, nor finished. The page shows these sentences under an unknown status.
@@ -220,6 +226,7 @@ def build_calculated_us_nv_resident_document(
         sb_413_dates=sb_413_dates,
         sentence_terms=longest_path.sentence_terms,
         path_sentence_ids=longest_path.path_sentence_ids,
+        unstarted_sentence_ids=longest_path.unstarted_sentence_ids,
     )
 
 
@@ -241,6 +248,7 @@ def build_calculation_error_us_nv_resident_document(
         sb_413_dates=None,
         sentence_terms={},
         path_sentence_ids=[],
+        unstarted_sentence_ids=[],
     )
 
 
@@ -253,10 +261,11 @@ def _build_document(
     sb_413_dates: dict[str, Any] | None,
     sentence_terms: dict[str, SentenceTermCalculation],
     path_sentence_ids: list[str],
+    unstarted_sentence_ids: list[str],
 ) -> dict[str, Any]:
     """Returns the resident page document. sb_413_calculated_date is None,
-    and sentence_terms and path_sentence_ids are empty, when the calculation
-    failed."""
+    and sentence_terms, path_sentence_ids, and unstarted_sentence_ids are
+    empty, when the calculation failed."""
     sequence_numbers = _sequence_numbers_by_sentence_id(resident)
     rows_by_sentence_id = {r.sentence_id: r for r in resident.sentence_rows}
     # TODO(NV-142): Read the sentences controlling the next-up PED and PEXD from
@@ -277,14 +286,45 @@ def _build_document(
 
     aggregate_ids = {r.sentence_id for r in resident.sentence_rows if r.is_aggregate}
 
+    def sb_413_dates_of(row: UsNvSentenceInputRow) -> dict[str, Any] | None:
+        """Returns the SB 413 PED and PEXD of the row (an aggregate or a sentence
+        not part of an aggregate), or None when the calculation failed.
+
+        Both dates of a sentence that never starts, since it runs consecutive to
+        a LIFE, LWO, or DEATH sentence, are marked not applicable.
+
+        Raises a ValueError when a sentence that does start has no term
+        calculation. Only a vacated sentence should have none, and the page
+        shows a vacated sentence as overturned with no dates, so this never
+        sees one."""
+        if calculation_status is not UsNvCalculationStatus.CALCULATED:
+            return None
+        sentence_id = str(row.sentence_id)
+        if sentence_id in unstarted_sentence_ids:
+            return {
+                field: _projected_date(
+                    date=None, is_not_applicable=True, derivation=None
+                )
+                for field in _SENTENCE_DATE_ABBREVIATIONS_BY_FIELD
+            }
+        if sentence_id not in sentence_terms:
+            raise ValueError(
+                f"Sentence [{sentence_id}] has no SB 413 term calculation although "
+                f"it starts."
+            )
+        return _sb_413_sentence_dates(
+            row=row, term_calculation=sentence_terms[sentence_id]
+        )
+
     def sentence_dates_of(
         row: UsNvSentenceInputRow, *, is_calculated_alone: bool
     ) -> dict[str, dict[str, Any] | None]:
-        """Returns the dates of row (a sentence or an aggregate) under current
-        law. They're null unless the person is serving the row or has yet to
+        """Returns the dates of row (a sentence or an aggregate) under both
+        laws. Both are null unless the person is serving the row or has yet to
         start it, so every date is projected rather than the day the person
-        stopped serving it. They're also null for a sentence inside an
-        aggregate, since the page shows only the aggregate's dates."""
+        stopped serving it. Both are also null for a sentence inside an
+        aggregate, since the page shows only the aggregate's dates and the
+        calculator calculates the aggregate as one sentence."""
         # TODO(NV-226): Decide whether SUSPENDED and INTERNAL_UNKNOWN sentences get
         # their own PED and PEXD. The resident's current law dates count them, but
         # these per-sentence dates don't.
@@ -292,8 +332,11 @@ def _build_document(
             StateSentenceStatus.SERVING,
             StateSentenceStatus.IMPOSED_PENDING_SERVING,
         }:
-            return {"preSb413Dates": None}
-        return {"preSb413Dates": _pre_sb_413_sentence_dates(row)}
+            return {"preSb413Dates": None, "sb413Dates": None}
+        return {
+            "preSb413Dates": _pre_sb_413_sentence_dates(row),
+            "sb413Dates": sb_413_dates_of(row),
+        }
 
     def consecutive_to_sequence_numbers(row: UsNvSentenceInputRow) -> list[int]:
         """Returns the numbers of the sentences row is consecutive to: a parent
@@ -597,6 +640,69 @@ def _pre_sb_413_sentence_dates(row: UsNvSentenceInputRow) -> dict[str, Any]:
         )
         for field, date in osm_dates_by_field.items()
     }
+
+
+def _sb_413_sentence_dates(
+    *,
+    row: UsNvSentenceInputRow,
+    term_calculation: SentenceTermCalculation,
+) -> dict[str, Any]:
+    """Returns the PED and PEXD the calculator calculated for the row (an
+    aggregate or a sentence not part of an aggregate) under SB 413, from the
+    row's term calculation.
+
+    The PED is the sentence's own PED, before the calculator adjusts it for
+    overlapping sentences. The PEXD is the last day of the sentence's projected
+    term. It's null when NDOC records the day the person stopped serving the
+    sentence, as it does for a few pending sentences, since the calculator then
+    ends the term on that day rather than projecting it.
+
+    A date the row's sentence type rules out is marked not applicable.
+
+    The dates have no derivation. The page doesn't show one, and a consecutive
+    sentence's derivation repeats those of every sentence before it, so it would
+    make the residents file several times larger.
+
+    When the calculator returns a date that the row's sentence type rules out,
+    this logs a warning and drops the date, as
+    build_calculated_us_nv_resident_document does for a resident's dates.
+    """
+    tracked_dates_by_field: dict[str, TrackedValue[datetime.date] | None] = {
+        _PAROLE_ELIGIBILITY_DATE_FIELD: term_calculation.sentence_ped,
+        # TODO(NV-208): Show a warning on the resident page when NDOC records the
+        # day the person stopped serving a pending sentence, which leaves the
+        # sentence's SB 413 PEXD blank.
+        _MAX_DISCHARGE_DATE_FIELD: (
+            term_calculation.end_date
+            if term_calculation.actual_end_date_exclusive is None
+            else None
+        ),
+    }
+    not_applicable_fields = _sentence_not_applicable_fields(row)
+    sb_413_dates: dict[str, Any] = {}
+    for field, tracked_date in tracked_dates_by_field.items():
+        if field in not_applicable_fields:
+            if tracked_date is not None:
+                logging.warning(
+                    "Sentence [%s] has an SB 413 [%s] although its sentence type "
+                    "[%s] means it can't have one. Dropping the date.",
+                    row.sentence_id,
+                    _SENTENCE_DATE_ABBREVIATIONS_BY_FIELD[field],
+                    assert_type(row.sentence_type, SentenceType).value,
+                )
+            sb_413_dates[field] = _projected_date(
+                date=None, is_not_applicable=True, derivation=None
+            )
+            continue
+        if tracked_date is None:
+            sb_413_dates[field] = _projected_date(
+                date=None, is_not_applicable=False, derivation=None
+            )
+            continue
+        sb_413_dates[field] = _projected_date(
+            date=tracked_date.value, is_not_applicable=False, derivation=None
+        )
+    return sb_413_dates
 
 
 def _sentence_not_applicable_fields(row: UsNvSentenceInputRow) -> set[str]:
