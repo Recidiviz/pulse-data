@@ -36,16 +36,19 @@ class TestCleanupExitedPods(unittest.TestCase):
 
     @patch(
         "recidiviz.airflow.dags.monitoring.cleanup_exited_pods"
-        ".airflow_workloads_entrypoint_class_names",
-        return_value=frozenset(),
+        ".get_airflow_workloads_kubernetes_hook"
     )
     @patch("recidiviz.airflow.dags.monitoring.cleanup_exited_pods.get_client")
     @freezegun.freeze_time(datetime.datetime(2023, 8, 24, 0, 0, 0, 0, tzinfo=tzlocal()))
     def test_cleanup_exited_pods(
-        self, mock_get_client: MagicMock, _mock_entrypoint_class_names: MagicMock
+        self, mock_get_client: MagicMock, mock_get_airflow_workloads_hook: MagicMock
     ) -> None:
         """Pods that have not been running for more than POD_TTL_HOURS"""
         mock_client = mock_get_client.return_value
+        airflow_workloads_client = (
+            mock_get_airflow_workloads_hook.return_value.core_v1_client
+        )
+        airflow_workloads_client.list_namespaced_pod.return_value = V1PodList(items=[])
 
         recent_pod = V1Pod(
             metadata=V1ObjectMeta(name="recent-pod"),
@@ -83,22 +86,17 @@ class TestCleanupExitedPods(unittest.TestCase):
         mock_client.delete_namespaced_pod.assert_called_once_with(
             namespace=COMPOSER_USER_WORKLOADS, name=old_pod.metadata.name
         )
+        airflow_workloads_client.delete_namespaced_pod.assert_not_called()
 
     @patch(
         "recidiviz.airflow.dags.monitoring.cleanup_exited_pods"
         ".get_airflow_workloads_kubernetes_hook"
     )
-    @patch(
-        "recidiviz.airflow.dags.monitoring.cleanup_exited_pods"
-        ".airflow_workloads_entrypoint_class_names",
-        return_value=frozenset({"RawDataChunkNormalizationEntrypoint"}),
-    )
     @patch("recidiviz.airflow.dags.monitoring.cleanup_exited_pods.get_client")
     @freezegun.freeze_time(datetime.datetime(2023, 8, 24, 0, 0, 0, 0, tzinfo=tzlocal()))
-    def test_cleans_airflow_workloads_cluster_once_an_entrypoint_runs_there(
+    def test_cleans_airflow_workloads_cluster(
         self,
         mock_get_client: MagicMock,
-        _mock_entrypoint_class_names: MagicMock,
         mock_get_airflow_workloads_hook: MagicMock,
     ) -> None:
         mock_get_client.return_value.list_namespaced_pod.return_value = V1PodList(

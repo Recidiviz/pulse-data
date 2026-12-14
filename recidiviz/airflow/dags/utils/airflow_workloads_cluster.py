@@ -29,7 +29,6 @@ from airflow.providers.google.cloud.hooks.kubernetes_engine import (
 from kubernetes.client import models as k8s
 
 from recidiviz.airflow.dags.utils.environment import get_project_id
-from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 
 AIRFLOW_WORKLOADS_CLUSTER_NAME = "airflow-workloads"
 AIRFLOW_WORKLOADS_CLUSTER_LOCATION = "us-central1"
@@ -50,60 +49,23 @@ AIRFLOW_WORKLOADS_TOLERATIONS = [
 ]
 AIRFLOW_WORKLOADS_NODE_SELECTOR = {AIRFLOW_WORKLOADS_NODE_KEY: "true"}
 
-# Entrypoint class names whose pods run on the airflow-workloads cluster, per
-# project. An entrypoint not listed for a project runs in the Composer
-# environment's own cluster there. Add an entrypoint to a project only after
-# both Atmos components have been applied in that project.
-# TODO(AUR-376): Once every entrypoint is listed for both projects, delete this
-# mapping and the Composer cluster path in RecidivizKubernetesPodOperator.
-_AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID: dict[str, frozenset[str]] = {
-    # TODO(AUR-376): List IdentityServiceExportEntrypoint once the identity
-    # service's CALLER_BY_SERVICE_ACCOUNT names the airflow-workloads service
-    # account.
-    GCP_PROJECT_STAGING: frozenset(
-        {
-            "ApplyDatasetProtectionTagsEntrypoint",
-            "ApplyRowLevelPermissionsEntrypoint",
-            "BigQueryRefreshEntrypoint",
-            "DataflowMetricPruningEntrypoint",
-            "DatasetCleanupEntrypoint",
-            "DocumentUploadEntrypoint",
-            "IngestCheckRawDataFlashingEntrypoint",
-            "LLMDocumentExtractionSyncJobEntrypoint",
-            "MetricExportTimelinessEntrypoint",
-            "MetricViewExportEntrypoint",
-            "RawDataChunkNormalizationEntrypoint",
-            "RawDataFileChunkingEntrypoint",
-            "RekeyTablesToCmekEntrypoint",
-            "ReportAirflowEnvironmentAgeEntrypoint",
-            "ReportSftpIngestReadyFileTimelinessEntrypoint",
-            "UpdateBigQuerySourceTableSchemataEntrypoint",
-            "UpdateLLMExtractionManagedViewGraphEntrypoint",
-            "UpdateManagedViewGraphEntrypoint",
-            "UpdateRawDataManagedViewGraphEntrypoint",
-            "ValidateSourceTableDatasetsEntrypoint",
-            "ValidationEntrypoint",
-        }
-    ),
-    GCP_PROJECT_PRODUCTION: frozenset(),
-}
-
-
-def airflow_workloads_entrypoint_class_names() -> frozenset[str]:
-    """Returns the entrypoints whose pods run on the airflow-workloads cluster
-    in this Composer environment's project."""
-    project_id = get_project_id()
-    if project_id not in _AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID:
-        # Projects without an airflow-workloads cluster, such as the one unit
-        # tests run under, keep every pod on the Composer cluster.
-        return frozenset()
-    return _AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID[project_id]
+# Entrypoint class names whose pods still run in the Composer environment's own
+# cluster. Pods for every other entrypoint run on the airflow-workloads cluster.
+# TODO(AUR-376): Once this set is empty, delete it and the Composer cluster path
+# in RecidivizKubernetesPodOperator.
+_COMPOSER_CLUSTER_ENTRYPOINT_CLASS_NAMES: frozenset[str] = frozenset(
+    {
+        # TODO(AUR-376): Remove once the identity service's
+        # CALLER_BY_SERVICE_ACCOUNT names the airflow-workloads service account.
+        "IdentityServiceExportEntrypoint",
+    }
+)
 
 
 def runs_on_airflow_workloads_cluster(entrypoint_class_name: str) -> bool:
     """Returns whether pods for the entrypoint run on the airflow-workloads
-    cluster in this Composer environment's project."""
-    return entrypoint_class_name in airflow_workloads_entrypoint_class_names()
+    cluster instead of in the Composer environment's own cluster."""
+    return entrypoint_class_name not in _COMPOSER_CLUSTER_ENTRYPOINT_CLASS_NAMES
 
 
 def get_airflow_workloads_kubernetes_hook() -> GKEKubernetesHook:

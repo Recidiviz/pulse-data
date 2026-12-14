@@ -28,43 +28,24 @@ from recidiviz.airflow.dags.utils.airflow_workloads_cluster import (
     runs_on_airflow_workloads_cluster,
 )
 
-_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID = {
-    "recidiviz-staging": frozenset({"RawDataChunkNormalizationEntrypoint"}),
-    "recidiviz-123": frozenset(),
-}
-
 
 @patch.object(
     airflow_workloads_cluster,
-    "_AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID",
-    _ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID,
+    "_COMPOSER_CLUSTER_ENTRYPOINT_CLASS_NAMES",
+    frozenset({"RawDataFileChunkingEntrypoint"}),
 )
 class TestRunsOnAirflowWorkloadsCluster(unittest.TestCase):
     """Tests for runs_on_airflow_workloads_cluster."""
 
-    def test_entrypoint_listed_for_the_project(self) -> None:
-        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-staging"}):
-            self.assertTrue(
-                runs_on_airflow_workloads_cluster("RawDataChunkNormalizationEntrypoint")
-            )
+    def test_entrypoint_runs_on_airflow_workloads_cluster_by_default(self) -> None:
+        self.assertTrue(
+            runs_on_airflow_workloads_cluster("RawDataChunkNormalizationEntrypoint")
+        )
 
-    def test_entrypoint_listed_only_for_another_project(self) -> None:
-        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-123"}):
-            self.assertFalse(
-                runs_on_airflow_workloads_cluster("RawDataChunkNormalizationEntrypoint")
-            )
-
-    def test_entrypoint_not_listed_for_the_project(self) -> None:
-        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-staging"}):
-            self.assertFalse(
-                runs_on_airflow_workloads_cluster("RawDataFileChunkingEntrypoint")
-            )
-
-    def test_project_without_an_airflow_workloads_cluster(self) -> None:
-        with patch.dict(os.environ, {"GCP_PROJECT": "recidiviz-testing"}):
-            self.assertFalse(
-                runs_on_airflow_workloads_cluster("RawDataChunkNormalizationEntrypoint")
-            )
+    def test_entrypoint_kept_on_composer_cluster(self) -> None:
+        self.assertFalse(
+            runs_on_airflow_workloads_cluster("RawDataFileChunkingEntrypoint")
+        )
 
 
 class TestGetAirflowWorkloadsKubernetesHook(unittest.TestCase):
@@ -96,10 +77,13 @@ class TestGetAirflowWorkloadsKubernetesHook(unittest.TestCase):
         )
 
 
-class TestAirflowWorkloadsEntrypointClassNames(unittest.TestCase):
-    """Tests that the per-project entrypoint lists only name real entrypoints."""
+class TestComposerClusterEntrypointClassNames(unittest.TestCase):
+    """Tests that the entrypoints kept on the Composer cluster are real
+    entrypoints."""
 
-    def test_listed_entrypoint_class_names_are_real_entrypoints(self) -> None:
+    def test_composer_cluster_entrypoint_class_names_are_real_entrypoints(
+        self,
+    ) -> None:
         # The entrypoint registry itself cannot be imported into the Airflow
         # environment. recidiviz_kubernetes_resources.yaml has one entry per
         # registered entrypoint, which
@@ -108,12 +92,8 @@ class TestAirflowWorkloadsEntrypointClassNames(unittest.TestCase):
         real_entrypoint_class_names = set(
             KubernetesEntrypointResourceAllocator().resources_config
         )
-        # pylint: disable=protected-access
-        for (
-            project_id,
-            class_names,
-        ) in (
-            airflow_workloads_cluster._AIRFLOW_WORKLOADS_ENTRYPOINT_CLASS_NAMES_BY_PROJECT_ID.items()
-        ):
-            with self.subTest(project_id=project_id):
-                self.assertLessEqual(class_names, real_entrypoint_class_names)
+        self.assertLessEqual(
+            # pylint: disable-next=protected-access
+            airflow_workloads_cluster._COMPOSER_CLUSTER_ENTRYPOINT_CLASS_NAMES,
+            real_entrypoint_class_names,
+        )

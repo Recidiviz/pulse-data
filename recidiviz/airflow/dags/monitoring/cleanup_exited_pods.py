@@ -27,7 +27,6 @@ from recidiviz.airflow.dags.operators.recidiviz_kubernetes_pod_operator import (
 )
 from recidiviz.airflow.dags.utils.airflow_workloads_cluster import (
     AIRFLOW_WORKLOADS_NAMESPACE,
-    airflow_workloads_entrypoint_class_names,
     get_airflow_workloads_kubernetes_hook,
 )
 
@@ -68,11 +67,7 @@ def cleanup_exited_pods() -> None:
     """Deletes pods that have not been active in the last POD_HISTORY_TTL, in
     every cluster this environment runs entrypoint pods on."""
     _delete_expired_pods(k8s_client=get_client(), namespace=COMPOSER_USER_WORKLOADS)
-
-    # The airflow-workloads cluster may not exist in a project until its first
-    # entrypoint is moved there.
-    if airflow_workloads_entrypoint_class_names():
-        _delete_expired_pods(
-            k8s_client=get_airflow_workloads_kubernetes_hook().core_v1_client,
-            namespace=AIRFLOW_WORKLOADS_NAMESPACE,
-        )
+    _delete_expired_pods(
+        k8s_client=get_airflow_workloads_kubernetes_hook().core_v1_client,
+        namespace=AIRFLOW_WORKLOADS_NAMESPACE,
+    )

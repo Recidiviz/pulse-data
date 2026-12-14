@@ -217,9 +217,9 @@ class KubernetesEntrypointResourceAllocator:
 class RecidivizKubernetesPodOperator(KubernetesPodOperator):
     """KubernetesPodOperator that runs a Recidiviz entrypoint.
 
-    The pod runs in the Composer environment's own cluster unless
-    runs_on_airflow_workloads_cluster() lists its entrypoint, in which case it
-    runs on the airflow-workloads cluster.
+    The pod runs on the airflow-workloads cluster unless
+    runs_on_airflow_workloads_cluster() is False for its entrypoint, in which
+    case it runs in the Composer environment's own cluster.
     """
 
     def __init__(
