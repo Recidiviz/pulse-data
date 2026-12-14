@@ -38,6 +38,8 @@ PATHWAYS_ALLOWED_ORIGINS = [
     r"https\://dashboard-staging\.recidiviz\.org$",
     r"https\://dashboard-demo\.recidiviz\.org$",
     r"https\://dashboard\.recidiviz\.org$",
+    # TODO(OBT-59398): Remove dashboard-cdn once the dashboard CDN rollout is complete.
+    r"https\://dashboard-cdn\.recidiviz\.org$",
     r"https\://recidiviz-dashboard-stag-e1108--[^.]+?\.web\.app$",
 ]
 
