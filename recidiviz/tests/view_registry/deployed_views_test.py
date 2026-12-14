@@ -422,6 +422,17 @@ class ViewDagInvariantTests(unittest.TestCase):
                 dataset_id="llm_eval__label_studio",
                 table_id="meetings_llmaj_triage_submitted_tasks",
             ),
+            # Final grades across every onboarded state, which read each meeting's admin
+            # review outcomes, staff votes, current outputs, start time and pipeline
+            # run.
+            BigQueryAddress(
+                dataset_id="llm_eval__label_studio",
+                table_id="meetings_section_final_grades",
+            ),
+            BigQueryAddress(
+                dataset_id="llm_eval__label_studio",
+                table_id="meetings_final_grades",
+            ),
             # State-agnostic check over every classification policy's recommended
             # spans; reading the unioned view is what lets a new policy flow through
             # without adding a branch here.

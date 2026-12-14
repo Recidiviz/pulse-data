@@ -330,10 +330,11 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
     **{
         BigQueryAddress(dataset_id="llm_eval__label_studio", table_id=table_id): (
             "Meetings LLMAJ triage views, waiting on their Looker views and "
-            "dashboard tiles. Tracked in TODO(MM-693). "
+            "dashboard tiles. Tracked in TODO(MM-799). "
             "(Ben Packer, 2026-10-28)"
         )
         for table_id in [
+            "meetings_final_grades",
             "meetings_llmaj_triage_annotation_overrides",
             "meetings_llmaj_triage_annotation_pairs",
             "meetings_llmaj_triage_annotation_summary",
