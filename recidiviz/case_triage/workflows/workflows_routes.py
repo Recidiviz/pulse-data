@@ -100,6 +100,7 @@ from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
 from recidiviz.case_triage.workflows.writeback.us_ia_early_discharge import (
     MCP_TRANSPORT_CONFIG,
     MCP_WS_RESPONSE_NS,
+    RECIDIVIZ_SUPERVISOR_EXTERNAL_ID,
     McpCallbackData,
     McpCallbackMissingFieldsError,
     McpCallbackParseError,
@@ -142,6 +143,8 @@ from recidiviz.utils.sendgrid_client_wrapper import (
     SendGridClientWrapper,
     get_enforced_tls_only_state_codes,
 )
+from recidiviz.utils.types import assert_type
+from recidiviz.utils.user_hash import normalized_email_hash
 from recidiviz.workflows.querier.querier import WorkflowsQuerier
 from recidiviz.workflows.types import OpportunityConfigResponse, WorkflowsSystemType
 
@@ -169,6 +172,10 @@ STAGING_URL = "https://app-staging.recidiviz.org"
 PRODUCTION_URL = "https://app.recidiviz.org"
 
 OPT_OUT_MESSAGE = "To stop receiving these texts, reply: STOP"
+
+SUPERVISOR_EXTERNAL_ID_MISMATCH_MESSAGE = (
+    "supervisor_external_id does not match authenticated user"
+)
 
 # Names of the Secret Manager secrets that /workflows/proxy may resolve and send
 # a request to: the production and test URLs of the external systems that
@@ -1082,7 +1089,23 @@ def create_workflows_api_blueprint() -> Blueprint:
                 f"Not supported in {state.upper()}", HTTPStatus.BAD_REQUEST
             )
 
-        if not g.is_recidiviz_user:
+        if g.is_recidiviz_user:
+            # Keep Recidiviz users from submitting as a real supervisor in production.
+            if (
+                in_gcp_production()
+                and parsed_request_body.supervisor_external_id
+                != RECIDIVIZ_SUPERVISOR_EXTERNAL_ID
+            ):
+                logging.warning(
+                    "Denied an early discharge submission in production from "
+                    "Recidiviz user [%s] with a supervisor_external_id other than [%s]",
+                    normalized_email_hash(assert_type(g.authenticated_user_email, str)),
+                    RECIDIVIZ_SUPERVISOR_EXTERNAL_ID,
+                )
+                return jsonify_response(
+                    SUPERVISOR_EXTERNAL_ID_MISMATCH_MESSAGE, HTTPStatus.UNAUTHORIZED
+                )
+        else:
             authenticated_external_id = getattr(
                 g, "authenticated_user_external_id", None
             )
@@ -1092,9 +1115,13 @@ def create_workflows_api_blueprint() -> Blueprint:
                     HTTPStatus.UNAUTHORIZED,
                 )
             if parsed_request_body.supervisor_external_id != authenticated_external_id:
+                logging.warning(
+                    "Denied an early discharge submission from user [%s] with a "
+                    "supervisor_external_id that doesn't match their own",
+                    normalized_email_hash(assert_type(g.authenticated_user_email, str)),
+                )
                 return jsonify_response(
-                    "supervisor_external_id does not match authenticated user",
-                    HTTPStatus.UNAUTHORIZED,
+                    SUPERVISOR_EXTERNAL_ID_MISMATCH_MESSAGE, HTTPStatus.UNAUTHORIZED
                 )
 
         executor = UsIaEarlyDischargeWritebackExecutor(parsed_request_body)

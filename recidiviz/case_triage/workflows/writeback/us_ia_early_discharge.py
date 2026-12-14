@@ -55,6 +55,9 @@ from recidiviz.utils.secrets import get_secret
 # Firestore document ID for the early discharge opportunity status.
 EARLY_DISCHARGE_STATUS_DOC_ID = "usIaEarlyDischarge"
 
+# The supervisor_external_id Recidiviz users must send in production.
+RECIDIVIZ_SUPERVISOR_EXTERNAL_ID = "RECIDIVIZ"
+
 
 class McpCallbackParseError(Exception):
     """Raised when the MCP callback body cannot be parsed as XML."""
@@ -186,20 +189,21 @@ class McpEarlyDischargeXmlRequest(BaseModel):
     ) -> "McpEarlyDischargeXmlRequest":
         """Build the MCP request, substituting MCP sandbox IDs for Recidiviz test submissions in production."""
         if use_test_ids:
-            # TODO(OBT-42944): confirm with MCP how we want to implement the logic for detecting
-            # a Recidiviz user in production
             offender_id = get_secret("workflows_us_ia_test_offender_id")
-            staff_manager_id = get_secret("workflows_us_ia_test_staff_id")
-            if offender_id is None or staff_manager_id is None:
+            test_staff_id = get_secret("workflows_us_ia_test_staff_id")
+            if offender_id is None or test_staff_id is None:
                 raise ValueError("Missing OffenderId and/or StaffId secret")
+            staff_manager_id = test_staff_id
+            staff_supervisor_id = test_staff_id
         else:
             offender_id = request_data.person_external_id
             staff_manager_id = request_data.officer_external_id
+            staff_supervisor_id = request_data.supervisor_external_id
 
         return cls(
             offender_id=offender_id,
             staff_manager_id=staff_manager_id,
-            staff_supervisor_id=request_data.supervisor_external_id,
+            staff_supervisor_id=staff_supervisor_id,
             charge_identification=request_data.charge_ids,
             case_status_notes=request_data.narrative,
             message_id=str(uuid.uuid4()),
@@ -515,10 +519,9 @@ class UsIaEarlyDischargeWritebackExecutor(
         )
 
     def execute(self) -> None:
-        # TODO(OBT-42944): confirm with MCP how we want to implement the logic for detecting
-        # a Recidiviz user in production.  Currently defaulting to officer_external_id == "RECIDIVIZ".
         use_test_ids = (
-            in_gcp_production() and self.request.officer_external_id == "RECIDIVIZ"
+            in_gcp_production()
+            and self.request.supervisor_external_id == RECIDIVIZ_SUPERVISOR_EXTERNAL_ID
         )
         transport = RestTransport(
             MCP_TRANSPORT_CONFIG,

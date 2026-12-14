@@ -300,6 +300,7 @@ class TestMcpEarlyDischargeXmlRequest(TestCase):
         )
         self.assertEqual(xml_request.offender_id, "TEST_OFFENDER")
         self.assertEqual(xml_request.staff_manager_id, "TEST_STAFF")
+        self.assertEqual(xml_request.staff_supervisor_id, "TEST_STAFF")
 
     @patch(f"{MODULE}.get_secret")
     def test_use_test_ids_missing_secrets_raises(
@@ -488,11 +489,30 @@ class TestUsIaEarlyDischargeWritebackExecutor(TestCase):
         with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
             rsps.add(responses.POST, self.fake_url, status=200)
             UsIaEarlyDischargeWritebackExecutor(
-                _make_request_data(officer_external_id="RECIDIVIZ")
+                _make_request_data(supervisor_external_id="RECIDIVIZ")
             ).execute()
             mock_transport_secret.assert_any_call(
                 "workflows_us_ia_early_discharge_test_url"
             )
+
+    @patch(f"{MODULE}.get_secret")
+    @patch(f"{TRANSPORT_MODULE}.get_secret")
+    @patch(f"{MODULE}.FirestoreClientImpl")
+    @patch(f"{MODULE}.in_gcp_production")
+    def test_execute_prod_real_supervisor_uses_live_url(
+        self,
+        mock_in_prod: MagicMock,
+        _mock_firestore: MagicMock,
+        mock_transport_secret: MagicMock,
+        mock_module_secret: MagicMock,
+    ) -> None:
+        mock_in_prod.return_value = True
+        mock_transport_secret.return_value = self.fake_url
+        with responses.RequestsMock(assert_all_requests_are_fired=True) as rsps:
+            rsps.add(responses.POST, self.fake_url, status=200)
+            UsIaEarlyDischargeWritebackExecutor(_make_request_data()).execute()
+            mock_transport_secret.assert_any_call("workflows_us_ia_early_discharge_url")
+            mock_module_secret.assert_not_called()
 
     @patch(
         f"{MODULE}.uuid.uuid4",

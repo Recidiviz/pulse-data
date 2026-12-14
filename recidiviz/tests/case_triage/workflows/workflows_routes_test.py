@@ -3245,6 +3245,125 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         self.assertEqual(response.status_code, HTTPStatus.OK)
 
     @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.in_gcp_production",
+        return_value=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    def test_submit_early_discharge_form_recidiviz_user_real_supervisor_id_denied_in_production(
+        self,
+        mock_executor: MagicMock,
+        _mock_in_gcp_production: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "user@recidiviz.org", allowed_states=["US_IA"]
+        )
+
+        with self.test_app.test_request_context(), self.assertLogs(
+            level="WARNING"
+        ) as logs:
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json={**self._IA_REQUEST_BODY, "supervisorExternalId": "SUP99"},
+            )
+
+        mock_executor.assert_not_called()
+        self.assertEqual(
+            [
+                "WARNING:root:Denied an early discharge submission in production from "
+                "Recidiviz user [vQrRdELubgAYWdUA+Lya8UkJ7Foe6EF+dZHBmP0Gr0c=] with a "
+                "supervisor_external_id other than [RECIDIVIZ]"
+            ],
+            logs.output,
+        )
+        self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(
+            {"message": "supervisor_external_id does not match authenticated user"},
+            response.get_json(),
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.in_gcp_production",
+        return_value=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_submit_early_discharge_form_recidiviz_user_recidiviz_supervisor_id_allowed_in_production(
+        self,
+        mock_task_manager: MagicMock,
+        mock_executor: MagicMock,
+        _mock_in_gcp_production: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "user@recidiviz.org", allowed_states=["US_IA"]
+        )
+        mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = (
+            {}
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    **self._IA_REQUEST_BODY,
+                    "supervisorExternalId": "RECIDIVIZ",
+                    "shouldQueueTask": False,
+                },
+            )
+
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_executor.return_value.execute.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.in_gcp_production",
+        return_value=False,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_submit_early_discharge_form_recidiviz_user_real_supervisor_id_allowed_outside_production(
+        self,
+        mock_task_manager: MagicMock,
+        mock_executor: MagicMock,
+        _mock_in_gcp_production: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", "user@recidiviz.org", allowed_states=["US_IA"]
+        )
+        mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = (
+            {}
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    **self._IA_REQUEST_BODY,
+                    "supervisorExternalId": "SUP99",
+                    "shouldQueueTask": False,
+                },
+            )
+
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_executor.return_value.execute.assert_called_once()
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
         "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
         autospec=True,
     )
@@ -3259,13 +3378,22 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
         )
 
-        response = self.test_client.post(
-            "/workflows/external_request/US_IA/submit_early_discharge_form",
-            headers={"Origin": "http://localhost:3000"},
-            json=self._IA_REQUEST_BODY,
-        )
+        with self.assertLogs(level="WARNING") as logs:
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json=self._IA_REQUEST_BODY,
+            )
 
         mock_executor.assert_not_called()
+        self.assertEqual(
+            [
+                "WARNING:root:Denied an early discharge submission from user "
+                "[rtJ3CwJ9ZXDvDtLXW3zwXy+eW0JO7zRp/gu3wWZJeSY=] with a "
+                "supervisor_external_id that doesn't match their own"
+            ],
+            logs.output,
+        )
         self.assertEqual(response.status_code, HTTPStatus.UNAUTHORIZED)
         self.assertEqual(
             {"message": "supervisor_external_id does not match authenticated user"},
