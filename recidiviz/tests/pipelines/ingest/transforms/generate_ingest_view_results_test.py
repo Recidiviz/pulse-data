@@ -25,12 +25,14 @@ from apache_beam.pipeline_test import assert_that, equal_to
 from mock import patch
 from more_itertools import one
 
+from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.types.direct_ingest_constants import (
     MATERIALIZATION_TIME_COL_NAME,
 )
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.ingest.direct.views.direct_ingest_view_query_builder import (
+    DirectIngestViewIdentityServiceExportTableDependency,
     DirectIngestViewQueryBuilder,
 )
 from recidiviz.pipelines.ingest.transforms.generate_ingest_view_results import (
@@ -102,6 +104,7 @@ class TestGenerateIngestViewResults(ActivityIngestPipelineTestCase):
                 },
                 raw_data_source_instance=DirectIngestInstance.PRIMARY,
                 resource_labels={"for": "testing"},
+                parent_address_overrides=None,
             )
 
     def test_materialize_ingest_view_results(self) -> None:
@@ -124,6 +127,7 @@ class TestGenerateIngestViewResults(ActivityIngestPipelineTestCase):
                 },
                 raw_data_source_instance=DirectIngestInstance.PRIMARY,
                 resource_labels={"for": "testing"},
+                parent_address_overrides=None,
             )
             # The emulator's 'now' call is just slightly different than when
             # we generate the data, so we overrite that here.
@@ -136,6 +140,68 @@ class TestGenerateIngestViewResults(ActivityIngestPipelineTestCase):
         )
         assert_that(output, equal_to(expected_output))
         self.test_pipeline.run()
+
+
+class TestUpperBoundDatetimeInclusiveForExportOnlyViews(unittest.TestCase):
+    """Tests the upper bound stamping rule for views with no raw data
+    dependencies (views reading only identity service export tables)."""
+
+    def test_export_only_view_is_stamped_with_run_level_upper_bound(self) -> None:
+        """A view with no raw data dependencies is stamped with the max upper
+        bound across every table the call site provides (the run-level bound).
+        """
+        export_only_builder = DirectIngestViewQueryBuilder(
+            region="us_xx",
+            ingest_view_name="export_only",
+            view_query_template=(
+                "SELECT * FROM identities__identity_export_generated_view"
+            ),
+            region_module=fake_regions,
+            identity_export_table_dependency_configs=[
+                DirectIngestViewIdentityServiceExportTableDependency(
+                    export_table_id="identities"
+                )
+            ],
+        )
+        transform = GenerateIngestViewResults(
+            ingest_view_builder=export_only_builder,
+            raw_data_tables_to_upperbound_dates={
+                "table1": datetime(2024, 1, 5).isoformat(),
+                "table2": datetime(2024, 3, 1).isoformat(),
+            },
+            raw_data_source_instance=DirectIngestInstance.PRIMARY,
+            resource_labels={"for": "testing"},
+            parent_address_overrides=None,
+        )
+        self.assertEqual(datetime(2024, 3, 1), transform.upper_bound_datetime_inclusive)
+
+    def test_export_only_view_with_no_upper_bounds_raises(self) -> None:
+        export_only_builder = DirectIngestViewQueryBuilder(
+            region="us_xx",
+            ingest_view_name="export_only",
+            view_query_template=(
+                "SELECT * FROM identities__identity_export_generated_view"
+            ),
+            region_module=fake_regions,
+            identity_export_table_dependency_configs=[
+                DirectIngestViewIdentityServiceExportTableDependency(
+                    export_table_id="identities"
+                )
+            ],
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^Ingest view \[export_only\] has no raw data dependencies and no "
+            r"upper bound datetimes were provided, so there is no datetime to "
+            r"stamp its results with\.$",
+        ):
+            GenerateIngestViewResults(
+                ingest_view_builder=export_only_builder,
+                raw_data_tables_to_upperbound_dates={},
+                raw_data_source_instance=DirectIngestInstance.PRIMARY,
+                resource_labels={"for": "testing"},
+                parent_address_overrides=None,
+            )
 
 
 class TestGenerateIngestViewQuery(unittest.TestCase):
@@ -167,6 +233,7 @@ class TestGenerateIngestViewQuery(unittest.TestCase):
             upper_bound_datetime_inclusive=datetime(
                 year=2020, month=7, day=20, hour=1, minute=2, second=3, microsecond=4
             ),
+            parent_address_overrides=None,
         )
         expected_query = """
 WITH view_results AS (
@@ -222,6 +289,54 @@ FROM view_results;
 """
         self.assertEqual(expected_query, dataflow_query)
 
+    def test_dataflow_query_with_identity_service_export_reference(self) -> None:
+        """A view with an export table reference expands the reference against
+        the provided export dataset."""
+        export_builder = DirectIngestViewQueryBuilder(
+            region="us_xx",
+            ingest_view_name="person_from_export",
+            view_query_template=(
+                "select * from identities__identity_export_generated_view"
+            ),
+            region_module=fake_regions,
+            identity_export_table_dependency_configs=[
+                DirectIngestViewIdentityServiceExportTableDependency(
+                    export_table_id="identities"
+                )
+            ],
+        )
+        dataflow_query = GenerateIngestViewResults.generate_ingest_view_query(
+            export_builder,
+            DirectIngestInstance.PRIMARY,
+            upper_bound_datetime_inclusive=datetime(
+                year=2020, month=7, day=20, hour=1, minute=2, second=3, microsecond=4
+            ),
+            parent_address_overrides=BigQueryAddressOverrides.Builder(
+                sandbox_prefix=None
+            )
+            .register_custom_dataset_override(
+                "us_xx_identity_service_export",
+                "my_prefix_us_xx_identity_service_export",
+            )
+            .build(),
+        )
+        expected_query = """
+WITH view_results AS (
+    WITH
+-- Pulls all rows from the US_XX identity service export table identities
+identities__identity_export_generated_view AS (
+    SELECT *
+    FROM `recidiviz-456.my_prefix_us_xx_identity_service_export.identities`
+)
+select * from identities__identity_export_generated_view
+)
+SELECT *,
+    CURRENT_DATETIME('UTC') AS __materialization_time,
+    DATETIME "2020-07-20T01:02:03.000004" AS __upper_bound_datetime_inclusive
+FROM view_results;
+"""
+        self.assertEqual(expected_query, dataflow_query)
+
     def test_dataflow_query_for_args_handles_materialization_correctly(
         self,
     ) -> None:
@@ -231,6 +346,7 @@ FROM view_results;
             upper_bound_datetime_inclusive=datetime(
                 year=2020, month=7, day=20, hour=1, minute=2, second=3, microsecond=4
             ),
+            parent_address_overrides=None,
         )
         expected_query = """
 WITH view_results AS (

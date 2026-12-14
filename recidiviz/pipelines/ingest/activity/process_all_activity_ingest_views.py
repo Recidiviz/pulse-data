@@ -210,6 +210,7 @@ class ProcessAllActivityIngestViews(beam.PTransform):
             output_dataset=self.pipeline_parameters.ingest_view_results_output,
             ingest_view_results_only=self.pipeline_parameters.ingest_view_results_only,
             resource_labels=self.pipeline_parameters.resource_labels,
+            parent_address_overrides=self.pipeline_parameters.identity_export_parent_address_overrides,
         )
         return (
             root_entities_with_dates

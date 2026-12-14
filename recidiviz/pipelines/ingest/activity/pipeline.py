@@ -44,6 +44,9 @@ from recidiviz.ingest.direct.ingest_mappings.ingest_view_manifest_collector impo
     IngestViewManifestCollector,
 )
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
+from recidiviz.ingest.direct.views.direct_ingest_view_query_builder_collector import (
+    DirectIngestViewQueryBuilderCollector,
+)
 from recidiviz.persistence.entity.activity import entities as state_entities
 from recidiviz.persistence.entity.activity import normalized_entities
 from recidiviz.persistence.entity.base_entity import RootEntity
@@ -179,6 +182,18 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
         ingest_views_to_run = self.pipeline_parameters.launchable_ingest_views_to_run(
             all_launchable_views
         )
+        view_collector = DirectIngestViewQueryBuilderCollector(
+            region=region,
+            ingest_pipeline_type=IngestPipelineType.ACTIVITY,
+            expected_ingest_views=all_launchable_views,
+        )
+        export_backed_ingest_view_names = {
+            ingest_view_name
+            for ingest_view_name in ingest_views_to_run
+            if view_collector.get_query_builder_by_view_name(
+                ingest_view_name
+            ).identity_export_table_dependency_configs
+        }
 
         expected_output_entity_classes = (
             get_expected_output_pre_normalization_entity_classes(
@@ -298,7 +313,10 @@ class StateIngestPipeline(BasePipeline[IngestPipelineParameters]):
 
         pre_normalization_root_entities: beam.PCollection[RootEntity] = (
             associated_root_entities
-            | MergeRootEntitiesAcrossDates(state_code=state_code)
+            | MergeRootEntitiesAcrossDates(
+                state_code=state_code,
+                export_backed_ingest_view_names=export_backed_ingest_view_names,
+            )
             | RunValidations(
                 expected_output_entity_classes=expected_output_entity_classes,
                 state_code=state_code,

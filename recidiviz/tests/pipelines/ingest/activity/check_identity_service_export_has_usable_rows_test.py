@@ -26,7 +26,7 @@ from recidiviz.pipelines.ingest.activity.check_identity_service_export_has_usabl
     check_identity_service_export_has_usable_rows,
 )
 from recidiviz.source_tables.identity_service_export_source_tables import (
-    build_identity_service_export_source_table_collection,
+    build_identity_service_export_source_table_collection_for_tenant,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
@@ -37,7 +37,9 @@ _TENANT = Tenant.US_XX
 
 _IDENTITIES_TABLE = one(
     table
-    for table in build_identity_service_export_source_table_collection().source_tables
+    for table in build_identity_service_export_source_table_collection_for_tenant(
+        _TENANT
+    ).source_tables
     if table.address.table_id == assert_type(schema.Identity.__tablename__, str)
 )
 
@@ -45,7 +47,6 @@ _US_XX_PERSON_ROW = {
     "recidiviz_id": "11111111-1111-1111-1111-111111111111",
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "JII",
     "status": "ACTIVE",
     "merged_into": None,
@@ -57,7 +58,6 @@ _US_XX_STAFF_ROW = {
     "recidiviz_id": "22222222-2222-2222-2222-222222222222",
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "STAFF",
     "status": "ACTIVE",
     "merged_into": None,
@@ -70,25 +70,10 @@ _US_XX_NULL_LEGACY_IDS_ROW = {
     "recidiviz_id": "33333333-3333-3333-3333-333333333333",
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "JII",
     "status": "ACTIVE",
     "merged_into": None,
     "legacy_person_id": None,
-    "legacy_staff_id": None,
-}
-
-# A usable row for a different tenant, which must not satisfy a US_XX check:
-# the export dataset is shared across tenants.
-_US_YY_PERSON_ROW = {
-    "recidiviz_id": "44444444-4444-4444-4444-444444444444",
-    "created_utc": "2026-01-02T03:04:05+00:00",
-    "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_YY",
-    "person_type": "JII",
-    "status": "ACTIVE",
-    "merged_into": None,
-    "legacy_person_id": 1234,
     "legacy_staff_id": None,
 }
 
@@ -109,13 +94,13 @@ class CheckIdentityServiceExportHasUsableRowsTest(BigQueryEmulatorTestCase):
             + re.escape(
                 f"The activity pipeline for tenant [US_XX] is set to use the "
                 f"Identity Service export, but "
-                f"[{self.project_id}.identity_service_export.identities] has "
-                f"no rows for that tenant with a populated legacy_person_id "
+                f"[{self.project_id}.us_xx_identity_service_export.identities] has "
+                f"no rows with a populated legacy_person_id "
                 f"or legacy_staff_id. Populate the export first by running "
                 f"`python -m recidiviz.tools.identity.run_identity_service_export "
                 f"--project-id {self.project_id} --tenant US_XX`, or for a "
                 f"sandbox run, point the pipeline at a populated copy with "
-                f'`--input_dataset_overrides_json \'{{"identity_service_export": '
+                f'`--input_dataset_overrides_json \'{{"us_xx_identity_service_export": '
                 f'"<populated copy>"}}\'`.'
             )
             + "$"
@@ -140,16 +125,6 @@ class CheckIdentityServiceExportHasUsableRowsTest(BigQueryEmulatorTestCase):
         )
 
     def test_raises_on_empty_table(self) -> None:
-        with self.assertRaisesRegex(ValueError, self._expected_error_regex()):
-            check_identity_service_export_has_usable_rows(
-                project_id=self.project_id,
-                dataset_id=_IDENTITIES_TABLE.address.dataset_id,
-                tenant=_TENANT,
-            )
-
-    def test_raises_when_only_other_tenants_have_usable_rows(self) -> None:
-        self.load_rows_into_table(_IDENTITIES_TABLE.address, [_US_YY_PERSON_ROW])
-
         with self.assertRaisesRegex(ValueError, self._expected_error_regex()):
             check_identity_service_export_has_usable_rows(
                 project_id=self.project_id,

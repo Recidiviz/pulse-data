@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Set
 
 import attr
 
+from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.common import attr_validators
 from recidiviz.common.constants.states import StateCode
 from recidiviz.common.constants.tenants import Tenant
@@ -37,7 +38,7 @@ from recidiviz.pipelines.ingest.activity.dataset_config import (
 )
 from recidiviz.pipelines.pipeline_parameters import PipelineParameters
 from recidiviz.source_tables.identity_service_export_names import (
-    IDENTITY_SERVICE_EXPORT_DATASET_ID,
+    identity_service_export_dataset_for_tenant,
 )
 from recidiviz.utils.types import assert_type
 
@@ -60,14 +61,41 @@ class IngestPipelineParameters(PipelineParameters):
         )
 
     @property
+    def _default_identity_service_export_dataset(self) -> str:
+        """Returns the deployed dataset holding this tenant's Identity Service
+        export tables, e.g. us_nd_identity_service_export."""
+        return identity_service_export_dataset_for_tenant(
+            Tenant(assert_type(self.tenant, str))
+        )
+
+    @property
     def identity_service_export_dataset(self) -> str:
         """The dataset the pipeline reads Identity Service export tables from.
 
         Registered as an input dataset for every run, whatever the tenant's
-        identity source, so sandbox runs can always redirect it; only runs whose
-        identity source is IDENTITY_SERVICE_EXPORT actually read from it.
+        identity source, so sandbox runs can always redirect it. A run reads
+        from it when its identity source is IDENTITY_SERVICE_EXPORT or when any
+        of its ingest views reference export tables.
         """
-        return self.get_input_dataset(IDENTITY_SERVICE_EXPORT_DATASET_ID)
+        return self.get_input_dataset(self._default_identity_service_export_dataset)
+
+    @property
+    def identity_export_parent_address_overrides(
+        self,
+    ) -> BigQueryAddressOverrides | None:
+        """Returns overrides redirecting this run's identity service export
+        reads, or None when the run reads the tenant's deployed export dataset.
+        Set when an input dataset override remaps the export dataset (e.g. a
+        sandbox run reading a sandbox copy of the export)."""
+        default_dataset = self._default_identity_service_export_dataset
+        resolved_dataset = self.identity_service_export_dataset
+        if resolved_dataset == default_dataset:
+            return None
+        overrides_builder = BigQueryAddressOverrides.Builder(sandbox_prefix=None)
+        overrides_builder.register_custom_dataset_override(
+            default_dataset, resolved_dataset
+        )
+        return overrides_builder.build()
 
     @property
     def ingest_view_results_output(self) -> str:

@@ -39,7 +39,6 @@ _ID_TYPE_COLUMN = assert_type(schema.ExternalId.id_type.name, str)
 _RECIDIVIZ_ID_COLUMN = assert_type(schema.Identity.recidiviz_id.name, str)
 _PERSON_TYPE_COLUMN = assert_type(schema.Identity.person_type.name, str)
 _STATUS_COLUMN = assert_type(schema.Identity.status.name, str)
-_TENANT_COLUMN = assert_type(schema.Identity.tenant.name, str)
 _IS_ACTIVE_COLUMN = assert_type(schema.ExternalId.is_active.name, str)
 _EXTERNAL_IDS_TABLE_ID = assert_type(schema.ExternalId.__tablename__, str)
 _IDENTITIES_TABLE_ID = assert_type(schema.Identity.__tablename__, str)
@@ -74,10 +73,10 @@ class GenerateKeysFromIdentityExport(beam.PTransform):
     def __init__(
         self,
         *,
-        # Tenant whose identities to read from the export, which holds every
-        # tenant's identities in shared tables.
+        # Tenant whose identities to read.
         tenant: Tenant,
-        # Dataset the export tables live in.
+        # Dataset the tenant's export tables live in; it holds this tenant's
+        # identities alone.
         export_dataset: str,
         # Project the export dataset lives in, used to fully qualify the
         # query's table references.
@@ -113,10 +112,8 @@ class GenerateKeysFromIdentityExport(beam.PTransform):
         _to_external_id_key_and_primary_key. Any other person type does reach
         it and fails loudly there if no legacy id column keys it.
         """
-        from_clause = _tenant_external_ids_from_clause(
-            project_id=self.project_id,
-            export_dataset=self.export_dataset,
-            tenant=self.tenant,
+        from_clause = _external_ids_from_clause(
+            project_id=self.project_id, export_dataset=self.export_dataset
         )
         return f"""
 SELECT
@@ -127,7 +124,7 @@ SELECT
     identities.{LEGACY_PERSON_ID_COLUMN},
     identities.{LEGACY_STAFF_ID_COLUMN}
 {from_clause}
-    AND {_KEPT_EXTERNAL_ID_PREDICATE}
+WHERE {_KEPT_EXTERNAL_ID_PREDICATE}
 """
 
 
@@ -142,10 +139,10 @@ class ReadFilteredIdentityExportExternalIds(beam.PTransform):
     def __init__(
         self,
         *,
-        # Tenant whose identities to read from the export, which holds every
-        # tenant's identities in shared tables.
+        # Tenant whose identities to read.
         tenant: Tenant,
-        # Dataset the export tables live in.
+        # Dataset the tenant's export tables live in; it holds this tenant's
+        # identities alone.
         export_dataset: str,
         # Project the export dataset lives in, used to fully qualify the
         # query's table references.
@@ -183,25 +180,21 @@ class ReadFilteredIdentityExportExternalIds(beam.PTransform):
     def _build_query(self) -> str:
         """Returns the query for the tenant's external IDs that fail the
         GenerateKeysFromIdentityExport filter."""
-        from_clause = _tenant_external_ids_from_clause(
-            project_id=self.project_id,
-            export_dataset=self.export_dataset,
-            tenant=self.tenant,
+        from_clause = _external_ids_from_clause(
+            project_id=self.project_id, export_dataset=self.export_dataset
         )
         return f"""
 SELECT
     external_ids.{_EXTERNAL_ID_COLUMN},
     external_ids.{_ID_TYPE_COLUMN}
 {from_clause}
-    AND NOT ({_KEPT_EXTERNAL_ID_PREDICATE})
+WHERE NOT ({_KEPT_EXTERNAL_ID_PREDICATE})
 """
 
 
-def _tenant_external_ids_from_clause(
-    *, project_id: str, export_dataset: str, tenant: Tenant
-) -> str:
-    """Returns the FROM, JOIN, and tenant WHERE clause that both export queries
-    share, joining each external ID to its identity."""
+def _external_ids_from_clause(*, project_id: str, export_dataset: str) -> str:
+    """Returns the FROM and JOIN that both export queries share, joining each
+    external ID to its identity."""
     external_ids_address = ProjectSpecificBigQueryAddress(
         project_id=project_id,
         dataset_id=export_dataset,
@@ -214,8 +207,7 @@ def _tenant_external_ids_from_clause(
     ).format_address_for_query()
     return f"""FROM {external_ids_address} external_ids
 JOIN {identities_address} identities
-USING ({_RECIDIVIZ_ID_COLUMN})
-WHERE identities.{_TENANT_COLUMN} = '{tenant.value}'"""
+USING ({_RECIDIVIZ_ID_COLUMN})"""
 
 
 def _to_external_id_key_and_primary_key(

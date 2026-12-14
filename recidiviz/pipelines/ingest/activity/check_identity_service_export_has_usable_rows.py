@@ -38,14 +38,12 @@ def check_identity_service_export_has_usable_rows(
         dataset_id=dataset_id,
         table_id=assert_type(schema.Identity.__tablename__, str),
     )
-    tenant_column = assert_type(schema.Identity.tenant.name, str)
 
     client = BigQueryClientImpl(project_id=project_id)
     query = f"""
 SELECT 1
 FROM {identities_address.format_address_for_query()}
-WHERE {tenant_column} = '{tenant.value}'
-    AND ({LEGACY_PERSON_ID_COLUMN} IS NOT NULL OR {LEGACY_STAFF_ID_COLUMN} IS NOT NULL)
+WHERE {LEGACY_PERSON_ID_COLUMN} IS NOT NULL OR {LEGACY_STAFF_ID_COLUMN} IS NOT NULL
 LIMIT 1
 """
     query_job = client.run_query_async(query_str=query, use_query_cache=False)
@@ -53,7 +51,7 @@ LIMIT 1
         raise ValueError(
             f"The activity pipeline for tenant [{tenant.value}] is set to use "
             f"the Identity Service export, but [{identities_address.to_str()}] has no "
-            f"rows for that tenant with a populated {LEGACY_PERSON_ID_COLUMN} "
+            f"rows with a populated {LEGACY_PERSON_ID_COLUMN} "
             f"or {LEGACY_STAFF_ID_COLUMN}. Populate the export first by running "
             f"`python -m recidiviz.tools.identity.run_identity_service_export "
             f"--project-id {project_id} --tenant {tenant.value}`, or for a "

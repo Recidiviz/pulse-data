@@ -34,7 +34,7 @@ from recidiviz.pipelines.ingest.activity.generate_keys_from_identity_export impo
 )
 from recidiviz.pipelines.ingest.types import ExternalIdKey
 from recidiviz.source_tables.identity_service_export_source_tables import (
-    build_identity_service_export_source_table_collection,
+    build_identity_service_export_source_table_collection_for_tenant,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
@@ -45,7 +45,9 @@ from recidiviz.utils.types import assert_type
 
 _TENANT = Tenant.US_XX
 
-_EXPORT_COLLECTION = build_identity_service_export_source_table_collection()
+_EXPORT_COLLECTION = build_identity_service_export_source_table_collection_for_tenant(
+    _TENANT
+)
 
 _IDENTITIES_TABLE = one(
     table
@@ -66,7 +68,6 @@ _US_XX_PERSON_IDENTITY_ROW = {
     "recidiviz_id": _PERSON_RECIDIVIZ_ID,
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "JII",
     "status": "ACTIVE",
     "merged_into": None,
@@ -78,7 +79,6 @@ _US_XX_STAFF_IDENTITY_ROW = {
     "recidiviz_id": _STAFF_RECIDIVIZ_ID,
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "STAFF",
     "status": "ACTIVE",
     "merged_into": None,
@@ -123,7 +123,6 @@ _US_XX_RETIRED_PERSON_IDENTITY_ROW = {
     "recidiviz_id": _RETIRED_RECIDIVIZ_ID,
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "JII",
     "status": "RETIRED",
     "merged_into": _PERSON_RECIDIVIZ_ID,
@@ -146,7 +145,6 @@ _US_XX_EMPLOYEE_IDENTITY_ROW = {
     "recidiviz_id": _EMPLOYEE_RECIDIVIZ_ID,
     "created_utc": "2026-01-02T03:04:05+00:00",
     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_XX",
     "person_type": "RECIDIVIZ_EMPLOYEE",
     "status": "ACTIVE",
     "merged_into": None,
@@ -161,32 +159,6 @@ _EMPLOYEE_EXTERNAL_ID_ROW = {
     "is_active": True,
     "is_current_display_id_for_type": True,
     "is_stable_id_for_type": True,
-}
-
-_US_YY_RECIDIVIZ_ID = "55555555-5555-5555-5555-555555555555"
-
-# Identical to the US_XX person identity except tenant: the export dataset is
-# shared across tenants.
-_US_YY_PERSON_IDENTITY_ROW = {
-    "recidiviz_id": _US_YY_RECIDIVIZ_ID,
-    "created_utc": "2026-01-02T03:04:05+00:00",
-    "last_updated_utc": "2026-01-02T03:04:05+00:00",
-    "tenant": "US_YY",
-    "person_type": "JII",
-    "status": "ACTIVE",
-    "merged_into": None,
-    "legacy_person_id": 9999,
-    "legacy_staff_id": None,
-}
-
-# Inactive, so the filtered-IDs query would pick it up if it ignored tenant.
-_US_YY_INACTIVE_EXTERNAL_ID_ROW = {
-    "external_id": "YY501",
-    "id_type": "US_YY_SID",
-    "recidiviz_id": _US_YY_RECIDIVIZ_ID,
-    "is_active": False,
-    "is_current_display_id_for_type": False,
-    "is_stable_id_for_type": False,
 }
 
 OutputPair = tuple[ExternalIdKey, PrimaryKey]
@@ -351,7 +323,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
                     "recidiviz_id": "33333333-3333-3333-3333-333333333333",
                     "created_utc": "2026-01-02T03:04:05+00:00",
                     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-                    "tenant": "US_XX",
                     "person_type": "JII",
                     "status": "RETIRED",
                     "merged_into": _PERSON_RECIDIVIZ_ID,
@@ -393,7 +364,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
                     "recidiviz_id": "44444444-4444-4444-4444-444444444444",
                     "created_utc": "2026-01-02T03:04:05+00:00",
                     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-                    "tenant": "US_XX",
                     "person_type": "RECIDIVIZ_EMPLOYEE",
                     "status": "ACTIVE",
                     "merged_into": None,
@@ -423,47 +393,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
         )
         self.test_pipeline.run()
 
-    def test_other_tenant_identities_are_excluded(self) -> None:
-        self.load_rows_into_table(
-            _IDENTITIES_TABLE.address,
-            [
-                _US_XX_PERSON_IDENTITY_ROW,
-                # Identical to the US_XX person identity except tenant: the
-                # export dataset is shared across tenants.
-                {
-                    "recidiviz_id": "55555555-5555-5555-5555-555555555555",
-                    "created_utc": "2026-01-02T03:04:05+00:00",
-                    "last_updated_utc": "2026-01-02T03:04:05+00:00",
-                    "tenant": "US_YY",
-                    "person_type": "JII",
-                    "status": "ACTIVE",
-                    "merged_into": None,
-                    "legacy_person_id": 9999,
-                    "legacy_staff_id": None,
-                },
-            ],
-        )
-        self.load_rows_into_table(
-            _EXTERNAL_IDS_TABLE.address,
-            [
-                _PERSON_EXTERNAL_ID_ROW,
-                {
-                    "external_id": "ND500",
-                    "id_type": "US_YY_SID",
-                    "recidiviz_id": "55555555-5555-5555-5555-555555555555",
-                    "is_active": True,
-                    "is_current_display_id_for_type": True,
-                    "is_stable_id_for_type": True,
-                },
-            ],
-        )
-
-        assert_that(
-            self._build_transform_output(),
-            self.get_expected_output_validator([(("P100", "US_XX_DOC_ID"), 1234)]),
-        )
-        self.test_pipeline.run()
-
     def test_raises_when_keyed_identity_has_active_external_ids_but_no_legacy_id(
         self,
     ) -> None:
@@ -477,7 +406,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
                     "recidiviz_id": _PERSON_RECIDIVIZ_ID,
                     "created_utc": "2026-01-02T03:04:05+00:00",
                     "last_updated_utc": "2026-01-02T03:04:05+00:00",
-                    "tenant": "US_XX",
                     "person_type": "JII",
                     "status": "ACTIVE",
                     "merged_into": None,
@@ -554,25 +482,8 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
         )
         self.test_pipeline.run()
 
-    def test_filtered_ids_exclude_other_tenants(self) -> None:
-        self.load_rows_into_table(
-            _IDENTITIES_TABLE.address,
-            [_US_XX_PERSON_IDENTITY_ROW, _US_YY_PERSON_IDENTITY_ROW],
-        )
-        self.load_rows_into_table(
-            _EXTERNAL_IDS_TABLE.address,
-            [_PERSON_EXTERNAL_ID_ROW, _US_YY_INACTIVE_EXTERNAL_ID_ROW],
-        )
-
-        assert_that(
-            self._build_filtered_transform_output(),
-            self.get_expected_output_validator([]),
-        )
-        self.test_pipeline.run()
-
-    def test_lookup_and_filtered_ids_partition_tenant_external_ids(self) -> None:
-        """Every US_XX external ID lands in exactly one of the two outputs, and
-        the US_YY ID lands in neither."""
+    def test_lookup_and_filtered_ids_partition_external_ids(self) -> None:
+        """Every external ID lands in exactly one of the two outputs."""
         self.load_rows_into_table(
             _IDENTITIES_TABLE.address,
             [
@@ -580,7 +491,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
                 _US_XX_STAFF_IDENTITY_ROW,
                 _US_XX_RETIRED_PERSON_IDENTITY_ROW,
                 _US_XX_EMPLOYEE_IDENTITY_ROW,
-                _US_YY_PERSON_IDENTITY_ROW,
             ],
         )
         self.load_rows_into_table(
@@ -591,7 +501,6 @@ class GenerateKeysFromIdentityExportTest(BigQueryEmulatorTestCase):
                 _INACTIVE_PERSON_EXTERNAL_ID_ROW,
                 _RETIRED_PERSON_EXTERNAL_ID_ROW,
                 _EMPLOYEE_EXTERNAL_ID_ROW,
-                _US_YY_INACTIVE_EXTERNAL_ID_ROW,
             ],
         )
 

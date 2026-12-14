@@ -177,7 +177,7 @@ def build_identity_service_export_source_table_collection() -> SourceTableCollec
             "plus the computed legacy_person_id and legacy_staff_id columns."
         ),
         schema_fields=_shared_dataset_identities_schema(),
-        # Readers and the per-tenant export refresh both filter on tenant.
+        # The per-tenant export refresh filters on tenant.
         clustering_fields=[assert_type(schema.Identity.tenant.name, str)],
     )
 

@@ -71,7 +71,7 @@ class TestIngestPipelineParameters(unittest.TestCase):
 
         self.assertEqual("us_oz_raw_data", pipeline_parameters.raw_data_table_input)
         self.assertEqual(
-            "identity_service_export",
+            "us_oz_identity_service_export",
             pipeline_parameters.identity_service_export_dataset,
         )
         self.assertEqual(
@@ -279,7 +279,7 @@ class TestIngestPipelineParameters(unittest.TestCase):
 
     def test_identity_service_export_dataset_override(self) -> None:
         input_overrides_json = json.dumps(
-            {"identity_service_export": "my_prefix_identity_service_export"}
+            {"us_xx_identity_service_export": "my_prefix_us_xx_identity_service_export"}
         )
         pipeline_parameters = IngestPipelineParameters(
             project="recidiviz-456",
@@ -293,8 +293,15 @@ class TestIngestPipelineParameters(unittest.TestCase):
         )
 
         self.assertEqual(
-            "my_prefix_identity_service_export",
+            "my_prefix_us_xx_identity_service_export",
             pipeline_parameters.identity_service_export_dataset,
+        )
+        overrides = pipeline_parameters.identity_export_parent_address_overrides
+        if overrides is None:
+            self.fail("Expected non-null identity_export_parent_address_overrides")
+        self.assertEqual(
+            "my_prefix_us_xx_identity_service_export",
+            overrides.get_dataset("us_xx_identity_service_export"),
         )
         pipeline_parameters.check_for_valid_input_dataset_overrides(
             get_all_reference_query_input_datasets_for_pipeline(
@@ -617,7 +624,7 @@ class TestIngestPipelineParameters(unittest.TestCase):
             ValueError,
             r"Found original dataset \[us_yy_raw_data\] in overrides which is not a "
             r"dataset this pipeline reads from. Datasets you can override: "
-            r"\['identity_service_export', 'us_xx_raw_data'\].",
+            r"\['us_xx_identity_service_export', 'us_xx_raw_data'\].",
         ):
             pipeline_parameters.check_for_valid_input_dataset_overrides(
                 get_all_reference_query_input_datasets_for_pipeline(

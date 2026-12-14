@@ -23,6 +23,7 @@ import apache_beam as beam
 from apache_beam.pvalue import PBegin
 from dateutil import parser
 
+from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.big_query.big_query_utils import datetime_clause
 from recidiviz.ingest.direct.types.direct_ingest_constants import (
     MATERIALIZATION_TIME_COL_NAME,
@@ -55,6 +56,10 @@ class GenerateIngestViewResults(beam.PTransform):
         raw_data_tables_to_upperbound_dates: dict[str, str],
         raw_data_source_instance: DirectIngestInstance,
         resource_labels: dict[str, str],
+        # If set, parent tables this view reads (raw data tables and identity
+        # service export tables alike) are replaced with the addresses these
+        # overrides map them to (e.g. for a sandbox run).
+        parent_address_overrides: BigQueryAddressOverrides | None,
     ) -> None:
         super().__init__()
 
@@ -70,11 +75,31 @@ class GenerateIngestViewResults(beam.PTransform):
         )
         self.raw_data_source_instance = raw_data_source_instance
         self.resource_labels = resource_labels
+        self.parent_address_overrides = parent_address_overrides
 
     def get_upper_bound_datetime_inclusive(
         self, upperbounds_by_table: dict[str, str]
     ) -> datetime.datetime:
-        """Returns the max upper bound datetime across raw data dependencies. Throws if any are missing"""
+        """Returns the max upper bound datetime across the view's raw data
+        dependencies, ignoring entries in |upperbounds_by_table| for tables the
+        view does not read. Throws if any dependency has no upper bound.
+
+        A view with no raw data dependencies at all (a view reading only
+        identity service export tables, which have no update history) is
+        stamped with the max upper bound across every entry in
+        |upperbounds_by_table|, so its rows carry the run-level bound.
+        """
+        if not self.ingest_view_builder.raw_data_table_dependency_file_tags:
+            if not upperbounds_by_table:
+                raise ValueError(
+                    f"Ingest view [{self.ingest_view_name}] has no raw data "
+                    f"dependencies and no upper bound datetimes were provided, so "
+                    f"there is no datetime to stamp its results with."
+                )
+            return max(
+                parser.isoparse(upperbound)
+                for upperbound in upperbounds_by_table.values()
+            )
         tables_with_missing_upperbound = set()
         all_upper_bounds = set()
         for table in self.ingest_view_builder.raw_data_table_dependency_file_tags:
@@ -94,6 +119,7 @@ class GenerateIngestViewResults(beam.PTransform):
             view_builder=self.ingest_view_builder,
             raw_data_source_instance=self.raw_data_source_instance,
             upper_bound_datetime_inclusive=self.upper_bound_datetime_inclusive,
+            parent_address_overrides=self.parent_address_overrides,
         )
 
         logging.info("Ingest view query for [%s]: %s", self.ingest_view_name, query)
@@ -112,6 +138,7 @@ class GenerateIngestViewResults(beam.PTransform):
         view_builder: DirectIngestViewQueryBuilder,
         raw_data_source_instance: DirectIngestInstance,
         upper_bound_datetime_inclusive: datetime.datetime,
+        parent_address_overrides: BigQueryAddressOverrides | None,
     ) -> str:
         """
         Returns a version of the ingest view query for the provided args that can
@@ -125,7 +152,7 @@ class GenerateIngestViewResults(beam.PTransform):
             query_structure_config=DirectIngestViewQueryBuilder.QueryStructureConfig(
                 raw_data_source_instance=raw_data_source_instance,
                 raw_data_datetime_upper_bound=upper_bound_datetime_inclusive,
-                parent_address_overrides=None,
+                parent_address_overrides=parent_address_overrides,
             )
         ).rstrip(" ;")
         return StrictStringFormatter().format(

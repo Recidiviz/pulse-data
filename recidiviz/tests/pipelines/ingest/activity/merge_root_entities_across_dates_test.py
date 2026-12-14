@@ -188,7 +188,9 @@ class TestMergeRootEntitiesAcrossDates(BigQueryEmulatorTestCase):
                     },
                 ),
             ]
-            | pipeline.MergeRootEntitiesAcrossDates(StateCode.US_DD)
+            | pipeline.MergeRootEntitiesAcrossDates(
+                state_code=StateCode.US_DD, export_backed_ingest_view_names=set()
+            )
         )
 
         person_1 = entities.StatePerson(
@@ -314,4 +316,77 @@ class TestMergeRootEntitiesAcrossDates(BigQueryEmulatorTestCase):
         expected_entities = [person_1, person_2, staff_1, staff_2]
 
         assert_that(output, equal_to(expected_entities))
+        self.test_pipeline.run()
+
+    def test_export_backed_view_wins_upper_bound_date_tie(self) -> None:
+        """An export-backed view whose name sorts before a raw-data-backed view's
+        name must still merge last among trees with the same upper bound date, so
+        the identity service's values win the merge."""
+        shared_date = datetime(2020, 1, 1).timestamp()
+
+        person_external_id = entities.StatePersonExternalId(
+            external_id="ID1", id_type="TYPE", state_code=StateCode.US_DD.value
+        )
+        primary_key = generate_primary_key_from_external_id_keys(
+            {
+                (
+                    person_external_id.external_id,
+                    f"{person_external_id.id_type}#person_external_id_id",
+                )
+            },
+            StateCode.US_DD,
+        )
+
+        person_from_export_view = entities.StatePerson(
+            state_code=StateCode.US_DD.value,
+            external_ids=[person_external_id],
+            full_name='{"given_names": "EXPORT", "surname": "PERSON"}',
+            birthdate=date(1980, 1, 1),
+        )
+        person_from_raw_view = entities.StatePerson(
+            state_code=StateCode.US_DD.value,
+            external_ids=[person_external_id],
+            full_name='{"given_names": "RAW", "surname": "PERSON"}',
+            birthdate=date(1980, 2, 2),
+        )
+
+        # identityFromExport sorts alphabetically before personDemographics, so a
+        # plain (date, view name) sort would merge the raw view last and its
+        # values would win.
+        output = (
+            self.test_pipeline
+            | beam.Create(
+                [
+                    (
+                        primary_key,
+                        {
+                            (shared_date, "identityFromExport"): [
+                                person_from_export_view
+                            ],
+                            (shared_date, "personDemographics"): [person_from_raw_view],
+                        },
+                    ),
+                ]
+            )
+            | pipeline.MergeRootEntitiesAcrossDates(
+                state_code=StateCode.US_DD,
+                export_backed_ingest_view_names={"identityFromExport"},
+            )
+        )
+
+        expected_person = entities.StatePerson(
+            state_code=StateCode.US_DD.value,
+            person_id=primary_key,
+            full_name=person_from_export_view.full_name,
+            birthdate=person_from_export_view.birthdate,
+        )
+        expected_person.external_ids = [
+            attr.evolve(
+                person_external_id,
+                person=expected_person,
+                person_external_id_id=primary_key,
+            )
+        ]
+
+        assert_that(output, equal_to([expected_person]))
         self.test_pipeline.run()

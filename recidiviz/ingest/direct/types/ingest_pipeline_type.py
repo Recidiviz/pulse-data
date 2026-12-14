@@ -53,6 +53,12 @@ class IngestPipelineType(enum.Enum):
         `recidiviz/pipelines/pipeline_names.py`) for this pipeline type."""
         return _PIPELINE_TYPE_TO_PIPELINE_NAME[self]
 
+    @property
+    def supports_identity_service_export_references(self) -> bool:
+        """Returns whether this pipeline's views may read identity service
+        export tables."""
+        return _PIPELINE_TYPE_SUPPORTS_IDENTITY_SERVICE_EXPORT_REFERENCES[self]
+
 
 _PIPELINE_TYPE_TO_VIEW_SUBDIR: dict[IngestPipelineType, str] = {
     IngestPipelineType.ACTIVITY: "ingest_views",
@@ -67,4 +73,11 @@ _PIPELINE_TYPE_TO_MANIFEST_SUBDIR: dict[IngestPipelineType, str] = {
 _PIPELINE_TYPE_TO_PIPELINE_NAME: dict[IngestPipelineType, str] = {
     IngestPipelineType.ACTIVITY: INGEST_PIPELINE_NAME,
     IngestPipelineType.IDENTITY: IDENTITY_INGEST_PIPELINE_NAME,
+}
+
+_PIPELINE_TYPE_SUPPORTS_IDENTITY_SERVICE_EXPORT_REFERENCES: dict[
+    IngestPipelineType, bool
+] = {
+    IngestPipelineType.ACTIVITY: True,
+    IngestPipelineType.IDENTITY: False,
 }

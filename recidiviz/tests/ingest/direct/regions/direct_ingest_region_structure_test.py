@@ -539,14 +539,15 @@ class DirectIngestRegionDirStructureBase:
                     region_code, region_module_override=self.region_module_override
                 )
 
-                # Collect all views regardless of gating and make sure they build
-                views = DirectIngestViewQueryBuilderCollector(
-                    region=region,
-                    ingest_pipeline_type=IngestPipelineType.ACTIVITY,
-                    expected_ingest_views=[],
-                ).get_query_builders()
-                for view in views:
-                    view.build_and_print()
+                # Collect all views regardless of gating and make sure they build.
+                for ingest_pipeline_type in IngestPipelineType:
+                    views = DirectIngestViewQueryBuilderCollector(
+                        region=region,
+                        ingest_pipeline_type=ingest_pipeline_type,
+                        expected_ingest_views=[],
+                    ).get_query_builders()
+                    for view in views:
+                        view.build_and_print()
 
     def test_collect_and_build_raw_table_migrations(self) -> None:
         with patch("recidiviz.utils.metadata.project_id", return_value="recidiviz-789"):

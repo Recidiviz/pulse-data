@@ -18,6 +18,7 @@
 import apache_beam as beam
 from apache_beam.pvalue import PBegin
 
+from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.ingest.direct.ingest_mappings.ingest_view_contents_context import (
     IngestViewContentsContext,
 )
@@ -54,6 +55,10 @@ class GenerateIngestViewRootEntities(beam.PTransform):
         output_dataset: str | None,
         ingest_view_results_only: bool,
         resource_labels: dict[str, str],
+        # If set, parent tables this view reads (raw data tables and identity
+        # service export tables alike) are replaced with the addresses these
+        # overrides map them to (e.g. for a sandbox run).
+        parent_address_overrides: BigQueryAddressOverrides | None,
     ):
         super().__init__()
         if ingest_view_results_only and output_dataset is None:
@@ -71,6 +76,7 @@ class GenerateIngestViewRootEntities(beam.PTransform):
         self.output_dataset = output_dataset
         self.ingest_view_results_only = ingest_view_results_only
         self.resource_labels = resource_labels
+        self.parent_address_overrides = parent_address_overrides
 
     def expand(
         self, input_or_inputs: PBegin
@@ -90,20 +96,15 @@ class GenerateIngestViewRootEntities(beam.PTransform):
                 StatePerson(...),
             )
         """
-        raw_data_tables_to_upperbound_dates = {
-            # Narrow the pipeline's upper bound dates to only the tags this view
-            # reads.
-            file_tag: self.raw_data_upper_bound_dates[file_tag]
-            for file_tag in self.ingest_view_query_builder.raw_data_table_dependency_file_tags
-        }
         ingest_view_results = (
             input_or_inputs
             | f"Materialize {self.ingest_view_name} results"
             >> GenerateIngestViewResults(
                 ingest_view_builder=self.ingest_view_query_builder,
-                raw_data_tables_to_upperbound_dates=raw_data_tables_to_upperbound_dates,
+                raw_data_tables_to_upperbound_dates=self.raw_data_upper_bound_dates,
                 raw_data_source_instance=self.raw_data_source_instance,
                 resource_labels=self.resource_labels,
+                parent_address_overrides=self.parent_address_overrides,
             )
         )
 

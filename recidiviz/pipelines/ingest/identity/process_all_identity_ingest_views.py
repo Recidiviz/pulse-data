@@ -201,6 +201,9 @@ class ProcessAllIdentityIngestViews(beam.PTransform):
                 output_dataset=self.pipeline_parameters.ingest_view_results_output_dataset,
                 ingest_view_results_only=False,
                 resource_labels=self.pipeline_parameters.resource_labels,
+                # Identity pipeline views cannot reference identity service
+                # export tables, so there is nothing to redirect.
+                parent_address_overrides=None,
             )
             filter_outputs = (
                 fragments_with_dates

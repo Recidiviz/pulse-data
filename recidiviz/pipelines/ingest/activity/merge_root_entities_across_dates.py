@@ -40,9 +40,18 @@ class MergeRootEntitiesAcrossDates(beam.PTransform):
     """A PTransform that merges entity trees together via entity matching and then
     properly sets backedges and then primary keys."""
 
-    def __init__(self, state_code: StateCode) -> None:
+    def __init__(
+        self,
+        *,
+        state_code: StateCode,
+        # Names of ingest views that read identity service export tables. Views
+        # in this set merge after raw-data-backed views with the same upper
+        # bound date, so the identity service's values win ties.
+        export_backed_ingest_view_names: set[str],
+    ) -> None:
         super().__init__()
         self.state_code = state_code
+        self.export_backed_ingest_view_names = export_backed_ingest_view_names
         self.entities_module_context = entities_module_context_for_module(
             state_entities
         )
@@ -82,15 +91,24 @@ class MergeRootEntitiesAcrossDates(beam.PTransform):
             Dict[Tuple[UpperBoundDate, IngestViewName], Iterable[RootEntity]],
         ],
     ) -> Tuple[PrimaryKey, RootEntity]:
-        """Merges all root entities together via entity matching. If the state has a
-        defined order for ingest views, then the root entities will be merged in that
-        order. Otherwise, the root entities will be merged in alphabetical order."""
+        """Merges all root entities together via entity matching, merging trees
+        with later upper bound dates later so their values win. Among trees with
+        the same date, views backed by the identity service export merge after
+        raw-data-backed views, because the identity service is the authority for
+        the identity data both kinds of view may produce. Remaining ties merge
+        in alphabetical order by ingest view name, so the merge order is
+        deterministic across pipeline runs."""
         root_entity_merger = RootEntityUpdateMerger()
         primary_key, root_entity_dictionary = element
         merged_root_entity = None
-        # We sort by (date, ingest_view_name) to ensure deterministic merge order across
-        # pipeline runs.
-        sorted_keys = sorted(root_entity_dictionary.keys())
+        sorted_keys = sorted(
+            root_entity_dictionary.keys(),
+            key=lambda date_and_view_name: (
+                date_and_view_name[0],
+                date_and_view_name[1] in self.export_backed_ingest_view_names,
+                date_and_view_name[1],
+            ),
+        )
         for date_timestamp, ingest_view_name in sorted_keys:
             root_entities = list(
                 root_entity_dictionary[(date_timestamp, ingest_view_name)]

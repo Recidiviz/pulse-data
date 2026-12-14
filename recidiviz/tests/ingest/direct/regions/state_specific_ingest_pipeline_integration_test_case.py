@@ -23,6 +23,7 @@ import apache_beam as beam
 import pandas as pd
 from apache_beam.pvalue import PBegin
 
+from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.ingest.direct.ingest_mappings.ingest_view_contents_context import (
     IngestViewContentsContext,
 )
@@ -51,6 +52,7 @@ class FakeGenerateIngestViewResults(GenerateIngestViewResults):
         raw_data_tables_to_upperbound_dates: dict[str, str],
         raw_data_source_instance: DirectIngestInstance,
         resource_labels: dict[str, str],
+        parent_address_overrides: BigQueryAddressOverrides | None,
         fake_ingest_view_results: Iterable[dict[str, Any]],
     ) -> None:
         super().__init__(
@@ -58,6 +60,7 @@ class FakeGenerateIngestViewResults(GenerateIngestViewResults):
             raw_data_tables_to_upperbound_dates,
             raw_data_source_instance,
             resource_labels,
+            parent_address_overrides,
         )
         self.fake_ingest_view_results = fake_ingest_view_results
 
@@ -123,6 +126,7 @@ class StateSpecificIngestPipelineIntegrationTestCase(ActivityIngestPipelineTestC
         raw_data_tables_to_upperbound_dates: dict[str, str],
         raw_data_source_instance: DirectIngestInstance,
         resource_labels: dict[str, str],
+        parent_address_overrides: BigQueryAddressOverrides | None,
     ) -> FakeGenerateIngestViewResults:
         """Returns a constructor that generates ingest view results for a given ingest view assuming a single date."""
         if (
@@ -134,6 +138,7 @@ class StateSpecificIngestPipelineIntegrationTestCase(ActivityIngestPipelineTestC
                 raw_data_tables_to_upperbound_dates,
                 raw_data_source_instance,
                 resource_labels,
+                parent_address_overrides,
             )
 
         return FakeGenerateIngestViewResults(
@@ -141,6 +146,7 @@ class StateSpecificIngestPipelineIntegrationTestCase(ActivityIngestPipelineTestC
             raw_data_tables_to_upperbound_dates,
             raw_data_source_instance,
             resource_labels,
+            parent_address_overrides,
             self.read_legacy_extract_and_merge_fixture(
                 ingest_view_name=ingest_view_builder.ingest_view_name,
                 test_name=ingest_view_builder.ingest_view_name,
@@ -153,6 +159,7 @@ class StateSpecificIngestPipelineIntegrationTestCase(ActivityIngestPipelineTestC
         raw_data_tables_to_upperbound_dates: dict[str, str],
         raw_data_source_instance: DirectIngestInstance,
         resource_labels: dict[str, str],
+        parent_address_overrides: BigQueryAddressOverrides | None,
     ) -> FakeGenerateIngestViewResults:
         """
         Returns a Transform that generates ingest view results for
@@ -188,6 +195,7 @@ class StateSpecificIngestPipelineIntegrationTestCase(ActivityIngestPipelineTestC
             raw_data_tables_to_upperbound_dates,
             raw_data_source_instance,
             resource_labels,
+            parent_address_overrides,
             ingest_view_results.to_dict("records"),
         )
 
