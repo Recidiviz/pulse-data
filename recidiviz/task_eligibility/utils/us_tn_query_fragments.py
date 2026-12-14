@@ -18,6 +18,9 @@
 
 from typing import List, Union
 
+from recidiviz.calculator.query.assessment_query_fragments import (
+    assessment_score_events_query,
+)
 from recidiviz.calculator.query.bq_utils import (
     list_to_query_string,
     nonnull_end_date_exclusive_clause,
@@ -26,8 +29,34 @@ from recidiviz.calculator.query.sessions_query_fragments import (
     aggregate_adjacent_spans,
     create_sub_sessions_with_attributes,
 )
+from recidiviz.common.constants.state.state_assessment import StateAssessmentType
+from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.regions.us_tn.constants import (
     CLASSIFICATION_2026_VIOLENT_INFRACTION_TYPES,
+)
+from recidiviz.utils.string_formatting import fix_indent
+
+# US_TN STRONG-R and STRONG-R 2.0 risk assessments.
+US_TN_STRONG_R_ASSESSMENTS_QUERY = assessment_score_events_query(
+    state_code=StateCode.US_TN,
+    assessment_types=[StateAssessmentType.STRONG_R, StateAssessmentType.STRONG_R2],
+)
+
+# US_TN pre-2026 CAF classification assessments. TN's 2026 forms are recorded as DCAF
+# and RCAF instead.
+US_TN_CAF_ASSESSMENTS_QUERY = assessment_score_events_query(
+    state_code=StateCode.US_TN,
+    assessment_types=[StateAssessmentType.CAF],
+)
+
+# US_TN CAF, DCAF, and RCAF classification assessments.
+US_TN_CAF_DCAF_RCAF_ASSESSMENTS_QUERY = assessment_score_events_query(
+    state_code=StateCode.US_TN,
+    assessment_types=[
+        StateAssessmentType.CAF,
+        StateAssessmentType.DCAF,
+        StateAssessmentType.RCAF,
+    ],
 )
 
 # These are the raw-text supervision levels that correspond with participation in Day
@@ -613,7 +642,7 @@ def _build_offense_severity_lookup_cte() -> str:
 def latest_caf_score_cte() -> str:
     """
     Returns CTEs that retrieve each person's latest CAF (Classification Assessment Form)
-    offense severity (2026 policy) from assessment_score_sessions_materialized.
+    offense severity (2026 policy) from state_assessment.
 
     This returns two CTEs:
     - offense_severity_lookup: Maps (offense_severity_lookup_key, raw_score) to offense_severity_row_number
@@ -637,8 +666,9 @@ def latest_caf_score_cte() -> str:
             assessment_date,
             offense_severity_lookup.offense_severity_row_number,
             asmt.assessment_type,
-        FROM
-            `{{project_id}}.sessions.assessment_score_sessions_materialized` asmt
+        FROM (
+{fix_indent(US_TN_CAF_DCAF_RCAF_ASSESSMENTS_QUERY, indent_level=12)}
+        ) asmt
         LEFT JOIN offense_severity_lookup
             ON CASE
                 WHEN asmt.assessment_type = 'CAF' THEN 'CAF'
@@ -649,9 +679,7 @@ def latest_caf_score_cte() -> str:
                 WHEN asmt.assessment_type IN ('DCAF', 'RCAF') THEN CAST(NULLIF(JSON_EXTRACT_SCALAR(asmt.assessment_metadata,'$.QUESTION2'), '') AS INT64)
             END = offense_severity_lookup.raw_score
         WHERE
-            asmt.assessment_type IN ('CAF', 'DCAF', 'RCAF')
-            AND state_code = 'US_TN'
-            AND asmt.assessment_date >= '{_US_TN_CURRENT_CAF_SCALE_START_DATE}'
+            asmt.assessment_date >= '{_US_TN_CURRENT_CAF_SCALE_START_DATE}'
             -- Ignore "dummy" 0 scores, used for placement to Max custody
             AND (
                 CAST(NULLIF(JSON_EXTRACT_SCALAR(asmt.assessment_metadata,'$.CAFSCORE'), '') AS INT64) != 0

@@ -17,6 +17,17 @@
 """This module has reusable strings for various MI specific query fragments and constants referenced in multiple spots in our codebase."""
 from datetime import date
 
+# assessment_class_raw_text values of the COMPAS scales that set a person's risk
+# level. Other COMPAS scales also map to StateAssessmentClass.RISK.
+COMPAS_RISK_LEVEL_SCALE_CLASS_RAW_TEXTS: list[str] = [
+    "7/8",  # Violent Recidivism Risk/General Recidivism Risk
+    "72/73",  # General Recidivism Risk (Conviction)/Violent Recidivism Risk (Conviction)
+    "8042/8043",  # MDOC Non-VFO Risk (Conviction)/MDOC VFO Risk (Conviction)
+    "8138/8139",  # MDOC Non-VFO Risk (Conviction)/MDOC VFO Risk (Conviction)
+    "4139/4140",  # MDOC Male Core Non-VFO Risk Scale/VFO Risk Scale (Conviction)
+    "4141/4142",  # MDOC Female Core Non-VFO Risk Scale/VFO Risk Scale (Conviction)
+]
+
 # Offense numbers that MI's 2026 classification policy treats as violent. Each is
 # matched against the last two digits of a three-digit misconduct offense code, so the
 # accomplice, attempt, and conspiracy variants of each offense count too.

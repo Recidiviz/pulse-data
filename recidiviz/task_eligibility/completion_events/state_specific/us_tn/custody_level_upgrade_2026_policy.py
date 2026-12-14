@@ -23,17 +23,21 @@ from recidiviz.task_eligibility.task_completion_event_big_query_view_builder imp
     StateSpecificTaskCompletionEventBigQueryViewBuilder,
     TaskCompletionEventType,
 )
+from recidiviz.task_eligibility.utils.us_tn_query_fragments import (
+    US_TN_CAF_DCAF_RCAF_ASSESSMENTS_QUERY,
+)
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
+from recidiviz.utils.string_formatting import fix_indent
 
-_QUERY_TEMPLATE = """
+_QUERY_TEMPLATE = f"""
 WITH custody_level_upgrade AS (
     SELECT
         state_code,
         person_id,
         start_date AS completion_event_date,
     FROM
-        `{project_id}.{sessions_dataset}.custody_level_sessions_materialized`
+        `{{project_id}}.{{sessions_dataset}}.custody_level_sessions_materialized`
     WHERE
         state_code = "US_TN"
         AND custody_upgrade = 1
@@ -45,12 +49,13 @@ last_assessment_before_upgrade AS (
         completion_event_date,
         assessment_type as last_classification_type
     FROM custody_level_upgrade clu
-    LEFT JOIN `{project_id}.{sessions_dataset}.assessment_score_sessions_materialized` as_
+    INNER JOIN (
+{fix_indent(US_TN_CAF_DCAF_RCAF_ASSESSMENTS_QUERY, indent_level=8)}
+    ) as_
     ON 
         clu.state_code = as_.state_code
         AND clu.person_id = as_.person_id 
         AND clu.completion_event_date >= as_.assessment_date 
-    WHERE assessment_type in ('CAF', 'RCAF', 'DCAF')
     QUALIFY 
         ROW_NUMBER() OVER(
             PARTITION BY clu.person_id, clu.completion_event_date 

@@ -21,6 +21,9 @@ from google.cloud import bigquery
 
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.big_query.big_query_view_column import BigQueryViewColumn
+from recidiviz.calculator.query.assessment_query_fragments import (
+    assessment_score_events_query,
+)
 from recidiviz.calculator.query.bq_utils import (
     nonnull_end_date_clause,
     nonnull_end_date_exclusive_clause,
@@ -39,9 +42,13 @@ from recidiviz.calculator.query.state.views.workflows.firestore.opportunity_reco
     array_agg_case_notes_by_person_id,
     select_relevant_task_eligibility_spans_for_record,
 )
+from recidiviz.common.constants.state.state_assessment import StateAssessmentType
 from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.direct.dataset_config import raw_latest_views_dataset_for_region
-from recidiviz.ingest.direct.regions.us_mi.constants import ACTIVE_SUPERVISION_STATUSES
+from recidiviz.ingest.direct.regions.us_mi.constants import (
+    ACTIVE_SUPERVISION_STATUSES,
+    COMPAS_RISK_LEVEL_SCALE_CLASS_RAW_TEXTS,
+)
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.task_eligibility.reasons_field import ReasonsField
 from recidiviz.task_eligibility.single_task_eligibility_spans_view_builder import (
@@ -54,6 +61,13 @@ from recidiviz.task_eligibility.utils.state_dataset_query_fragments import (
     extract_object_from_json,
 )
 from recidiviz.utils.string_formatting import fix_indent
+
+# US_MI COMPAS assessments from the scales that set a person's risk level.
+US_MI_COMPAS_RISK_LEVEL_ASSESSMENTS_QUERY = assessment_score_events_query(
+    state_code=StateCode.US_MI,
+    assessment_types=[StateAssessmentType.COMPAS],
+    assessment_class_raw_texts=COMPAS_RISK_LEVEL_SCALE_CLASS_RAW_TEXTS,
+)
 
 
 def generate_scc_review_eligibility_fan_out_cte(

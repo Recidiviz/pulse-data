@@ -21,6 +21,9 @@ from typing import List, Optional
 
 from google.cloud import bigquery
 
+from recidiviz.calculator.query.assessment_query_fragments import (
+    assessment_score_events_query,
+)
 from recidiviz.calculator.query.bq_utils import (
     list_to_query_string,
     nonnull_end_date_clause,
@@ -28,13 +31,25 @@ from recidiviz.calculator.query.bq_utils import (
     nonnull_start_date_clause,
 )
 from recidiviz.calculator.query.state.views.tasks.assessment_type import AssessmentType
+from recidiviz.common.constants.state.state_assessment import (
+    StateAssessmentClass,
+    StateAssessmentType,
+)
 from recidiviz.common.constants.states import StateCode
+from recidiviz.observations.span_observation_big_query_view_builder import fix_indent
 from recidiviz.task_eligibility.reasons_field import ReasonsField
 from recidiviz.task_eligibility.task_criteria_big_query_view_builder import (
     StateSpecificTaskCriteriaBigQueryViewBuilder,
 )
 from recidiviz.task_eligibility.utils.critical_date_query_fragments import (
     critical_date_has_passed_spans_cte,
+)
+
+# US_IX LSI-R risk assessments.
+US_IX_LSIR_ASSESSMENTS_QUERY = assessment_score_events_query(
+    state_code=StateCode.US_IX,
+    assessment_types=[StateAssessmentType.LSIR],
+    assessment_classes=[StateAssessmentClass.RISK],
 )
 
 # Days before a supervision session start within which an assessment still counts
@@ -50,13 +65,29 @@ US_IX_PSI_LSIR_LOOKBACK_DAYS = 365
 # LSI-Rs are sometimes entered a few days after the PSI report is marked complete.
 _US_IX_PSI_COMPLETED_DATE_GRACE_DAYS = 7
 
+# Every US_IX STABLE 2007 sex offense assessment, scored or not. These often have no
+# score or level even when fully conducted; the result is in assessment_metadata.
+US_IX_STABLE_ASSESSMENTS_QUERY = """
+SELECT
+    state_code,
+    person_id,
+    assessment_date,
+FROM `{project_id}.normalized_state.state_assessment`
+WHERE state_code = 'US_IX'
+    AND assessment_type = 'STABLE'
+    AND assessment_class = 'SEX_OFFENSE'
+    AND assessment_date > '1900-01-01'
+"""
+
 # LSI-R assessments completed as part of a PSI, one row per person and assessment date.
 US_IX_PSI_LSIR_ASSESSMENTS_QUERY = f"""
     SELECT DISTINCT
         lsir.state_code,
         lsir.person_id,
         lsir.assessment_date,
-    FROM `{{project_id}}.sessions.assessment_score_sessions_materialized` lsir
+    FROM (
+{fix_indent(US_IX_LSIR_ASSESSMENTS_QUERY, indent_level=8)}
+    ) lsir
     INNER JOIN `{{project_id}}.normalized_state.state_person_external_id` peid
         ON peid.person_id = lsir.person_id
         AND peid.state_code = 'US_IX'
@@ -65,9 +96,6 @@ US_IX_PSI_LSIR_ASSESSMENTS_QUERY = f"""
         ON psi.OffenderId = peid.external_id
         AND lsir.assessment_date BETWEEN DATE(psi.OrderDate)
             AND DATE_ADD(DATE(psi.CompletedDate), INTERVAL {_US_IX_PSI_COMPLETED_DATE_GRACE_DAYS} DAY)
-    WHERE lsir.state_code = 'US_IX'
-        AND lsir.assessment_type = 'LSIR'
-        AND lsir.assessment_class = 'RISK'
 """
 
 
@@ -184,7 +212,8 @@ def us_ix_annual_assessment_criteria_view_builder(
     criteria_name: str,
     description: str,
     assessment_type: AssessmentType,
-    assessment_class: str,
+    assessment_class: StateAssessmentClass,
+    assessment_events_query: str,
     assessment_lookback_days: int,
     include_psi_lsir_assessments: bool,
     include_supervision_contact_reasons: Optional[List[str]] = None,
@@ -201,8 +230,12 @@ def us_ix_annual_assessment_criteria_view_builder(
         description: The description/docstring for the criteria
         assessment_type: The compliance AssessmentType this criterion is tied to (e.g.,
             AssessmentType.LSIR, AssessmentType.STABLE). Its value doubles as the
-            `state_assessment.assessment_type` value to filter on.
-        assessment_class: The assessment class to filter (e.g., 'RISK', 'SEX_OFFENSE')
+            `state_assessment.assessment_type` value written to the reason fields.
+        assessment_class: The assessment class written to the reason fields (e.g.,
+            StateAssessmentClass.RISK, StateAssessmentClass.SEX_OFFENSE)
+        assessment_events_query: A query returning the state_code, person_id, and
+            assessment_date of each assessment that resets the clock, e.g.
+            US_IX_LSIR_ASSESSMENTS_QUERY.
         assessment_lookback_days: Days before a session start within which an assessment
             still anchors that session's reassessment clock. Mirrors the initial
             trigger's `contact_date_lookback_days`.
@@ -220,7 +253,7 @@ def us_ix_annual_assessment_criteria_view_builder(
             f"assessment_type [{assessment_type.value}] for criteria [{criteria_name}]"
         )
     # US_IX's assessment ingest values match their AssessmentType codes.
-    state_assessment_type = assessment_type.value
+    state_assessment_type = StateAssessmentType(assessment_type.value)
 
     # Build optional supervision contact query
     supervision_contact_union = ""
@@ -285,10 +318,9 @@ assessments AS (
             person_id,
             assessment_date,
             {assessment_lookback_days} AS lookback_days,
-        FROM `{{project_id}}.sessions.assessment_score_sessions_materialized`
-        WHERE state_code = 'US_IX'
-            AND assessment_type = '{state_assessment_type}'
-            AND assessment_class = '{assessment_class}'
+        FROM (
+{fix_indent(assessment_events_query, indent_level=12)}
+        )
 {supervision_contact_union}
 {psi_lsir_union}
     )
@@ -359,15 +391,15 @@ SELECT
             last_assessment_date AS last_assessment_date,
             critical_date_has_passed AS is_missing_annual_assessment,
             '1 EVERY 365 DAYS' AS contact_cadence,
-            '{state_assessment_type}' AS assessment_type,
-            '{assessment_class}' AS assessment_class
+            '{state_assessment_type.value}' AS assessment_type,
+            '{assessment_class.value}' AS assessment_class
     )) AS reason,
     critical_date AS assessment_due_date,
     last_assessment_date,
     critical_date_has_passed AS is_missing_annual_assessment,
     '1 EVERY 365 DAYS' AS contact_cadence,
-    '{state_assessment_type}' AS assessment_type,
-    '{assessment_class}' AS assessment_class,
+    '{state_assessment_type.value}' AS assessment_type,
+    '{assessment_class.value}' AS assessment_class,
 FROM critical_date_has_passed_spans
 """
 

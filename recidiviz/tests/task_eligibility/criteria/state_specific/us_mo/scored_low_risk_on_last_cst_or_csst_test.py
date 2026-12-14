@@ -27,15 +27,24 @@ from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
 )
 
-_ASSESSMENT_SCORE_SESSIONS_ADDRESS = BigQueryAddress(
-    dataset_id="sessions", table_id="assessment_score_sessions_materialized"
+_STATE_ASSESSMENT_ADDRESS = BigQueryAddress(
+    dataset_id="normalized_state", table_id="state_assessment"
 )
-_ASSESSMENT_SCORE_SESSIONS_SCHEMA = [
+_STATE_ASSESSMENT_SCHEMA = [
     bigquery.SchemaField("state_code", "STRING"),
     bigquery.SchemaField("person_id", "INTEGER"),
+    bigquery.SchemaField("assessment_id", "INTEGER"),
+    bigquery.SchemaField("external_id", "STRING"),
     bigquery.SchemaField("assessment_date", "DATE"),
     bigquery.SchemaField("assessment_type", "STRING"),
+    bigquery.SchemaField("assessment_class", "STRING"),
+    bigquery.SchemaField("assessment_class_raw_text", "STRING"),
+    bigquery.SchemaField("assessment_score", "INTEGER"),
     bigquery.SchemaField("assessment_level", "STRING"),
+    bigquery.SchemaField("assessment_level_raw_text", "STRING"),
+    bigquery.SchemaField("assessment_score_bucket", "STRING"),
+    bigquery.SchemaField("assessment_metadata", "STRING"),
+    bigquery.SchemaField("sequence_num", "INTEGER"),
 ]
 
 _COMPARTMENT_SESSIONS_ADDRESS = BigQueryAddress(
@@ -56,8 +65,8 @@ class TestScoredLowRiskOnLastCstOrCsstViewBuilder(BigQueryEmulatorTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.create_mock_table(
-            address=_ASSESSMENT_SCORE_SESSIONS_ADDRESS,
-            schema=_ASSESSMENT_SCORE_SESSIONS_SCHEMA,
+            address=_STATE_ASSESSMENT_ADDRESS,
+            schema=_STATE_ASSESSMENT_SCHEMA,
         )
         self.create_mock_table(
             address=_COMPARTMENT_SESSIONS_ADDRESS,
@@ -69,7 +78,7 @@ class TestScoredLowRiskOnLastCstOrCsstViewBuilder(BigQueryEmulatorTestCase):
         # suspension/reinstatement with no full discharge in between), so the
         # exemption stays open indefinitely.
         self.load_rows_into_table(
-            _ASSESSMENT_SCORE_SESSIONS_ADDRESS,
+            _STATE_ASSESSMENT_ADDRESS,
             [
                 {
                     "state_code": "US_MO",
@@ -100,7 +109,7 @@ class TestScoredLowRiskOnLastCstOrCsstViewBuilder(BigQueryEmulatorTestCase):
         # exemption off at the liberty gap's start date, even though the
         # person hasn't had a new CST/CSST.
         self.load_rows_into_table(
-            _ASSESSMENT_SCORE_SESSIONS_ADDRESS,
+            _STATE_ASSESSMENT_ADDRESS,
             [
                 {
                     "state_code": "US_MO",
