@@ -120,9 +120,10 @@ def _build_document(
     except ValueError as e:
         # The calculator and build_calculation_input raise a ValueError for
         # sentence data they can't calculate from, such as a sentence with no
-        # max term. The document builder raises one for a result the page can't
-        # show, such as a date the resident's sentences rule out. Either way, the
-        # resident's page shows the error instead of dates, and the run goes on.
+        # max term. The document builder raises one for data the page can't show,
+        # such as a calculator result with no longest path through the sentences.
+        # Either way, the resident's page shows the error instead of dates, and
+        # the run goes on.
         return build_calculation_error_us_nv_resident_document(
             resident=resident, calculation_error=e
         )

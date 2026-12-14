@@ -24,6 +24,7 @@ import attr
 from recidiviz.common.constants.state.state_sentence import StateSentenceStatus
 from recidiviz.sentence_calculator.engine.calculator import calculate_sentences
 from recidiviz.sentence_calculator.models.inputs import SentenceType, Term
+from recidiviz.sentence_calculator.models.outputs import TrackedProjectedDates
 from recidiviz.sentence_calculator.models.state_inputs.inputs_nv import (
     NevadaOffenseCategory,
 )
@@ -37,6 +38,7 @@ from recidiviz.tools.time_calculation.us_nv.us_nv_resident_inputs import (
     UsNvResidentInputs,
     UsNvSentenceInputRow,
 )
+from recidiviz.utils.types import assert_type
 
 _CALCULATED_DATE = datetime.date(2026, 12, 1)
 
@@ -136,14 +138,18 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
             ],
         )
 
-        document = build_calculated_us_nv_resident_document(
-            resident=resident,
-            result=calculate_sentences(
-                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
-                release_day_calendar=None,
-            ),
-            calculated_date=_CALCULATED_DATE,
-        )
+        # The calculator returns no SB 413 dates, so none is dropped.
+        with self.assertNoLogs(level="WARNING"):
+            document = build_calculated_us_nv_resident_document(
+                resident=resident,
+                result=calculate_sentences(
+                    resident.build_calculation_input(
+                        last_synced_date=_LAST_SYNCED_DATE
+                    ),
+                    release_day_calendar=None,
+                ),
+                calculated_date=_CALCULATED_DATE,
+            )
 
         self.assertEqual(
             {
@@ -262,6 +268,103 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                 "aggregates": [],
             },
             document,
+        )
+
+    def test_bped_the_sentences_rule_out_is_dropped_with_a_warning(self) -> None:
+        resident = UsNvResidentInputs(
+            person_id=1,
+            pseudonymized_id="pseudo-1",
+            ndoc_id="1001",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="501",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=11,
+                    sentence_external_id="9011",
+                    status=StateSentenceStatus.SERVING,
+                    sentence_type=SentenceType.LWO,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=0, months=0, days=0),
+                    max_term=Term(years=0, months=0, days=0),
+                    offense_code="50402",
+                    offense_date=datetime.date(2019, 4, 30),
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=None,
+                    osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+        result = calculate_sentences(
+            resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+            release_day_calendar=None,
+        )
+        # An LWO sentence rules out a BPED, but the calculator returns one.
+        result_with_bped = attr.evolve(
+            result,
+            projected_dates=attr.evolve(
+                assert_type(result.projected_dates, TrackedProjectedDates),
+                dates={
+                    "base_parole_eligibility_date": TrackedValue.input(
+                        datetime.date(2030, 1, 10), "base_parole_eligibility_date"
+                    ),
+                },
+            ),
+        )
+
+        with self.assertLogs(level="WARNING") as logs:
+            document = build_calculated_us_nv_resident_document(
+                resident=resident,
+                result=result_with_bped,
+                calculated_date=_CALCULATED_DATE,
+            )
+
+        self.assertEqual(
+            [
+                "WARNING:root:Person [1] has an SB 413 [bottomParoleEligibilityDate] "
+                "although their sentences mean they can't have one. Dropping the "
+                "date."
+            ],
+            logs.output,
+        )
+        self.assertEqual("CALCULATED", document["calculationStatus"])
+        self.assertEqual(
+            {
+                "bottomParoleEligibilityDate": {
+                    "date": None,
+                    "isNotApplicable": True,
+                    "derivation": None,
+                },
+                "paroleEligibilityDate": {
+                    "date": None,
+                    "isNotApplicable": True,
+                    "derivation": None,
+                },
+                "mandatoryParoleReleaseDate": {
+                    "date": None,
+                    "isNotApplicable": True,
+                    "derivation": None,
+                },
+                "maxDischargeDate": {
+                    "date": None,
+                    "isNotApplicable": True,
+                    "derivation": None,
+                },
+            },
+            document["sb413Dates"],
         )
 
     def test_life_resident_gets_only_a_parole_eligibility_date(self) -> None:

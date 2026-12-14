@@ -49,7 +49,9 @@ Sentences are numbered 1, 2, ... in the order they were imposed, and the
 calculator's labels, formulas, and errors name each sentence by that number
 (#1) rather than by Recidiviz's sentence ID.
 """
+
 import datetime
+import logging
 import re
 from collections.abc import Iterable
 from enum import Enum
@@ -177,18 +179,31 @@ def build_calculated_us_nv_resident_document(
     )
     sb_413_dates: dict[str, Any] = {}
     for field in _SB_413_DATE_FIELDS_BY_REGIME_DATE_NAME.values():
-        if field not in tracked_dates_by_field:
+        if field in not_applicable_fields:
+            if field in tracked_dates_by_field:
+                # TODO(NV-159): The calculator sometimes returns a date the
+                # resident's sentences rule out, so far only a BPED. Drop it so the
+                # resident still gets their other dates. Remove once the calculator
+                # stops returning a BPED the resident's sentences rule out.
+                logging.warning(
+                    "Person [%s] has an SB 413 [%s] although their sentences "
+                    "mean they can't have one. Dropping the date.",
+                    resident.person_id,
+                    field,
+                )
             sb_413_dates[field] = _projected_date(
                 date=None,
-                is_not_applicable=field in not_applicable_fields,
+                is_not_applicable=True,
                 derivation=None,
             )
             continue
-        if field in not_applicable_fields:
-            raise ValueError(
-                f"Person [{resident.person_id}] has an SB 413 [{field}] although "
-                f"their sentences mean they can't have one."
+        if field not in tracked_dates_by_field:
+            sb_413_dates[field] = _projected_date(
+                date=None,
+                is_not_applicable=False,
+                derivation=None,
             )
+            continue
         sb_413_dates[field] = _projected_date(
             date=tracked_dates_by_field[field].value,
             is_not_applicable=False,
