@@ -16,8 +16,12 @@
 #  =============================================================================
 """Delegate class to ETL client records for Workflows into Firestore."""
 import json
-from typing import Any, Tuple
+from typing import Any, Sequence, Tuple
 
+from recidiviz.big_query.big_query_view_column import BigQueryViewColumn
+from recidiviz.calculator.query.state.views.workflows.metadata_schemas import (
+    CLIENT_METADATA_SCHEMA_BY_STATE,
+)
 from recidiviz.common.common_utils import convert_nested_dictionary_keys
 from recidiviz.common.str_field_utils import person_name_case, snake_to_camel
 from recidiviz.workflows.etl.state_specific_etl_transformations import (
@@ -32,7 +36,7 @@ from recidiviz.workflows.etl.workflows_etl_delegate import (
 class WorkflowsClientETLDelegate(WorkflowsSingleFileETLDelegate):
     """Delegate class to ETL the client_record.json file into Firestore."""
 
-    PSEUDONYMIZED_FIELDS = {
+    STATIC_PSEUDONYMIZED_FIELDS: dict[str, Any] = {
         "display_id": "uuid4",
         "display_person_external_id": "uuid4",
         "person_name": {
@@ -50,13 +54,14 @@ class WorkflowsClientETLDelegate(WorkflowsSingleFileETLDelegate):
         },
         "phone_number": "phone_number",
         "email_address": "email",
-        "metadata": {
-            "birthdate": "date_of_birth",
-            "supervision_contacts": [{"contact_note": "paragraph"}],
-        },
     }
+    """PII fields that every state's client records share."""
+
     EXPECTED_FILENAME = "client_record.json"
     COLLECTION_NAME = "clients"
+
+    def metadata_schema(self) -> Sequence[BigQueryViewColumn]:
+        return CLIENT_METADATA_SCHEMA_BY_STATE.get(self.state_code, [])
 
     def transform_row(self, row: dict[str, Any]) -> Tuple[str, dict]:
         new_document: dict[str, Any] = {}

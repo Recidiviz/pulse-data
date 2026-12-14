@@ -15,8 +15,16 @@
 #  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #  =============================================================================
 """Tests for the Workflows ETL delegates."""
+from typing import Sequence
 from unittest import TestCase
 
+from recidiviz.big_query.big_query_view_column import BigQueryViewColumn
+from recidiviz.calculator.query.state.views.workflows.column_pii_category import (
+    ColumnPiiCategory,
+)
+from recidiviz.calculator.query.state.views.workflows.workflows_view_column import (
+    String,
+)
 from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
 from recidiviz.common.constants.states import StateCode
 from recidiviz.utils.metadata import local_project_id_override
@@ -36,7 +44,7 @@ class TestETLDelegate(WorkflowsETLDelegate):
 
 
 class TestETLDelegateWithPseudonymizedFields(TestETLDelegate):
-    PSEUDONYMIZED_FIELDS = {
+    STATIC_PSEUDONYMIZED_FIELDS = {
         "person_name": {
             "given_names": "first_name",
             "middle_names": "first_name",
@@ -56,7 +64,7 @@ class TestETLDelegateWithPseudonymizedFields(TestETLDelegate):
 
 
 class TestETLDelegateWithDisplayIdPseudonymizedField(TestETLDelegate):
-    PSEUDONYMIZED_FIELDS = {
+    STATIC_PSEUDONYMIZED_FIELDS = {
         "display_id": "uuid4",
         "display_person_external_id": "uuid4",
     }
@@ -76,6 +84,68 @@ class TestWorkflowsETLDelegate(TestCase):
                 ),
                 delegate.get_filepath(),
             )
+
+
+class TestPseudonymizedFields(TestCase):
+    """Tests for WorkflowsETLDelegate.pseudonymized_fields."""
+
+    def test_returns_none_without_static_pseudonymized_fields(self) -> None:
+        delegate = TestETLDelegate(StateCode.US_XX, FILENAME)
+        self.assertIsNone(delegate.pseudonymized_fields)
+
+    def test_returns_static_fields_with_missing_metadata(self) -> None:
+        class TestETLDelegateWithStaticMetadata(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {
+                "display_id": "uuid4",
+            }
+
+        delegate = TestETLDelegateWithStaticMetadata(StateCode.US_XX, FILENAME)
+        self.assertEqual(
+            {"display_id": "uuid4"},
+            delegate.pseudonymized_fields,
+        )
+
+    def test_returns_static_fields_with_no_pii_metadata(self) -> None:
+        class TestETLDelegateWithNonPiiSchemaMetadata(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {"display_id": "uuid4"}
+
+            def metadata_schema(self) -> Sequence[BigQueryViewColumn]:
+                return [
+                    String(
+                        name="custody_level",
+                        description="Custody level",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.NOT_PII,
+                    ),
+                ]
+
+        delegate = TestETLDelegateWithNonPiiSchemaMetadata(StateCode.US_XX, FILENAME)
+        self.assertEqual({"display_id": "uuid4"}, delegate.pseudonymized_fields)
+
+    def test_metadata_pii_columns_added_to_static_fields(self) -> None:
+        class TestETLDelegateWithStaticAndSchemaMetadata(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {
+                "display_id": "uuid4",
+            }
+
+            def metadata_schema(self) -> Sequence[BigQueryViewColumn]:
+                return [
+                    String(
+                        name="state_id",
+                        description="State ID",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.EXTERNAL_ID,
+                    ),
+                ]
+
+        delegate = TestETLDelegateWithStaticAndSchemaMetadata(StateCode.US_XX, FILENAME)
+        self.assertEqual(
+            {
+                "display_id": "uuid4",
+                "metadata": {"state_id": "uuid4"},
+            },
+            delegate.pseudonymized_fields,
+        )
 
 
 class TestPseudonymizeRecord(TestCase):
@@ -153,7 +223,7 @@ class TestPseudonymizeRecord(TestCase):
         self,
     ) -> None:
         class TestETLDelegateWithEmailPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"email_address": "email"}
+            STATIC_PSEUDONYMIZED_FIELDS = {"email_address": "email"}
 
         delegate = TestETLDelegateWithEmailPseudonymizedField(StateCode.US_XX, FILENAME)
         result = delegate.pseudonymize_record(record={"state_code": "US_XX"}, seed=SEED)
@@ -161,7 +231,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_nested_field_is_not_a_dict(self) -> None:
         class TestETLDelegateWithAddressPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"address": {"address_city": "city"}}
+            STATIC_PSEUDONYMIZED_FIELDS = {"address": {"address_city": "city"}}
 
         delegate = TestETLDelegateWithAddressPseudonymizedField(
             StateCode.US_XX, FILENAME
@@ -187,7 +257,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_nested_field_is_not_a_str(self) -> None:
         class TestETLDelegateWithAddressPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"address": "address"}
+            STATIC_PSEUDONYMIZED_FIELDS = {"address": "address"}
 
         delegate = TestETLDelegateWithAddressPseudonymizedField(
             StateCode.US_XX, FILENAME
@@ -251,7 +321,9 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_doubly_nested_field_does_not_match(self) -> None:
         class TestETLDelegateWithDoublyNestedPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"metadata": {"address": {"address_city": "city"}}}
+            STATIC_PSEUDONYMIZED_FIELDS = {
+                "metadata": {"address": {"address_city": "city"}}
+            }
 
         delegate = TestETLDelegateWithDoublyNestedPseudonymizedField(
             StateCode.US_XX, FILENAME
@@ -277,7 +349,9 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_replaces_fields_in_each_list_element(self) -> None:
         class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"metadata": {"case_notes": [{"note_body": "word"}]}}
+            STATIC_PSEUDONYMIZED_FIELDS = {
+                "metadata": {"case_notes": [{"note_body": "word"}]}
+            }
 
         delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
         record = {
@@ -296,7 +370,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_replaces_fields_in_each_list_multiple_element(self) -> None:
         class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {
+            STATIC_PSEUDONYMIZED_FIELDS = {
                 "metadata": {
                     "case_notes": [{"note_body": "word", "note_title": "word"}]
                 }
@@ -319,7 +393,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_list_field_is_not_a_list_of_dicts(self) -> None:
         class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"case_notes": [{"note_body": "paragraph"}]}
+            STATIC_PSEUDONYMIZED_FIELDS = {"case_notes": [{"note_body": "paragraph"}]}
 
         delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
         with self.assertLogs(level="INFO") as logs:
@@ -342,7 +416,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_list_config_element_is_not_a_dict(self) -> None:
         class TestETLDelegateWithBadListPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"case_notes": ["paragraph"]}
+            STATIC_PSEUDONYMIZED_FIELDS = {"case_notes": ["paragraph"]}
 
         delegate = TestETLDelegateWithBadListPseudonymizedField(
             StateCode.US_XX, FILENAME
@@ -368,7 +442,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_when_list_config_has_multiple_dicts(self) -> None:
         class TestETLDelegateWithBadListPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {
+            STATIC_PSEUDONYMIZED_FIELDS = {
                 "case_notes": [{"note_body": "paragraph"}, {"note_title": "word"}]
             }
 
@@ -397,7 +471,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_returns_none_on_unexpected_config_type(self) -> None:
         class TestETLDelegateWithBadPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"phone_number": 123}
+            STATIC_PSEUDONYMIZED_FIELDS = {"phone_number": 123}
 
         delegate = TestETLDelegateWithBadPseudonymizedField(StateCode.US_XX, FILENAME)
         with self.assertLogs(level="INFO") as logs:
@@ -421,7 +495,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_failure_log_shows_none_for_missing_row_ids(self) -> None:
         class TestETLDelegateWithAddressPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"address": {"address_city": "city"}}
+            STATIC_PSEUDONYMIZED_FIELDS = {"address": {"address_city": "city"}}
 
         delegate = TestETLDelegateWithAddressPseudonymizedField(
             StateCode.US_XX, FILENAME
@@ -516,7 +590,7 @@ class TestPseudonymizeRecord(TestCase):
 
     def test_raises_on_unknown_provider(self) -> None:
         class TestETLDelegateWithIncorrectPseudonymizedField(TestETLDelegate):
-            PSEUDONYMIZED_FIELDS = {"person_name": "person.first_name"}
+            STATIC_PSEUDONYMIZED_FIELDS = {"person_name": "person.first_name"}
 
         delegate = TestETLDelegateWithIncorrectPseudonymizedField(
             StateCode.US_XX, FILENAME

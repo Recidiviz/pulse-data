@@ -49,7 +49,7 @@ class TestETLDelegate(WorkflowsFirestoreETLDelegate):
 
 
 class TestETLDelegateWithPseudonymizedFields(TestETLDelegate):
-    PSEUDONYMIZED_FIELDS = {"document": {"name": "first_name"}}
+    STATIC_PSEUDONYMIZED_FIELDS = {"document": {"name": "first_name"}}
 
 
 class FakeFileStream:

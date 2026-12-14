@@ -24,7 +24,7 @@ import os
 import re
 from asyncio import TaskGroup
 from datetime import date, datetime, timezone
-from typing import IO, Any, Iterator, Optional, Tuple
+from typing import IO, Any, Iterator, Optional, Sequence, Tuple
 
 from faker import Faker
 from google.api_core.exceptions import AlreadyExists
@@ -32,6 +32,7 @@ from google.cloud.firestore_admin_v1 import CreateIndexRequest, Index
 from google.cloud.firestore_v1.async_batch import AsyncWriteBatch
 from google.cloud.firestore_v1.collection import CollectionReference
 
+from recidiviz.big_query.big_query_view_column import BigQueryViewColumn
 from recidiviz.cloud_storage.gcsfs_factory import GcsfsFactory
 from recidiviz.cloud_storage.gcsfs_path import GcsfsFilePath
 from recidiviz.common.constants.states import StateCode
@@ -39,6 +40,9 @@ from recidiviz.firestore.firestore_client import FirestoreClientImpl
 from recidiviz.metrics.export.export_config import WORKFLOWS_VIEWS_OUTPUT_DIRECTORY_URI
 from recidiviz.utils import metadata
 from recidiviz.utils.string import StrictStringFormatter
+from recidiviz.workflows.etl.pseudonymized_fields import (
+    build_pseudonymized_fields_for_schema,
+)
 
 # batches can be up to 500 documents but writes are more stable with smaller batches.
 # effect on speed is not that significant for async ops anyway. 20 is a default elsewhere
@@ -55,6 +59,8 @@ STATE_CODE_KEY = "stateCode"
 FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID = ["display_id", "display_person_external_id"]
 # The name for the pseudonymized id field to replace PII IDs.
 PSEUDONYMIZED_ID = "pseudonymized_id"
+# The record field that holds the JSON output of the state's metadata view.
+METADATA_FIELD = "metadata"
 
 
 class WorkflowsETLDelegate(abc.ABC):
@@ -64,13 +70,17 @@ class WorkflowsETLDelegate(abc.ABC):
         self.state_code = state_code
         self._faker = Faker()
         self.filename = filename
+        self.pseudonymized_fields = (
+            self.combine_static_and_metadata_pseudonymized_fields()
+        )
 
-    PSEUDONYMIZED_FIELDS: dict[str, Any] | None = None
+    STATIC_PSEUDONYMIZED_FIELDS: dict[str, Any] | None = None
     """
-    A map from each PII field to the Faker provider that generates its fake value (e.g.
-    "first_name"). Omitted fields keep their real value even if they are nested under a
-    field that has some PII (e.g. "name_suffix" stays the same). None means the delegate
-    exports no pseudonymized copy.
+    The PII fields that every state's records share, as a map from each field to the
+    Faker provider that generates its fake value (e.g. "first_name"). Omitted fields
+    keep their real value even if they are nested under a field that has some PII (e.g.
+    "name_suffix" stays the same). None means the delegate exports no pseudonymized
+    copy.
 
     A nested dict pseudonymizes fields of a nested object, and a list holding a dict
     applies that dict to every element of a list field. For example, {"metadata": 
@@ -79,6 +89,28 @@ class WorkflowsETLDelegate(abc.ABC):
     """
 
     collection_name: str = ""
+
+    def metadata_schema(self) -> Sequence[BigQueryViewColumn]:
+        """Returns the schema of the state's metadata view, whose PII columns
+        pseudonymized_fields adds under the metadata field. Delegates for records
+        without a metadata field return an empty list."""
+        return []
+
+    def combine_static_and_metadata_pseudonymized_fields(self) -> dict[str, Any] | None:
+        """Returns the pseudonymized fields spec for this delegate's state, which is
+        STATIC_PSEUDONYMIZED_FIELDS with the PII columns of metadata_schema added under
+        the metadata field, or None if the delegate exports no pseudonymized copy."""
+        if self.STATIC_PSEUDONYMIZED_FIELDS is None:
+            return None
+        metadata_pseudonymized_fields = build_pseudonymized_fields_for_schema(
+            self.metadata_schema()
+        )
+        if not metadata_pseudonymized_fields:
+            return self.STATIC_PSEUDONYMIZED_FIELDS
+        return {
+            **self.STATIC_PSEUDONYMIZED_FIELDS,
+            METADATA_FIELD: metadata_pseudonymized_fields,
+        }
 
     @abc.abstractmethod
     async def run_etl(self) -> None:
@@ -123,14 +155,14 @@ class WorkflowsETLDelegate(abc.ABC):
     def pseudonymize_record(
         self, record: dict[str, Any], seed: str
     ) -> dict[str, Any] | None:
-        if not self.PSEUDONYMIZED_FIELDS:
+        if not self.pseudonymized_fields:
             return None
 
         self._faker.seed_instance(seed)
         result = copy.deepcopy(record)
         return self._pseudonymize_fields_on_record(
             record=result,
-            pseudonymized_fields=self.PSEUDONYMIZED_FIELDS,
+            pseudonymized_fields=self.pseudonymized_fields,
             pseudonymized_id=record.get(PSEUDONYMIZED_ID),
         )
 

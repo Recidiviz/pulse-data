@@ -26,6 +26,15 @@ from freezegun import freeze_time
 from google.cloud.firestore_v1.async_batch import AsyncWriteBatch
 from mock.mock import call
 
+from recidiviz.calculator.query.state.views.workflows.column_pii_category import (
+    ColumnPiiCategory,
+)
+from recidiviz.calculator.query.state.views.workflows.metadata_schemas import (
+    RESIDENT_METADATA_SCHEMA_BY_STATE,
+)
+from recidiviz.calculator.query.state.views.workflows.workflows_view_column import (
+    String,
+)
 from recidiviz.common.constants.states import StateCode
 from recidiviz.tests.workflows.etl.workflows_firestore_etl_delegate_test import (
     FakeFileStream,
@@ -179,7 +188,7 @@ class WorkflowsResidentETLDelegateTest(IsolatedAsyncioTestCase):
         self.assertEqual("300", doc_id)
         self.assertEqual(expected, row)
 
-    def test_pseudonymize_record_replaces_pii_fields(self) -> None:
+    def test_pseudonymize_record_replaces_pii_fields_without_metadata(self) -> None:
         delegate = WorkflowsResidentETLDelegate(StateCode.US_XX, RESIDENT_FILENAME)
         record = {
             "person_external_id": "300",
@@ -215,6 +224,66 @@ class WorkflowsResidentETLDelegateTest(IsolatedAsyncioTestCase):
             },
             delegate.pseudonymize_record(record, seed="300"),
         )
+
+    def test_pseudonymize_record_replaces_pii_fields_include_metadata_fields(
+        self,
+    ) -> None:
+        with patch.dict(
+            RESIDENT_METADATA_SCHEMA_BY_STATE,
+            {
+                StateCode.US_XX: [
+                    String(
+                        name="state_id",
+                        description="State ID",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.EXTERNAL_ID,
+                    ),
+                    String(
+                        name="custody_level",
+                        description="Custody level",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.NOT_PII,
+                    ),
+                ]
+            },
+        ):
+            delegate = WorkflowsResidentETLDelegate(StateCode.US_XX, RESIDENT_FILENAME)
+            record = {
+                "person_external_id": "300",
+                "pseudonymized_id": "p300",
+                "display_id": "d300",
+                "state_code": "US_XX",
+                "person_name": json.dumps(
+                    {
+                        "given_names": "Jane",
+                        "middle_names": "Fake",
+                        "name_suffix": "",
+                        "surname": "Realperson",
+                    }
+                ),
+                "custody_level": "MEDIUM",
+                "metadata": {"state_id": "123456"},
+            }
+
+            self.assertEqual(
+                {
+                    "person_external_id": "300",
+                    "pseudonymized_id": "p300",
+                    "display_id": "p300",
+                    "state_code": "US_XX",
+                    "person_name": json.dumps(
+                        {
+                            "given_names": "Grace",
+                            "middle_names": "Deborah",
+                            "name_suffix": "",
+                            "surname": "Mitchell",
+                        }
+                    ),
+                    "custody_level": "MEDIUM",
+                    "metadata": {"state_id": "719502b1-fc9b-4e7f-8c9c-cee054536b9d"},
+                },
+                delegate.pseudonymize_record(record, seed="300"),
+            )
 
     @patch("google.cloud.firestore_v1.AsyncClient")
     @patch("google.cloud.firestore_admin_v1.FirestoreAdminClient")

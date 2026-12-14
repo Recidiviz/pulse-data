@@ -14,8 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Builds the WorkflowsETLDelegate.PSEUDONYMIZED_FIELDS spec for a view schema from
-the pii_category on each of its columns."""
+"""Builds the pseudonymized fields spec that WorkflowsETLDelegate uses to correctly
+mask all PII fields."""
 import logging
 from typing import Any, Sequence
 
@@ -48,7 +48,7 @@ def faker_provider_for_pii_category(pii_category: ColumnPiiCategory) -> str | No
 def build_pseudonymized_fields_for_schema(
     schema: Sequence[BigQueryViewColumn],
 ) -> dict[str, Any]:
-    """Returns a PSEUDONYMIZED_FIELDS spec covering every column in schema that holds
+    """Returns a pseudonymized fields spec covering every column in schema that holds
     PII. Columns classified as NOT_PII are left out.
 
     For example, a schema with these columns (types abridged):
@@ -73,7 +73,7 @@ def _build_pseudonymized_fields(
     columns: Sequence[BigQueryViewColumn],
     parent_column_path: str,
 ) -> dict[str, Any]:
-    """Returns the PSEUDONYMIZED_FIELDS spec for columns"""
+    """Returns the pseudonymized fields spec for columns"""
     pseudonymized_fields: dict[str, Any] = {}
     for column in columns:
         column_path = f"{parent_column_path}{column.name}"
