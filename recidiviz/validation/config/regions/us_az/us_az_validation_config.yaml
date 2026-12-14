@@ -80,3 +80,10 @@ num_allowed_rows_overrides:
   - validation_name: missing_client_record_rows_null_officer
     hard_num_allowed_rows_override: 10
     override_reason: Investigation needed. TODO(#50214)
+  - validation_name: normalized_state_charge_missing_descriptions
+    hard_num_allowed_rows_override: 3500
+    override_reason: |-
+      Our copy of AZ_DOC_SC_ARS_CODE is a one-time load from 12/8/23 and lacks ARS_IDs 1700
+      and above, which ADCRR added in 2024, so charges with those codes get no description.
+      About 660 non-state arrest charges have no ARS_ID at all and will stay null. Current
+      failing level as of 12/10/26 is 3,320 rows. TODO(AZ-758)
