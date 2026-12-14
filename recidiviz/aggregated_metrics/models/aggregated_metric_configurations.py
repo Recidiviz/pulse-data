@@ -1753,7 +1753,6 @@ INCARCERATION_STARTS_WITH_VIOLATION_TYPE_METRICS = [
     for category, types in _VIOLATION_CATEGORY_TO_TYPES_DICT.items()
 ]
 
-# TODO(#24974): Deprecate inferred only violation type metric
 INCARCERATION_STARTS_WITH_INFERRED_VIOLATION_TYPE_METRICS = [
     EventCountMetric(
         name=f"incarceration_starts_{category.lower()}_violation_inferred",
@@ -1869,7 +1868,6 @@ PAROLE_INCARCERATION_STARTS_AND_INFERRED_WITH_VIOLATION_TYPE_METRICS = [
     for category, types in _VIOLATION_CATEGORY_TO_TYPES_DICT.items()
 ]
 
-# TODO(#24974): Deprecate inferred only violation type metric
 INCARCERATION_STARTS_AND_INFERRED_WITH_INFERRED_VIOLATION_TYPE_METRICS = [
     EventCountMetric(
         name=f"incarceration_starts_and_inferred_{category.lower()}_violation_inferred",
