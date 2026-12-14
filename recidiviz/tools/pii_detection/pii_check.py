@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 import time
-from copy import copy
+from collections import deque
 from typing import Iterable, List
 
 import google.auth
@@ -24,10 +24,8 @@ MODEL_NAME = "openai/gpt-oss-120b-maas"
 # Vertex serves gpt-oss only from regional endpoints; the "us" multi-region returns 404
 # for it. us-central1 keeps inference on partner diffs in a US region.
 MODEL_LOCATION = "us-central1"
-# The API rejects longer requests with "The input (N tokens) is longer than the model's
-# context length (131072 tokens)." The context holds the prompt, the reasoning, and the
-# answer, so the input limit leaves room for MODEL_MAX_OUTPUT_TOKENS plus a margin for
-# estimate error.
+# The context holds the prompt, the reasoning, and the answer, so the input limit leaves
+# room for MODEL_MAX_OUTPUT_TOKENS plus a margin for estimate error.
 MODEL_CONTEXT_TOKEN_LIMIT = 131_072
 MODEL_MAX_OUTPUT_TOKENS = 24_000
 MODEL_INPUT_TOKEN_LIMIT = 100_000
@@ -36,9 +34,15 @@ MODEL_INPUT_TOKEN_LIMIT = 100_000
 # missing any of the planted PII.
 MODEL_REASONING_EFFORT = "high"
 # The gpt-oss tokenizer packs code diffs at about 2.2 characters per token, much denser
-# than the 4 characters per token typical of prose, so 2 keeps estimates on the safe side.
+# than the 4 characters per token typical of prose, so 2 keeps most estimates on the safe
+# side. CSV fixtures full of dates and IDs pack closer to 1.5 characters per token, so a
+# batch of them can still overflow the context; scan_batches splits any batch the model
+# rejects as too long.
 CHARS_PER_TOKEN = 2
-CONTEXT_LENGTH_ERROR_TEXT = "longer than the model's context length"
+# Vertex has rejected oversized prompts both with "The input (N tokens) is longer than the
+# model's context length (131072 tokens)." and with "Requested token count exceeds the
+# model's maximum context length of 131072 tokens.", so this matches what they share.
+CONTEXT_LENGTH_ERROR_TEXT = "context length"
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 # Vertex throttles gpt-oss by concurrent requests ("The request is throttled due to too
 # many concurrent requests."), and no project quota raises that limit. Each call holds
@@ -337,13 +341,16 @@ def _get_changed_file_path_to_diff(base_ref: str, head_ref: str) -> dict[str, st
     return file_to_diff
 
 
+_FILE_SECTION_TITLE = "# File: "
+
+
 def _split_file_diff(file_path: str, diff: str, max_tokens: int) -> list[str]:
     """
     Returns the diff for file_path as one or more "# File:" sections, each at most
     max_tokens estimated tokens, cut at line boundaries. A single line longer than the
     budget is cut into budget-sized pieces, so no part of the diff is dropped.
     """
-    header = f"\n# File: {file_path}\n"
+    header = f"\n{_FILE_SECTION_TITLE}{file_path}\n"
     max_chars = (max_tokens - estimate_tokens_from_chars(header)) * CHARS_PER_TOKEN
     if max_chars <= 0:
         raise ValueError(f"No room for any diff content of {file_path} in a batch.")
@@ -362,34 +369,61 @@ def _split_file_diff(file_path: str, diff: str, max_tokens: int) -> list[str]:
     return sections
 
 
-def generate_prompts(
+def generate_batches(
     changed_file_to_diff: dict[str, str],
-) -> Iterable[str]:
+) -> Iterable[list[str]]:
     """
-    Generates one or more prompts for the model based on the changed files and their diffs.
-    We continually add diffs to the prompt until we reach the token limit. A diff that
-    does not fit in one prompt on its own is split across prompts by line.
+    Returns the changed files' diffs as batches of "# File:" sections, each small enough
+    by the token estimate to send with FIND_PII_PROMPT in one prompt. Sections fill a
+    batch in file order until the next one would overflow it. A diff that does not fit in
+    one batch on its own is split across batches by line.
     """
     room_for_diffs = MODEL_INPUT_TOKEN_LIMIT - estimate_tokens_from_chars(
         FIND_PII_PROMPT
     )
-    prompt = copy(FIND_PII_PROMPT)
+    batch: list[str] = []
+    batch_tokens = 0
     for file_path, diff in changed_file_to_diff.items():
-        for this_diff in _split_file_diff(file_path, diff, room_for_diffs):
-            if (
-                estimate_tokens_from_chars(prompt)
-                + estimate_tokens_from_chars(this_diff)
-                > MODEL_INPUT_TOKEN_LIMIT
-            ):
-                # The diff that overflowed the batch starts the next one — dropping it
+        for section in _split_file_diff(file_path, diff, room_for_diffs):
+            section_tokens = estimate_tokens_from_chars(section)
+            if batch and batch_tokens + section_tokens > room_for_diffs:
+                # The section that overflowed the batch starts the next one; dropping it
                 # here would silently exclude that file from the PII scan.
-                yield prompt
-                prompt = copy(FIND_PII_PROMPT) + this_diff
-            else:
-                prompt += this_diff
-    # This case is if all unprompted diffs haven't reached the size limit by the end
-    if prompt != FIND_PII_PROMPT:
-        yield prompt
+                yield batch
+                batch, batch_tokens = [], 0
+            batch.append(section)
+            batch_tokens += section_tokens
+    if batch:
+        yield batch
+
+
+def build_prompt(batch: list[str]) -> str:
+    """Returns the prompt that asks the model to review the diff sections in batch."""
+    return FIND_PII_PROMPT + "".join(batch)
+
+
+def split_batch_in_half(batch: list[str]) -> tuple[list[str], list[str]]:
+    """
+    Returns batch as two smaller batches that hold all of its diff sections between them.
+    A batch of one section is first cut into smaller sections of the same file's diff, at
+    line boundaries where it can be.
+    """
+    sections = batch
+    if len(batch) == 1:
+        _, title_line, diff = batch[0].split("\n", 2)
+        file_path = title_line.removeprefix(_FILE_SECTION_TITLE)
+        header_tokens = estimate_tokens_from_chars(f"\n{title_line}\n")
+        # The added token keeps the budget above zero for a diff of a few characters.
+        half_diff_tokens = estimate_tokens_from_chars(diff) // 2 + 1
+        sections = _split_file_diff(file_path, diff, header_tokens + half_diff_tokens)
+        if len(sections) == 1:
+            raise ValueError(
+                f"The model rejected the diff of [{file_path}] as too long, but its "
+                f"remaining section of [{len(diff)}] characters is too short to split. "
+                f"Review that file for PII by hand."
+            )
+    middle = len(sections) // 2
+    return sections[:middle], sections[middle:]
 
 
 def _backoff_seconds(attempt: int) -> float:
@@ -401,6 +435,10 @@ def _backoff_seconds(attempt: int) -> float:
     return random.uniform(full / 2, full)  # nosec B311 (jitter, not security)
 
 
+class PromptTooLongError(Exception):
+    """Raised when the model rejects a prompt as longer than its context."""
+
+
 def run_prompt_and_collect_findings(
     session: AuthorizedSession, endpoint: str, prompt: str
 ) -> list[dict]:
@@ -409,7 +447,8 @@ def run_prompt_and_collect_findings(
 
     Retries rate limits, server errors, timeouts, and empty answers with exponential
     backoff, and raises once MAX_ATTEMPTS is spent, so the check fails instead of
-    reporting a batch it never scanned as clean.
+    reporting a batch it never scanned as clean. Raises PromptTooLongError without
+    retrying when the model rejects the prompt as longer than its context.
     """
     request_body = {
         "model": MODEL_NAME,
@@ -449,6 +488,13 @@ def run_prompt_and_collect_findings(
                 )
             elif response.status_code in RETRYABLE_STATUS_CODES:
                 last_error = f"HTTP {response.status_code}"
+            elif (
+                response.status_code == 400
+                and CONTEXT_LENGTH_ERROR_TEXT in response.text
+            ):
+                raise PromptTooLongError(
+                    f"The model rejected the prompt as too long: [{response.text[:500]}]"
+                )
             else:
                 raise RuntimeError(
                     f"PII detection request failed with HTTP {response.status_code}:"
@@ -465,6 +511,31 @@ def run_prompt_and_collect_findings(
     raise RuntimeError(
         f"PII detection failed after {MAX_ATTEMPTS} attempts: {last_error}"
     )
+
+
+def scan_batches(
+    session: AuthorizedSession, endpoint: str, batches: Iterable[list[str]]
+) -> list[dict]:
+    """
+    Returns the PII findings for every batch of diff sections. The token estimate runs
+    low for dense diffs, so when the model rejects a batch as too long, this scans the
+    batch as two halves instead, splitting again until each part fits.
+    """
+    findings: list[dict] = []
+    pending = deque(batches)
+    while pending:
+        batch = pending.popleft()
+        try:
+            findings.extend(
+                run_prompt_and_collect_findings(session, endpoint, build_prompt(batch))
+            )
+        except PromptTooLongError:
+            first_half, second_half = split_batch_in_half(batch)
+            print(
+                "✂️ The model rejected a batch as too long; scanning it in two halves."
+            )
+            pending.extendleft([second_half, first_half])
+    return findings
 
 
 def main(*, head: str, base: str, pr_number: str) -> int:
@@ -499,27 +570,16 @@ def main(*, head: str, base: str, pr_number: str) -> int:
         write_output("pii_found", "false")
         return 0
 
-    findings = []
-    for prompt in generate_prompts(changed_file_to_diff):
-        try:
-            findings.extend(run_prompt_and_collect_findings(session, endpoint, prompt))
-        except Exception as e:
-            # Handle token limit specifically
-            if CONTEXT_LENGTH_ERROR_TEXT in str(e):
-                print(
-                    "::warning::Input too large for PII detection; posting manual-inspect comment."
-                )
-                write_output("pii_found", "false")
-                manual_body = """<!-- pii-bot-comment -->
-🚧 The diff was too large to be processed by our PII detection tool.
-Please manually review these files for potential PII."""
-                update_pr_comment(True, pr_number, manual_body, repo, token)
-                return 0
-
-            # For other errors, fail the check
-            print(f"::error::PII check failed: {e}")
-            write_output("pii_found", "false")
-            return 1
+    try:
+        findings = scan_batches(
+            session, endpoint, generate_batches(changed_file_to_diff)
+        )
+    except Exception as e:
+        # Any error fails the check, so batches the model never answered are not
+        # reported as clean.
+        print(f"::error::PII check failed: {e}")
+        write_output("pii_found", "false")
+        return 1
 
     if not findings:
         print("\033[32m✔ No potential PII found.")

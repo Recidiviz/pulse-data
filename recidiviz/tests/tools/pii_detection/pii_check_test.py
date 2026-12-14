@@ -9,18 +9,21 @@ from unittest.mock import MagicMock, patch
 
 from recidiviz.tools.pii_detection import pii_check
 from recidiviz.tools.pii_detection.pii_check import (
-    CONTEXT_LENGTH_ERROR_TEXT,
     FIND_PII_PROMPT,
+    PromptTooLongError,
     _backoff_seconds,
     _get_changed_file_path_to_diff,
     _split_file_diff,
     build_markdown_comment,
+    build_prompt,
     estimate_tokens_from_chars,
     extract_json_from_markdown,
+    generate_batches,
     generate_found_pii_table,
-    generate_prompts,
     model_endpoint,
     run_prompt_and_collect_findings,
+    scan_batches,
+    split_batch_in_half,
 )
 
 _ENDPOINT = "https://us-central1-aiplatform.googleapis.com/v1/projects/recidiviz-456/locations/us-central1/endpoints/openapi/chat/completions"
@@ -191,7 +194,7 @@ class TestPIICheck(unittest.TestCase):
             FIND_PII_PROMPT,
         )
 
-    def test_generate_prompts_keeps_every_diff_when_batching(self) -> None:
+    def test_generate_batches_keeps_every_diff_when_batching(self) -> None:
         """Every changed file must appear in some batch.
 
         The diff that overflows a batch has to start the next one; dropping it would
@@ -202,16 +205,24 @@ class TestPIICheck(unittest.TestCase):
         changed_file_to_diff = {f"file_{i}.py": "x" * 200 for i in range(4)}
 
         with patch.object(pii_check, "MODEL_INPUT_TOKEN_LIMIT", base_tokens + 150):
-            prompts = list(generate_prompts(changed_file_to_diff))
+            batches = list(generate_batches(changed_file_to_diff))
 
         self.assertGreater(
-            len(prompts), 1, "expected these diffs to be split across batches"
+            len(batches), 1, "expected these diffs to be split across batches"
         )
-        joined = "\n".join(prompts)
+        joined = "\n".join(build_prompt(batch) for batch in batches)
         for file_path in changed_file_to_diff:
             self.assertIn(f"# File: {file_path}", joined)
 
-    def test_generate_prompts_splits_an_oversized_diff_by_line(self) -> None:
+    def test_generate_batches_puts_small_diffs_from_several_files_in_one_batch(
+        self,
+    ) -> None:
+        self.assertEqual(
+            [["\n# File: a.py\n+first\n", "\n# File: b.py\n+second\n"]],
+            list(generate_batches({"a.py": "+first\n", "b.py": "+second\n"})),
+        )
+
+    def test_generate_batches_splits_an_oversized_diff_by_line(self) -> None:
         """A diff bigger than one batch is scanned across batches, not skipped."""
         base_tokens = estimate_tokens_from_chars(FIND_PII_PROMPT)
         # The 16-character header costs 8 tokens, leaving 64 characters per section:
@@ -224,19 +235,83 @@ class TestPIICheck(unittest.TestCase):
         )
 
         with patch.object(pii_check, "MODEL_INPUT_TOKEN_LIMIT", base_tokens + 40):
-            prompts = list(generate_prompts({"big.py": diff}))
+            batches = list(generate_batches({"big.py": diff}))
 
         self.assertEqual(
             [
-                FIND_PII_PROMPT + "\n# File: big.py\n"
-                "+aaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
-                "+bbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
-                FIND_PII_PROMPT + "\n# File: big.py\n"
-                "+cccccccccccccccccccccccccccc\n"
-                "+dddddddddddddddddddddddddddd\n",
+                [
+                    "\n# File: big.py\n"
+                    "+aaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+                    "+bbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+                ],
+                [
+                    "\n# File: big.py\n"
+                    "+cccccccccccccccccccccccccccc\n"
+                    "+dddddddddddddddddddddddddddd\n"
+                ],
             ],
-            prompts,
+            batches,
         )
+
+    def test_build_prompt_appends_the_batch_to_the_instructions(self) -> None:
+        self.assertEqual(
+            FIND_PII_PROMPT + "\n# File: a.py\n+first\n\n# File: b.py\n+second\n",
+            build_prompt(["\n# File: a.py\n+first\n", "\n# File: b.py\n+second\n"]),
+        )
+
+    def test_split_batch_in_half_divides_several_sections_between_the_halves(
+        self,
+    ) -> None:
+        self.assertEqual(
+            (
+                ["\n# File: a.py\n+first\n"],
+                ["\n# File: b.py\n+second\n", "\n# File: c.py\n+third\n"],
+            ),
+            split_batch_in_half(
+                [
+                    "\n# File: a.py\n+first\n",
+                    "\n# File: b.py\n+second\n",
+                    "\n# File: c.py\n+third\n",
+                ]
+            ),
+        )
+
+    def test_split_batch_in_half_cuts_a_single_section_by_line(self) -> None:
+        """Each half keeps the file header, so the model can still name the file."""
+        self.assertEqual(
+            (
+                [
+                    "\n# File: big.py\n"
+                    "+aaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+                    "+bbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+                ],
+                [
+                    "\n# File: big.py\n"
+                    "+cccccccccccccccccccccccccccc\n"
+                    "+dddddddddddddddddddddddddddd\n"
+                ],
+            ),
+            split_batch_in_half(
+                [
+                    "\n# File: big.py\n"
+                    "+aaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+                    "+bbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+                    "+cccccccccccccccccccccccccccc\n"
+                    "+dddddddddddddddddddddddddddd\n"
+                ]
+            ),
+        )
+
+    def test_split_batch_in_half_raises_on_a_section_too_short_to_split(
+        self,
+    ) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"^The model rejected the diff of \[tiny\.py\] as too long, but its "
+            r"remaining section of \[2\] characters is too short to split\. Review "
+            r"that file for PII by hand\.$",
+        ):
+            split_batch_in_half(["\n# File: tiny.py\n+\n"])
 
     def test_split_file_diff_cuts_a_line_longer_than_the_budget(self) -> None:
         # An 18-token budget minus the 8-token header leaves 20 characters per section,
@@ -343,7 +418,7 @@ class TestPIICheck(unittest.TestCase):
         self.assertEqual(30, _backoff_seconds(5))
 
     @patch.object(pii_check.time, "sleep")
-    def test_run_prompt_raises_context_length_error_without_retrying(
+    def test_run_prompt_raises_prompt_too_long_without_retrying(
         self, _sleep: MagicMock
     ) -> None:
         session = MagicMock()
@@ -356,9 +431,112 @@ class TestPIICheck(unittest.TestCase):
             },
         )
 
-        with self.assertRaisesRegex(RuntimeError, CONTEXT_LENGTH_ERROR_TEXT):
+        with self.assertRaisesRegex(
+            PromptTooLongError,
+            r"""^The model rejected the prompt as too long: \[\{'error': \{'message': "The input \(132128 tokens\) is longer than the model's context length \(131072 tokens\)\."\}\}\]$""",
+        ):
             run_prompt_and_collect_findings(session, _ENDPOINT, "the prompt")
         session.post.assert_called_once()
+
+    @patch.object(pii_check.time, "sleep")
+    def test_run_prompt_raises_prompt_too_long_for_the_maximum_context_length_wording(
+        self, _sleep: MagicMock
+    ) -> None:
+        """Vertex rejects oversized prompts with this wording as of December 2026."""
+        session = MagicMock()
+        session.post.return_value = _chat_response(
+            400,
+            {
+                "error": {
+                    "code": 400,
+                    "message": "Requested token count exceeds the model's maximum context length of 131072 tokens.",
+                    "status": "INVALID_ARGUMENT",
+                }
+            },
+        )
+
+        with self.assertRaisesRegex(
+            PromptTooLongError,
+            r"""^The model rejected the prompt as too long: \[\{'error': \{'code': 400, 'message': "Requested token count exceeds the model's maximum context length of 131072 tokens\.", 'status': 'INVALID_ARGUMENT'\}\}\]$""",
+        ):
+            run_prompt_and_collect_findings(session, _ENDPOINT, "the prompt")
+        session.post.assert_called_once()
+
+    @patch.object(pii_check.time, "sleep")
+    def test_run_prompt_fails_on_a_bad_request_that_is_not_about_length(
+        self, _sleep: MagicMock
+    ) -> None:
+        session = MagicMock()
+        session.post.return_value = _chat_response(
+            400, {"error": {"message": "Unsupported reasoning_effort."}}
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"^PII detection request failed with HTTP 400: \{'error': \{'message': 'Unsupported reasoning_effort\.'\}\}$",
+        ):
+            run_prompt_and_collect_findings(session, _ENDPOINT, "the prompt")
+        session.post.assert_called_once()
+
+    def test_scan_batches_scans_both_halves_of_a_batch_rejected_as_too_long(
+        self,
+    ) -> None:
+        """A batch the model rejects as too long is scanned in halves, so the files
+        in it and in every later batch still get checked."""
+        session = MagicMock()
+        session.post.side_effect = [
+            _chat_response(
+                400,
+                {
+                    "error": {
+                        "message": "Requested token count exceeds the model's maximum context length of 131072 tokens."
+                    }
+                },
+            ),
+            _chat_response(
+                200,
+                {
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"content": "NO PII FOUND"},
+                        }
+                    ]
+                },
+            ),
+            _chat_response(
+                200,
+                {
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {
+                                "content": '[{"content": "fake@fake.com", "file": "b.py"}]'
+                            },
+                        }
+                    ]
+                },
+            ),
+        ]
+
+        findings = scan_batches(
+            session,
+            _ENDPOINT,
+            [["\n# File: a.py\n+first\n", "\n# File: b.py\n+second\n"]],
+        )
+
+        self.assertEqual([{"content": "fake@fake.com", "file": "b.py"}], findings)
+        self.assertEqual(
+            [
+                FIND_PII_PROMPT + "\n# File: a.py\n+first\n\n# File: b.py\n+second\n",
+                FIND_PII_PROMPT + "\n# File: a.py\n+first\n",
+                FIND_PII_PROMPT + "\n# File: b.py\n+second\n",
+            ],
+            [
+                sent.kwargs["json"]["messages"][0]["content"]
+                for sent in session.post.call_args_list
+            ],
+        )
 
     def test_prompt_contains_false_positive_guidance(self) -> None:
         """Test that the prompt contains guidance to avoid false positives."""
