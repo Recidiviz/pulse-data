@@ -36,7 +36,6 @@ from recidiviz.task_eligibility.criteria.general import (
     has_permanent_fines_fees_exemption,
     latest_drug_test_is_negative,
     no_supervision_violation_report_within_2_years,
-    on_supervision_at_least_2_years_and_assessed_risk_low_while_on_supervision_at_least_2_years,
 )
 from recidiviz.task_eligibility.criteria.state_specific.us_tn import (
     no_arrests_in_past_2_years,
@@ -47,6 +46,7 @@ from recidiviz.task_eligibility.criteria.state_specific.us_tn import (
     not_interstate_compact_incoming,
     not_on_community_supervision_for_life,
     not_on_suspension_of_direct_supervision,
+    on_supervision_at_least_2_years_and_assessed_risk_low_while_on_supervision_at_least_2_years,
 )
 from recidiviz.task_eligibility.criteria_condition import (
     EligibleCriteriaCondition,

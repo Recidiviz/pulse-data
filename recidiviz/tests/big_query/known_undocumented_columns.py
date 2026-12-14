@@ -5009,10 +5009,6 @@ KNOWN_UNDOCUMENTED_COLUMNS: dict[BigQueryAddress, list[str]] = {
         "priority",
         "start_reason",
     ],
-    BigQueryAddress.from_str("sessions.assessment_level_dedup_priority"): [
-        "assessment_level",
-        "assessment_level_priority",
-    ],
     BigQueryAddress.from_str("sessions.assessment_lsir_responses"): [
         "accommodation_total",
         "alcohol_drug_total",
@@ -5790,20 +5786,6 @@ KNOWN_UNDOCUMENTED_COLUMNS: dict[BigQueryAddress, list[str]] = {
         "supervision_start_to_revocation_years",
         "supervision_super_session_id",
         "years_since_start",
-    ],
-    BigQueryAddress.from_str("sessions.risk_assessment_score_sessions"): [
-        "assessment_class",
-        "assessment_date",
-        "assessment_level",
-        "assessment_level_raw_text",
-        "assessment_metadata",
-        "assessment_score",
-        "assessment_score_bucket",
-        "assessment_type",
-        "person_id",
-        "score_end_date",
-        "score_end_date_exclusive",
-        "state_code",
     ],
     BigQueryAddress.from_str("sessions.roster_role_dedup_priority"): [
         "roster_role",
