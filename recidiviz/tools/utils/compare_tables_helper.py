@@ -54,13 +54,15 @@ from typing import List, Optional
 import attr
 import pandas as pd
 import pandas_gbq
+from google.cloud import bigquery
 
 from recidiviz.big_query.big_query_address import (
     BigQueryAddress,
     ProjectSpecificBigQueryAddress,
 )
-from recidiviz.big_query.big_query_client import BigQueryClientImpl
+from recidiviz.big_query.big_query_client import BigQueryClient, BigQueryClientImpl
 from recidiviz.big_query.constants import TEMP_DATASET_DEFAULT_TABLE_EXPIRATION_MS
+from recidiviz.common import attr_validators
 from recidiviz.utils.string import StrictStringFormatter
 
 _POTENTIAL_ID_COLS = [
@@ -73,12 +75,17 @@ _POTENTIAL_ID_COLS = [
     "priority",
 ]
 
+# INFORMATION_SCHEMA reports standard SQL type names, and schemas built in Python
+# often use the legacy names (BOOLEAN, FLOAT, INTEGER), so the list holds both.
 _DIRECTLY_COMPARABLE_DATA_TYPES = [
     "BOOL",
+    "BOOLEAN",
     "DATE",
     "DATETIME",
+    "FLOAT",
     "FLOAT64",
     "INT64",
+    "INTEGER",
     "STRING",
 ]
 
@@ -123,28 +130,77 @@ _STATS_QUERY_NO_GROUPING = f"""
 """
 
 
+@attr.define(frozen=True, kw_only=True)
+class ComparedColumn:
+    """A column to compare between two tables, and the SQL expression that
+    selects its value from each table."""
+
+    schema_field: bigquery.SchemaField = attr.ib(
+        validator=attr.validators.instance_of(bigquery.SchemaField)
+    )
+    """The column's name and type."""
+
+    select_expression: str = attr.ib(validator=attr_validators.is_non_empty_str)
+    """SQL that computes the compared value from a row, e.g. "district" or
+    "IF(id_type = 'US_XX_ID', flag, NULL)"."""
+
+    @classmethod
+    def plain(cls, schema_field: bigquery.SchemaField) -> "ComparedColumn":
+        """Returns a ComparedColumn that compares the column's value as stored."""
+        return cls(schema_field=schema_field, select_expression=schema_field.name)
+
+    @property
+    def name(self) -> str:
+        return self.schema_field.name
+
+    @property
+    def is_directly_comparable(self) -> bool:
+        """Returns whether SQL can compare the column's values with =, which
+        rules out arrays and structs."""
+        return (
+            self.schema_field.mode != "REPEATED"
+            and self.schema_field.field_type.upper() in _DIRECTLY_COMPARABLE_DATA_TYPES
+        )
+
+
 def format_lines_for_query(lines: List[str], join_str: str = ",\n      ") -> str:
     return join_str.join(lines)
 
 
 def get_comparison_query(
-    column_names: List[str],
+    compared_columns: list[ComparedColumn],
     table_name_orig: str,
     table_name_new: str,
     ignore_case: bool,
 ) -> str:
+    column_names = [c.name for c in compared_columns]
     column_names_str = ", ".join(column_names)
+    select_expressions_str = ", ".join(
+        f"{c.select_expression} AS {c.name}" for c in compared_columns
+    )
     json_table = "TO_JSON_STRING(t)" if not ignore_case else "LOWER(TO_JSON_STRING(t))"
+    # __copy_number pairs the k-th copy of a row on one side with the k-th copy on
+    # the other, so a copy without a counterpart counts as in only one table.
     return f"""
     WITH original_rows AS (
-      SELECT 
-        FARM_FINGERPRINT({json_table}) AS __comparison_key, {column_names_str}
-      FROM (SELECT {column_names_str} FROM {table_name_orig}) t
+      SELECT
+        *,
+        ROW_NUMBER() OVER (PARTITION BY __comparison_key) AS __copy_number
+      FROM (
+        SELECT
+          FARM_FINGERPRINT({json_table}) AS __comparison_key, {column_names_str}
+        FROM (SELECT {select_expressions_str} FROM {table_name_orig}) t
+      )
     ),
     new_rows AS (
-      SELECT 
-        FARM_FINGERPRINT({json_table}) AS __comparison_key, {column_names_str}
-      FROM (SELECT {column_names_str} FROM {table_name_new}) t
+      SELECT
+        *,
+        ROW_NUMBER() OVER (PARTITION BY __comparison_key) AS __copy_number
+      FROM (
+        SELECT
+          FARM_FINGERPRINT({json_table}) AS __comparison_key, {column_names_str}
+        FROM (SELECT {select_expressions_str} FROM {table_name_new}) t
+      )
     )
 
     SELECT
@@ -161,20 +217,21 @@ def get_comparison_query(
     FROM original_rows
     FULL OUTER JOIN new_rows
     ON original_rows.__comparison_key = new_rows.__comparison_key
+      AND original_rows.__copy_number = new_rows.__copy_number
     """
 
 
 def get_difference_query(
-    columns_df: pd.DataFrame,
+    compared_columns: list[ComparedColumn],
     full_comparison_table_address: ProjectSpecificBigQueryAddress,
     primary_keys: Optional[List[str]],
     ignore_case: bool,
 ) -> str:
     """Constructs a query that shows each difference between two tables or views."""
-    all_column_names = columns_df["column_name"].tolist()
-    directly_comparable_column_names = columns_df[columns_df.is_directly_comparable][
-        "column_name"
-    ].tolist()
+    all_column_names = [c.name for c in compared_columns]
+    directly_comparable_column_names = [
+        c.name for c in compared_columns if c.is_directly_comparable
+    ]
     primary_keys = primary_keys or ["__comparison_key"]
 
     def format_for_difference(col: str) -> str:
@@ -231,11 +288,7 @@ def _get_columns_info_df(
         table_name=address.table_id,
     )
     logging.info("Running query:\n%s", column_query)
-    column_df = pandas_gbq.read_gbq(column_query)
-    column_df["is_directly_comparable"] = column_df.data_type.isin(
-        _DIRECTLY_COMPARABLE_DATA_TYPES
-    )
-    return column_df
+    return pandas_gbq.read_gbq(column_query)
 
 
 @attr.define(kw_only=True)
@@ -348,47 +401,20 @@ def compare_table_or_view(
                 primary_keys.append("state_code")
         logging.warning("Using %s as primary keys", primary_keys)
 
-    # Construct a query that tells us which rows are in original, new, or both
-    query = get_comparison_query(
-        all_column_names,
-        table_name_orig=address_original.format_address_for_query(),
-        table_name_new=address_new.format_address_for_query(),
-        ignore_case=ignore_case,
-    )
-
-    # Create _full table to store results of the above query
-    full_comparison_address = ProjectSpecificBigQueryAddress(
-        project_id=output_project_id,
-        dataset_id=comparison_output_dataset_id,
-        table_id=f"{address_original.table_id}_full",
-    )
-
-    bq_client.create_table_from_query(
-        address=full_comparison_address.to_project_agnostic_address(),
-        query=query,
-        overwrite=True,
-        use_query_cache=True,
-    )
-
-    # Construct query to show only the actual differences between the two tables
-    difference_query = get_difference_query(
-        columns_df=columns_df,
-        full_comparison_table_address=full_comparison_address,
+    full_comparison_address, differences_output_address = _write_comparison_tables(
+        bq_client=bq_client,
+        address_original=address_original,
+        address_new=address_new,
+        compared_columns=[
+            ComparedColumn.plain(
+                bigquery.SchemaField(row.column_name, row.data_type),
+            )
+            for row in columns_df.itertuples()
+        ],
         primary_keys=primary_keys,
+        output_dataset_id=comparison_output_dataset_id,
+        output_table_prefix=address_original.table_id,
         ignore_case=ignore_case,
-    )
-
-    # Create _differences table to store results of the above query
-    differences_output_address = ProjectSpecificBigQueryAddress(
-        project_id=output_project_id,
-        dataset_id=comparison_output_dataset_id,
-        table_id=f"{address_original.table_id}_differences",
-    )
-    bq_client.create_table_from_query(
-        address=differences_output_address.to_project_agnostic_address(),
-        query=difference_query,
-        overwrite=True,
-        use_query_cache=True,
     )
 
     stats_query = (
@@ -407,16 +433,123 @@ def compare_table_or_view(
         )
     )
     logging.info("Running Query:\n%s", stats_query)
-    stats = pandas_gbq.read_gbq(stats_query)
+    return CompareTablesResult(
+        full_comparison_address=full_comparison_address,
+        differences_output_address=differences_output_address,
+        comparison_stats_df=_with_error_rates(pandas_gbq.read_gbq(stats_query)),
+    )
+
+
+def compare_tables_on_columns(
+    *,
+    bq_client: BigQueryClient,
+    address_original: ProjectSpecificBigQueryAddress,
+    address_new: ProjectSpecificBigQueryAddress,
+    compared_columns: list[ComparedColumn],
+    primary_key_columns: list[str],
+    output_dataset_id: str,
+    output_table_prefix: str,
+    ignore_case: bool,
+) -> CompareTablesResult:
+    """Compares the given columns of two tables. Writes the
+    {output_table_prefix}_full and {output_table_prefix}_differences tables to
+    output_dataset_id and returns statistics about the comparison.
+
+    Args:
+        bq_client: Client used to write the output tables and read the statistics.
+        address_original: Table whose rows count as the original rows.
+        address_new: Table whose rows count as the new rows.
+        compared_columns: Columns to compare. Each table must be able to evaluate
+            every column's select_expression.
+        primary_key_columns: Compared columns that identify a row in the
+            differences table.
+        output_dataset_id: Dataset in bq_client's project to write the output to.
+        output_table_prefix: Prefix of the output table ids.
+        ignore_case: Whether to compare string values case-insensitively.
+    """
+    full_comparison_address, differences_output_address = _write_comparison_tables(
+        bq_client=bq_client,
+        address_original=address_original,
+        address_new=address_new,
+        compared_columns=compared_columns,
+        primary_keys=primary_key_columns,
+        output_dataset_id=output_dataset_id,
+        output_table_prefix=output_table_prefix,
+        ignore_case=ignore_case,
+    )
+    stats_query = StrictStringFormatter().format(
+        _STATS_QUERY_NO_GROUPING,
+        comparison_output_table=full_comparison_address.to_str(),
+    )
+    stats = bq_client.run_query_async(
+        query_str=stats_query, use_query_cache=True
+    ).to_dataframe()
+    return CompareTablesResult(
+        full_comparison_address=full_comparison_address,
+        differences_output_address=differences_output_address,
+        comparison_stats_df=_with_error_rates(stats),
+    )
+
+
+def _write_comparison_tables(
+    *,
+    bq_client: BigQueryClient,
+    address_original: ProjectSpecificBigQueryAddress,
+    address_new: ProjectSpecificBigQueryAddress,
+    compared_columns: list[ComparedColumn],
+    primary_keys: list[str] | None,
+    output_dataset_id: str,
+    output_table_prefix: str,
+    ignore_case: bool,
+) -> tuple[ProjectSpecificBigQueryAddress, ProjectSpecificBigQueryAddress]:
+    """Writes the _full and _differences comparison tables and returns their
+    addresses, in that order."""
+    bq_client.create_dataset_if_necessary(
+        output_dataset_id,
+        default_table_expiration_ms=TEMP_DATASET_DEFAULT_TABLE_EXPIRATION_MS,
+    )
+    full_comparison_address = ProjectSpecificBigQueryAddress(
+        project_id=bq_client.project_id,
+        dataset_id=output_dataset_id,
+        table_id=f"{output_table_prefix}_full",
+    )
+    bq_client.create_table_from_query(
+        address=full_comparison_address.to_project_agnostic_address(),
+        query=get_comparison_query(
+            compared_columns,
+            table_name_orig=address_original.format_address_for_query(),
+            table_name_new=address_new.format_address_for_query(),
+            ignore_case=ignore_case,
+        ),
+        overwrite=True,
+        use_query_cache=True,
+    )
+
+    differences_output_address = ProjectSpecificBigQueryAddress(
+        project_id=bq_client.project_id,
+        dataset_id=output_dataset_id,
+        table_id=f"{output_table_prefix}_differences",
+    )
+    bq_client.create_table_from_query(
+        address=differences_output_address.to_project_agnostic_address(),
+        query=get_difference_query(
+            compared_columns,
+            full_comparison_table_address=full_comparison_address,
+            primary_keys=primary_keys,
+            ignore_case=ignore_case,
+        ),
+        overwrite=True,
+        use_query_cache=True,
+    )
+    return full_comparison_address, differences_output_address
+
+
+def _with_error_rates(stats: pd.DataFrame) -> pd.DataFrame:
+    """Returns the stats with new and original error rate columns added."""
     stats[STATS_NEW_ERROR_RATE_COL] = (
         stats[STATS_IN_NEW_NOT_ORIGINAL_COL] / stats[STATS_COUNT_NEW_COL]
     )
     stats[STATS_ORIGINAL_ERROR_RATE_COL] = (
         stats[STATS_IN_ORIGINAL_NOT_NEW_COL] / stats[STATS_COUNT_ORIGINAL_COL]
     )
-
-    return CompareTablesResult(
-        full_comparison_address=full_comparison_address,
-        differences_output_address=differences_output_address,
-        comparison_stats_df=stats,
-    )
+    return stats

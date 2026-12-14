@@ -69,7 +69,7 @@ from recidiviz.task_eligibility.single_task_eligibility_spans_view_collector imp
 from recidiviz.tools.calculator.create_or_update_dataflow_sandbox import (
     TEMP_DATAFLOW_DATASET_DEFAULT_TABLE_EXPIRATION_MS,
 )
-from recidiviz.tools.ingest.testing.validate_state_dataset import (
+from recidiviz.tools.ingest.testing.state_dataset_comparison_helpers import (
     ONE_TO_ONE_LINKS_TEMPLATE,
 )
 from recidiviz.tools.utils.bigquery_helpers import run_operation_for_given_tables

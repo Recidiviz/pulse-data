@@ -46,7 +46,7 @@ Examples:
 """
 import argparse
 from types import ModuleType
-from typing import Dict, List, Optional, Set, Type, cast
+from typing import Dict, Optional, Type
 
 import attr
 import pandas as pd
@@ -54,46 +54,37 @@ from google.cloud.bigquery import DatasetReference
 from more_itertools import one
 
 from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
-from recidiviz.big_query.big_query_address import (
-    BigQueryAddress,
-    ProjectSpecificBigQueryAddress,
-)
+from recidiviz.big_query.big_query_address import ProjectSpecificBigQueryAddress
 from recidiviz.big_query.big_query_client import BigQueryClient, BigQueryClientImpl
-from recidiviz.common.attr_mixins import attribute_field_type_reference_for_class
 from recidiviz.common.constants.states import StateCode
-from recidiviz.persistence.database.schema_utils import is_association_table
 from recidiviz.persistence.entity.activity import entities, normalized_entities
-from recidiviz.persistence.entity.activity.entities import (
-    StatePerson,
-    StatePersonExternalId,
-    StateStaff,
-    StateStaffExternalId,
-)
-from recidiviz.persistence.entity.activity.normalized_entities import (
-    NormalizedStatePerson,
-    NormalizedStateStaff,
-)
-from recidiviz.persistence.entity.base_entity import Entity, EnumEntity, RootEntity
-from recidiviz.persistence.entity.entities_module_context_factory import (
-    entities_module_context_for_module,
-)
-from recidiviz.persistence.entity.entity_field_index import EntityFieldType
+from recidiviz.persistence.entity.base_entity import Entity, RootEntity
 from recidiviz.persistence.entity.entity_utils import (
-    get_entities_by_association_table_id,
-    get_entity_class_in_module_with_name,
     get_entity_class_in_module_with_table_id,
-)
-from recidiviz.persistence.entity.root_entity_utils import (
-    get_root_entity_class_for_entity,
 )
 from recidiviz.source_tables.activity_pipeline_output_table_collector import (
     build_normalized_state_output_source_table_collection,
     build_state_output_source_table_collection,
 )
-from recidiviz.source_tables.source_table_config import SourceTableCollection
+from recidiviz.source_tables.source_table_config import (
+    SourceTableCollection,
+    SourceTableConfig,
+)
 from recidiviz.tools.calculator.compare_views import compare_table_or_view
 from recidiviz.tools.calculator.create_or_update_dataflow_sandbox import (
     TEMP_DATAFLOW_DATASET_DEFAULT_TABLE_EXPIRATION_MS,
+)
+from recidiviz.tools.ingest.testing.state_dataset_comparison_helpers import (
+    REFERENCE_SIDE,
+    SANDBOX_SIDE,
+    build_comparable_rows_query,
+    build_root_entity_id_mapping_query,
+    comparison_results_df,
+    differences_key_columns,
+    is_comparable_table,
+    is_enum_entity_table,
+    root_entity_class_for_table,
+    write_root_entity_link_error_tables,
 )
 from recidiviz.tools.utils.bigquery_helpers import (
     dataset_id_to_filter_regex,
@@ -107,103 +98,7 @@ from recidiviz.tools.utils.compare_tables_helper import (
 from recidiviz.tools.utils.script_helpers import prompt_for_confirmation
 from recidiviz.utils.environment import GCP_PROJECT_PRODUCTION, GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
-from recidiviz.utils.string import StrictStringFormatter
 from recidiviz.utils.types import assert_subclass
-
-REFERENCE_DATASET_NAME = "reference"
-SANDBOX_DATASET_NAME = "sandbox"
-
-ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE = """
-links AS (
-  SELECT 
-    state_code,
-    external_id,
-    id_type,
-    reference.{root_entity_id_col} AS reference_{root_entity_id_col},
-    sandbox.{root_entity_id_col} AS sandbox_{root_entity_id_col}
-  FROM {reference_root_entity_external_id_table} reference
-  FULL OUTER JOIN
-  {sandbox_root_entity_external_id_table} sandbox
-  USING (state_code, external_id, id_type)
-  WHERE state_code = "{state_code_filter}"
-)"""
-
-ONE_TO_ONE_LINKS_TEMPLATE = f"""
-WITH {ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE}
-SELECT DISTINCT reference_{{root_entity_id_col}}, sandbox_{{root_entity_id_col}}
-FROM links
-WHERE sandbox_{{root_entity_id_col}} IS NOT NULL AND reference_{{root_entity_id_col}} IS NOT NULL
-QUALIFY
-  -- Pick sandbox root entity PKs with exactly one associated reference PK
-  COUNT(DISTINCT reference_{{root_entity_id_col}}) OVER (PARTITION BY sandbox_{{root_entity_id_col}}) = 1 AND
-  -- Pick reference root entity PKs with exactly one associated sandbox root entity PKs
-  COUNT(DISTINCT sandbox_{{root_entity_id_col}}) OVER (PARTITION BY reference_{{root_entity_id_col}}) = 1
-"""
-
-MULTIPLE_DATASET_1_PEOPLE_FOR_DATASET_2_PERSON_TEMPLATE = """
-WITH {root_entity_id_links_clause}
-SELECT 
-  state_code, {dataset_2_name}_{{root_entity_id_col}},
-  ARRAY_AGG(
-    DISTINCT {dataset_1_name}_{{root_entity_id_col}}
-  ) AS associated_{dataset_1_name}_{{root_entity_id_col}}s
-FROM links
-WHERE {dataset_2_name}_{{root_entity_id_col}} IS NOT NULL 
-  AND {dataset_1_name}_{{root_entity_id_col}} IS NOT NULL
-GROUP BY state_code, {dataset_2_name}_{{root_entity_id_col}}
-HAVING COUNT(DISTINCT {dataset_1_name}_{{root_entity_id_col}}) > 1
-"""
-
-MULTIPLE_SANDBOX_PEOPLE_FOR_REFERENCE_PERSON_TEMPLATE = StrictStringFormatter().format(
-    MULTIPLE_DATASET_1_PEOPLE_FOR_DATASET_2_PERSON_TEMPLATE,
-    root_entity_id_links_clause=ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE,
-    dataset_1_name=SANDBOX_DATASET_NAME,
-    dataset_2_name=REFERENCE_DATASET_NAME,
-)
-
-MULTIPLE_REFERENCE_PEOPLE_FOR_SANDBOX_PERSON_TEMPLATE = StrictStringFormatter().format(
-    MULTIPLE_DATASET_1_PEOPLE_FOR_DATASET_2_PERSON_TEMPLATE,
-    root_entity_id_links_clause=ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE,
-    dataset_1_name=REFERENCE_DATASET_NAME,
-    dataset_2_name=SANDBOX_DATASET_NAME,
-)
-
-EXTERNAL_IDS_MISSING_FROM_DATASET = """
-WITH {root_entity_id_links_clause}
-SELECT *
-FROM links
-WHERE {dataset_name}_{{root_entity_id_col}} IS NULL
-"""
-
-EXTERNAL_IDS_MISSING_FROM_REFERENCE = StrictStringFormatter().format(
-    EXTERNAL_IDS_MISSING_FROM_DATASET,
-    root_entity_id_links_clause=ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE,
-    dataset_name=REFERENCE_DATASET_NAME,
-)
-
-EXTERNAL_IDS_MISSING_FROM_SANDBOX = StrictStringFormatter().format(
-    EXTERNAL_IDS_MISSING_FROM_DATASET,
-    root_entity_id_links_clause=ROOT_ENTITY_ID_LINKS_CLAUSE_TEMPLATE,
-    dataset_name=SANDBOX_DATASET_NAME,
-)
-
-
-def root_entity_external_ids_address(
-    root_entity_cls: Type[Entity],
-    dataset: DatasetReference,
-) -> ProjectSpecificBigQueryAddress:
-    if root_entity_cls in {StatePerson, NormalizedStatePerson}:
-        table_id = StatePersonExternalId.get_table_id()
-    elif root_entity_cls in {StateStaff, NormalizedStateStaff}:
-        table_id = StateStaffExternalId.get_table_id()
-    else:
-        raise ValueError(f"Unexpected root entity: {root_entity_cls}")
-
-    return ProjectSpecificBigQueryAddress(
-        project_id=dataset.project,
-        dataset_id=dataset.dataset_id,
-        table_id=table_id,
-    )
 
 
 class StateDatasetValidator:
@@ -237,10 +132,6 @@ class StateDatasetValidator:
         )
         self.bq_client = BigQueryClientImpl(project_id=self.output_project_id)
         self.entities_module = entities_module
-        self.entities_module_context = entities_module_context_for_module(
-            entities_module
-        )
-        self.field_index = self.entities_module_context.field_index()
 
         with local_project_id_override(reference_state_project_id):
             self.source_table_collection = self.get_source_table_collection(
@@ -256,37 +147,23 @@ class StateDatasetValidator:
             return build_normalized_state_output_source_table_collection(state_code)
         raise ValueError(f"Unexpected schema_type: {schema_type}")
 
-    def _is_enum_entity(self, table_name: str) -> bool:
-        if is_association_table(table_name):
-            return False
-
-        entity_cls = get_entity_class_in_module_with_table_id(
-            self.entities_module, table_name
-        )
-        return issubclass(entity_cls, EnumEntity)
-
-    def _primary_keys_for_differences_output(self, state_table_id: str) -> List[str]:
-        """Returns the list of columns that should not be nulled out for convenience
-        (when the values are the same) in the differences output for this table.
-        """
-        if is_association_table(state_table_id):
-            return []
-        state_entity_cls = get_entity_class_in_module_with_table_id(
-            self.entities_module, state_table_id
-        )
-
-        # If an external_id column exists, don't null it out in the `differences`
-        # output.
-        primary_keys = (
-            ["external_id"] if state_entity_cls.has_field("external_id") else []
-        )
-        return primary_keys
+    def _source_table(self, table_id: str) -> SourceTableConfig:
+        source_tables = [
+            t
+            for t in self.source_table_collection.source_tables
+            if t.address.table_id == table_id
+        ]
+        if len(source_tables) != 1:
+            raise ValueError(
+                f"Found incorrect number of source tables for {table_id}: [{[t.address for t in self.source_table_collection.source_tables]}]"
+            )
+        return one(source_tables)
 
     def _dataset_name_for_dataset(self, dataset: DatasetReference) -> str:
         if dataset == self.reference_dataset:
-            return REFERENCE_DATASET_NAME
+            return REFERENCE_SIDE
         if dataset == self.sandbox_dataset:
-            return SANDBOX_DATASET_NAME
+            return SANDBOX_SIDE
         raise ValueError(f"Unexpected dataset {dataset}")
 
     def root_entity_id_mappings_address(
@@ -300,21 +177,16 @@ class StateDatasetValidator:
         )
 
     def build_root_entity_id_mapping(self, root_entity_cls: Type[Entity]) -> None:
-        root_entity_id_col = root_entity_cls.get_primary_key_column_name()
         mappings_address = self.root_entity_id_mappings_address(
             root_entity_cls=root_entity_cls
         )
 
-        query = StrictStringFormatter().format(
-            ONE_TO_ONE_LINKS_TEMPLATE,
-            root_entity_id_col=root_entity_id_col,
-            reference_root_entity_external_id_table=root_entity_external_ids_address(
-                root_entity_cls, self.reference_dataset
-            ).format_address_for_query(),
-            sandbox_root_entity_external_id_table=root_entity_external_ids_address(
-                root_entity_cls, self.sandbox_dataset
-            ).format_address_for_query(),
-            state_code_filter=self.state_code_filter.value,
+        query = build_root_entity_id_mapping_query(
+            root_entity_cls=root_entity_cls,
+            reference_dataset=self.reference_dataset,
+            sandbox_dataset=self.sandbox_dataset,
+            state_code=self.state_code_filter,
+            require_identical_external_id_sets=False,
         )
         self.bq_client.create_table_from_query(
             address=mappings_address.to_project_agnostic_address(),
@@ -329,267 +201,14 @@ class StateDatasetValidator:
         """Outputs a set of error tables that show discrepancies in root entities
         between the two `state` datasets.
         """
-        root_entity_id_col = root_entity_cls.get_primary_key_column_name()
-
-        output_table_id_to_template = {
-            f"multiple_sandbox_{root_entity_id_col}_for_reference_{root_entity_id_col}": (
-                MULTIPLE_SANDBOX_PEOPLE_FOR_REFERENCE_PERSON_TEMPLATE
-            ),
-            f"multiple_reference_{root_entity_id_col}_for_sandbox_{root_entity_id_col}": (
-                MULTIPLE_REFERENCE_PEOPLE_FOR_SANDBOX_PERSON_TEMPLATE
-            ),
-            f"{root_entity_id_col}s_missing_from_reference": (
-                EXTERNAL_IDS_MISSING_FROM_REFERENCE
-            ),
-            f"{root_entity_id_col}s_missing_from_sandbox": (
-                EXTERNAL_IDS_MISSING_FROM_SANDBOX
-            ),
-        }
-
-        jobs = []
-        for output_table_id, template in output_table_id_to_template.items():
-            jobs.append(
-                self.bq_client.create_table_from_query_async(
-                    address=BigQueryAddress(
-                        dataset_id=self.output_dataset_id,
-                        table_id=output_table_id,
-                    ),
-                    query=StrictStringFormatter().format(
-                        template,
-                        root_entity_id_col=root_entity_id_col,
-                        reference_root_entity_external_id_table=root_entity_external_ids_address(
-                            root_entity_cls, self.reference_dataset
-                        ).format_address_for_query(),
-                        sandbox_root_entity_external_id_table=root_entity_external_ids_address(
-                            root_entity_cls, self.sandbox_dataset
-                        ).format_address_for_query(),
-                        state_code_filter=self.state_code_filter.value,
-                    ),
-                    use_query_cache=False,
-                    overwrite=True,
-                )
-            )
-        self.bq_client.wait_for_big_query_jobs(jobs)
-
-        error_table_addresses = {}
-        for table_id, row_count in self.bq_client.get_row_counts_for_tables(
-            self.output_dataset_id
-        ).items():
-            table_address = ProjectSpecificBigQueryAddress(
-                project_id=self.bq_client.project_id,
-                dataset_id=self.output_dataset_id,
-                table_id=table_id,
-            )
-            if table_id not in output_table_id_to_template:
-                continue
-            if row_count == 0:
-                # We found no errors, delete empty error table
-                self.bq_client.delete_table(
-                    address=table_address.to_project_agnostic_address()
-                )
-                continue
-            error_table_addresses[table_address] = row_count
-        return error_table_addresses
-
-    def _build_comparable_entity_rows_query(
-        self,
-        dataset: DatasetReference,
-        entity_cls: Type[Entity],
-    ) -> str:
-        """Returns a formatted query that queries the provided state entity in the
-        provided |dataset|, which can be used to compare against the same table in
-        a different dataset.
-        """
-
-        filtered_with_new_cols = self._filtered_table_rows_clause_for_entity_table(
-            dataset=dataset, entity_cls=entity_cls
-        )
-
-        source_tables = [
-            t
-            for t in self.source_table_collection.source_tables
-            if t.address.table_id == entity_cls.get_table_id()
-        ]
-        if len(source_tables) != 1:
-            raise ValueError(
-                f"Found incorrect number of source tables for {entity_cls.get_table_id()}: [{[t.address for t in self.source_table_collection.source_tables]}]"
-            )
-        source_table = one(
-            t
-            for t in self.source_table_collection.source_tables
-            if t.address.table_id == entity_cls.get_table_id()
-        )
-
-        source_table_columns = {f.name for f in source_table.schema_fields}
-        entity_fields = attribute_field_type_reference_for_class(entity_cls).fields
-
-        # The only columns that live on the source table but do not match attribute
-        # names on the entity are foreign key columns.
-        foreign_key_columns = source_table_columns - entity_fields
-
-        columns_to_exclude = [
-            entity_cls.get_primary_key_column_name(),
-            *sorted(foreign_key_columns),
-        ]
-        columns_to_exclude_str = ",".join(columns_to_exclude)
-        return f"""SELECT * EXCEPT ({columns_to_exclude_str})
-FROM ({filtered_with_new_cols})"""
-
-    def _get_direct_enum_entity_child_classes(
-        self, entity_cls: Type[Entity]
-    ) -> Set[Type[EnumEntity]]:
-        """Returns the set of EnumEntity classes that are direct children of the
-        provided |entity_cls|.
-        """
-        enum_classes = set()
-        class_reference = attribute_field_type_reference_for_class(entity_cls)
-        for field_name in class_reference.fields:
-            attr_info = class_reference.get_field_info(field_name)
-            if not attr_info.referenced_cls_name:
-                continue
-            entity_cls = get_entity_class_in_module_with_name(
-                self.entities_module, attr_info.referenced_cls_name
-            )
-            if issubclass(entity_cls, EnumEntity):
-                enum_classes.add(entity_cls)
-        return enum_classes
-
-    def _filtered_table_rows_clause_for_entity_table(
-        self, dataset: DatasetReference, entity_cls: Type[Entity]
-    ) -> str:
-        """Returns a formatted query clause that filters the table in |dataset| for the
-        provided |state_entity_cls| down to only rows that are connected to a root
-        entity present in both the reference and sandbox datasets. Adds a column that
-        contains the root entity id (e.g. person_id) that can be used to compare across
-        both sandbox and reference datasets. If the entity has EnumEntity child tables,
-        adds a column that collapses those values into a JSON string value.
-        """
-        root_entity_cls = cast(
-            Type[Entity],
-            get_root_entity_class_for_entity(
-                get_entity_class_in_module_with_name(
-                    self.entities_module, entity_cls.__name__
-                )
-            ),
-        )
-        table_address = ProjectSpecificBigQueryAddress(
-            project_id=dataset.project,
-            dataset_id=dataset.dataset_id,
-            table_id=entity_cls.get_table_id(),
-        )
-        root_entity_id_col = root_entity_cls.get_primary_key_column_name()
-        mapping_address = self.root_entity_id_mappings_address(
+        return write_root_entity_link_error_tables(
+            bq_client=self.bq_client,
             root_entity_cls=root_entity_cls,
+            reference_dataset=self.reference_dataset,
+            sandbox_dataset=self.sandbox_dataset,
+            state_code=self.state_code_filter,
+            output_dataset_id=self.output_dataset_id,
         )
-        dataset_name = self._dataset_name_for_dataset(dataset)
-        state_table = table_address.format_address_for_query()
-        root_entity_ids_mapping_table = mapping_address.format_address_for_query()
-
-        enum_entity_child_join_clauses = []
-        for enum_entity_cls in self._get_direct_enum_entity_child_classes(entity_cls):
-            enum_table_address = ProjectSpecificBigQueryAddress(
-                project_id=dataset.project,
-                dataset_id=dataset.dataset_id,
-                table_id=enum_entity_cls.get_table_id(),
-            )
-            enum_field_name = enum_entity_cls.get_enum_field_name()
-            raw_text_field_name = enum_entity_cls.get_raw_text_field_name()
-            enum_entity_child_join_clauses.append(
-                f"""LEFT OUTER JOIN (
-    SELECT 
-      {entity_cls.get_primary_key_column_name()}, 
-      TO_JSON_STRING(
-        ARRAY_AGG(STRUCT({enum_field_name}, {raw_text_field_name})
-        ORDER BY {enum_field_name}, {raw_text_field_name})
-      ) AS {enum_entity_cls.get_table_id()}_json
-    FROM {enum_table_address.format_address_for_query()} 
-    GROUP BY {entity_cls.get_primary_key_column_name()}
-  )
-  USING ({entity_cls.get_primary_key_column_name()})
-"""
-            )
-        enum_entity_column_join_clauses_str = "".join(enum_entity_child_join_clauses)
-        return f"""
-  SELECT 
-    * EXCEPT(
-     sandbox_{root_entity_id_col},
-     reference_{root_entity_id_col}
-    ), 
-    reference_{root_entity_id_col} AS comparable_{root_entity_id_col}
-  FROM {state_table} t
-  JOIN {root_entity_ids_mapping_table}
-  ON t.{root_entity_id_col} = {dataset_name}_{root_entity_id_col}
-  {enum_entity_column_join_clauses_str}
-"""
-
-    def _build_comparable_association_table_rows_query(
-        self,
-        dataset: DatasetReference,
-        association_table_id: str,
-    ) -> str:
-        """Returns a formatted query for the given association table in the provided
-        |dataset|, which can be used to compare against the same association table in
-        a different dataset.
-        """
-
-        if not is_association_table(association_table_id):
-            raise ValueError(
-                f"This function called with non-association table "
-                f"[{association_table_id}]."
-            )
-
-        (
-            associated_entity_1_cls,
-            associated_entity_2_cls,
-        ) = get_entities_by_association_table_id(
-            self.entities_module_context, association_table_id
-        )
-
-        associated_entity_1_pk = associated_entity_1_cls.get_primary_key_column_name()
-        associated_entity_2_pk = associated_entity_2_cls.get_primary_key_column_name()
-
-        root_entity_cls = cast(
-            Type[Entity],
-            get_root_entity_class_for_entity(associated_entity_1_cls),
-        )
-        root_entity_id_col = root_entity_cls.get_primary_key_column_name()
-
-        association_table_address = ProjectSpecificBigQueryAddress(
-            project_id=dataset.project,
-            dataset_id=dataset.dataset_id,
-            table_id=association_table_id,
-        )
-
-        t1_name = associated_entity_1_cls.get_table_id()
-        t1_clause = self._filtered_table_rows_clause_for_entity_table(
-            dataset=dataset, entity_cls=associated_entity_1_cls
-        )
-        t2_name = associated_entity_2_cls.get_table_id()
-        t2_clause = self._filtered_table_rows_clause_for_entity_table(
-            dataset=dataset, entity_cls=associated_entity_2_cls
-        )
-
-        comparable_root_entity_id_col = f"comparable_{root_entity_id_col}"
-
-        association_table = association_table_address.format_address_for_query()
-
-        return f"""
-SELECT
-  {t1_name}.{comparable_root_entity_id_col} AS {t1_name}_{comparable_root_entity_id_col},
-  {t2_name}.{comparable_root_entity_id_col} AS {t2_name}_{comparable_root_entity_id_col},
-  {t1_name}.external_id AS {t1_name}_external_id,
-  {t2_name}.external_id AS {t2_name}_external_id,
-FROM
-  {association_table} association
-JOIN (
-{t1_clause}
-) {t1_name}
-USING({associated_entity_1_pk})
-JOIN (
-{t2_clause}
-) {t2_name}
-USING({associated_entity_2_pk})
-"""
 
     def _materialize_comparable_table(
         self,
@@ -600,29 +219,22 @@ USING({associated_entity_2_pk})
         for that table that can be compared against results from another dataset, then
         materializes the results of that query and returns the results address.
         """
-        table_address = ProjectSpecificBigQueryAddress(
-            project_id=dataset.project,
-            dataset_id=dataset.dataset_id,
-            table_id=state_table_id,
-        )
-        if not is_association_table(state_table_id):
-            entity_cls = get_entity_class_in_module_with_table_id(
-                self.entities_module, state_table_id
-            )
-            comparable_rows_query = self._build_comparable_entity_rows_query(
-                dataset=dataset,
-                entity_cls=entity_cls,
-            )
-        else:
-            comparable_rows_query = self._build_comparable_association_table_rows_query(
-                dataset=dataset, association_table_id=state_table_id
-            )
-
         dataset_name = self._dataset_name_for_dataset(dataset)
+        comparable_rows_query = build_comparable_rows_query(
+            entities_module=self.entities_module,
+            source_table=self._source_table(state_table_id),
+            dataset=dataset,
+            side=dataset_name,
+            root_entity_id_mapping=self.root_entity_id_mappings_address(
+                root_entity_class_for_table(
+                    entities_module=self.entities_module, table_id=state_table_id
+                )
+            ),
+        )
         comparable_table_address = ProjectSpecificBigQueryAddress(
             project_id=self.bq_client.project_id,
             dataset_id=self.output_dataset_id,
-            table_id=f"{table_address.table_id}_{dataset_name}_comparable",
+            table_id=f"{state_table_id}_{dataset_name}_comparable",
         )
 
         self.bq_client.create_table_from_query(
@@ -632,24 +244,6 @@ USING({associated_entity_2_pk})
             overwrite=True,
         )
         return comparable_table_address
-
-    def _root_is_direct_parent(self, entity_cls: Type[Entity]) -> bool:
-        """Returns True if this entity is directly connected to the root entity
-        in the entity tree, False if it is connected via an intermediate entity /
-        intermediate entities.
-        """
-        back_edge_fields = self.field_index.get_all_entity_fields(
-            entity_cls, EntityFieldType.BACK_EDGE
-        )
-
-        non_root_back_edges = back_edge_fields - {
-            get_root_entity_class_for_entity(entity_cls).back_edge_field_name()
-        }
-        if non_root_back_edges:
-            # If this entity has back edges other than to the root entity, then the
-            # root is not this entity's direct parent.
-            return False
-        return True
 
     def _generate_table_specific_comparison_result(
         self,
@@ -663,16 +257,10 @@ USING({associated_entity_2_pk})
         Returns None if the table is not supported for comparison.
         """
         state_table_id = reference_table_address.table_id
-        if self._is_enum_entity(table_name=state_table_id):
-            entity_cls = get_entity_class_in_module_with_table_id(
-                self.entities_module, state_table_id
-            )
-            if not self._root_is_direct_parent(entity_cls):
-                # It doesn't make sense to compare enum entities that are connected to
-                # non-root entities the way we compare other entities because we expect
-                # to see many duplicate enum entities where the only difference is the
-                # direct parent primary key value.
-                return None
+        if not is_comparable_table(
+            entities_module=self.entities_module, table_id=state_table_id
+        ):
+            return None
 
         comparable_reference_table_address = self._materialize_comparable_table(
             dataset=self.reference_dataset,
@@ -688,7 +276,9 @@ USING({associated_entity_2_pk})
             address_original=comparable_reference_table_address,
             address_new=comparable_sandbox_table_address,
             comparison_output_dataset_id=self.output_dataset_id,
-            primary_keys=self._primary_keys_for_differences_output(state_table_id),
+            primary_keys=differences_key_columns(
+                entities_module=self.entities_module, table_id=state_table_id
+            ),
             grouping_columns=None,
         )
 
@@ -727,7 +317,9 @@ USING({associated_entity_2_pk})
             ),
         )
         for table, result in results.items():
-            if result is None and not self._is_enum_entity(table_name=table.table_id):
+            if result is None and not is_enum_entity_table(
+                entities_module=self.entities_module, table_id=table.table_id
+            ):
                 raise ValueError(
                     f"Skipped validation of non-enum entity {table.table_id}"
                 )
@@ -757,17 +349,7 @@ class ValidationResult:
 
     @property
     def full_results_df(self) -> pd.DataFrame:
-        non_zero_rows_dfs = []
-        for table, result in self.table_to_comparison_result.items():
-            if result.count_original == 0 and result.count_new == 0:
-                # Filter out rows for entities with no data in either original or new
-                continue
-
-            labeled_df = result.comparison_stats_df.copy()
-            labeled_df.insert(0, "table_id", table)
-            non_zero_rows_dfs.append(labeled_df)
-
-        return pd.concat(non_zero_rows_dfs, axis=0, ignore_index=True)
+        return comparison_results_df(self.table_to_comparison_result)
 
     def print(self) -> None:
         for root_entity_cls, errors in self.root_entity_errors.items():

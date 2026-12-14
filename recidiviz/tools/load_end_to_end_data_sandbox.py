@@ -70,6 +70,9 @@ from recidiviz.big_query.big_query_view_sandbox_context import (
     BigQueryViewSandboxContext,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.ingest.direct.activity_pipeline_identity_source import (
+    ActivityPipelineIdentitySource,
+)
 from recidiviz.ingest.direct.dataset_config import raw_tables_dataset_for_region
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.ingest.direct.types.ingest_pipeline_type import IngestPipelineType
@@ -147,19 +150,24 @@ def get_ingest_pipeline_params(
     raw_data_source_instance: DirectIngestInstance,
     sandbox_username: str,
     output_sandbox_prefix: str,
+    raw_data_upper_bound_dates_json: str,
+    identity_source_override: ActivityPipelineIdentitySource | None,
 ) -> IngestPipelineParameters:
     """Builds parameters for the activity ingest pipeline. This script is
     activity-only. Its downstream chain (metrics, views, exports) has no
     identity-pipeline parallel.
+
+    Args:
+        project_id: Project to run the pipeline in.
+        state_code: State whose data the pipeline ingests.
+        raw_data_source_instance: Raw data instance the pipeline reads.
+        sandbox_username: Username that names the sandbox Docker image.
+        output_sandbox_prefix: Prefix of the sandbox datasets the pipeline writes.
+        raw_data_upper_bound_dates_json: Latest raw data date to read per file tag,
+            as JSON.
+        identity_source_override: Identity source the pipeline uses, or None to use
+            the per-tenant activity_pipeline_identity_source constant.
     """
-    raw_data_upper_bound_dates_json = (
-        get_raw_data_upper_bound_dates_json_for_sandbox_pipeline(
-            project_id=project_id,
-            state_code=state_code,
-            raw_data_source_instance=raw_data_source_instance,
-            ingest_pipeline_type=IngestPipelineType.ACTIVITY,
-        )
-    )
 
     return IngestPipelineParameters(
         project=project_id,
@@ -171,6 +179,9 @@ def get_ingest_pipeline_params(
         input_dataset_overrides_json=None,
         raw_data_source_instance=raw_data_source_instance.value,
         raw_data_upper_bound_dates_json=raw_data_upper_bound_dates_json,
+        identity_source_override=(
+            identity_source_override.value if identity_source_override else None
+        ),
     )
 
 
@@ -449,6 +460,13 @@ def load_end_to_end_sandbox(
         raw_data_source_instance=raw_data_source_instance,
         output_sandbox_prefix=output_sandbox_prefix,
         sandbox_username=sandbox_username,
+        raw_data_upper_bound_dates_json=get_raw_data_upper_bound_dates_json_for_sandbox_pipeline(
+            project_id=project_id,
+            state_code=state_code,
+            raw_data_source_instance=raw_data_source_instance,
+            ingest_pipeline_type=IngestPipelineType.ACTIVITY,
+        ),
+        identity_source_override=None,
     )
 
     with local_project_id_override(project_id):

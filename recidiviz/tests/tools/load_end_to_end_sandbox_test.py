@@ -32,6 +32,9 @@ from recidiviz.big_query.big_query_query_provider import (
     SimpleBigQueryQueryProvider,
 )
 from recidiviz.common.constants.states import StateCode
+from recidiviz.ingest.direct.activity_pipeline_identity_source import (
+    ActivityPipelineIdentitySource,
+)
 from recidiviz.ingest.direct.types.direct_ingest_instance import DirectIngestInstance
 from recidiviz.persistence.entity.base_entity import Entity
 from recidiviz.pipelines.base_pipeline import BasePipeline
@@ -56,6 +59,7 @@ from recidiviz.tests.admin_panel.ingest_dataflow_operations_test import (
     FAKE_PIPELINE_CONFIG_YAML_PATH,
 )
 from recidiviz.tools.load_end_to_end_data_sandbox import (
+    get_ingest_pipeline_params,
     get_sandbox_post_ingest_pipeline_params,
     get_view_update_input_dataset_overrides_dict,
     load_end_to_end_sandbox,
@@ -412,6 +416,55 @@ _LAUNCHED_JOBS_BY_PIPELINE = {
 }
 
 
+class TestGetIngestPipelineParams(unittest.TestCase):
+    """Tests for get_ingest_pipeline_params."""
+
+    def setUp(self) -> None:
+        mock.patch(
+            f"{_E2E_MODULE}.DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE",
+            FAKE_DEFAULT_PIPELINE_REGIONS_BY_STATE_CODE,
+        ).start()
+        self.mock_lookup_dates = mock.patch(
+            f"{_E2E_MODULE}.get_raw_data_upper_bound_dates_json_for_sandbox_pipeline"
+        ).start()
+
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+
+    def test_get_ingest_pipeline_params_uses_given_dates_and_identity_source(
+        self,
+    ) -> None:
+        params = get_ingest_pipeline_params(
+            project_id="recidiviz-456",
+            state_code=StateCode.US_XX,
+            raw_data_source_instance=DirectIngestInstance.PRIMARY,
+            sandbox_username="my_username",
+            output_sandbox_prefix="my_prefix",
+            raw_data_upper_bound_dates_json='{"TEST_RAW_DATA":"2020-01-01T00:00:00.000000"}',
+            identity_source_override=ActivityPipelineIdentitySource.IDENTITY_SERVICE_EXPORT,
+        )
+
+        self.assertEqual(
+            '{"TEST_RAW_DATA":"2020-01-01T00:00:00.000000"}',
+            params.raw_data_upper_bound_dates_json,
+        )
+        self.assertEqual("IDENTITY_SERVICE_EXPORT", params.identity_source_override)
+        self.mock_lookup_dates.assert_not_called()
+
+    def test_get_ingest_pipeline_params_without_identity_source(self) -> None:
+        params = get_ingest_pipeline_params(
+            project_id="recidiviz-456",
+            state_code=StateCode.US_XX,
+            raw_data_source_instance=DirectIngestInstance.PRIMARY,
+            sandbox_username="my_username",
+            output_sandbox_prefix="my_prefix",
+            raw_data_upper_bound_dates_json='{"TEST_RAW_DATA":"2020-01-01T00:00:00.000000"}',
+            identity_source_override=None,
+        )
+
+        self.assertIsNone(params.identity_source_override)
+
+
 class TestLoadEndToEndSandbox(unittest.TestCase):
     """Tests for load_end_to_end_sandbox(), with every step that touches GCP replaced
     by a mock, so they check which steps run, what those steps are given, and what
@@ -442,9 +495,13 @@ class TestLoadEndToEndSandbox(unittest.TestCase):
         mock.patch(
             f"{_E2E_MODULE}.get_sandbox_pipeline_username", return_value="my_username"
         ).start()
-        mock.patch(
+        self.mock_get_ingest_pipeline_params = mock.patch(
             f"{_E2E_MODULE}.get_ingest_pipeline_params",
             return_value=self.ingest_pipeline_params,
+        ).start()
+        mock.patch(
+            f"{_E2E_MODULE}.get_raw_data_upper_bound_dates_json_for_sandbox_pipeline",
+            return_value='{"TEST_RAW_DATA":"2020-01-01T00:00:00.000000"}',
         ).start()
         # The override map keeps only datasets the project's source table repository
         # knows, which does not include the fake state's.
@@ -504,6 +561,23 @@ class TestLoadEndToEndSandbox(unittest.TestCase):
                 changed_addresses_to_ignore=None,
                 unattended=unattended,
             )
+
+    def test_ingest_pipeline_params_get_looked_up_dates_and_no_identity_source(
+        self,
+    ) -> None:
+        self.mock_input.side_effect = ["y"]
+
+        self._run(unattended=True)
+
+        self.mock_get_ingest_pipeline_params.assert_called_once_with(
+            project_id="recidiviz-456",
+            state_code=StateCode.US_XX,
+            raw_data_source_instance=DirectIngestInstance.PRIMARY,
+            output_sandbox_prefix="my_prefix",
+            sandbox_username="my_username",
+            raw_data_upper_bound_dates_json='{"TEST_RAW_DATA":"2020-01-01T00:00:00.000000"}',
+            identity_source_override=None,
+        )
 
     def test_unattended_asks_only_up_front_then_waits_for_each_pipeline_stage(
         self,

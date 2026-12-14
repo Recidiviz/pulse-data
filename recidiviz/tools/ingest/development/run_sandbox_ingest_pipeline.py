@@ -23,7 +23,8 @@ Usage:
         --state_code US_XX \
         --output_sandbox_prefix output_sandbox_prefix \
         [--raw_data_source_instance INSTANCE] \
-        [--skip_build True/False]
+        [--skip_build True/False] \
+        [--unattended]
 
 Examples:
     python -m recidiviz.tools.ingest.development.run_sandbox_ingest_pipeline \
@@ -44,6 +45,7 @@ Examples:
 """
 import json
 import logging
+import sys
 
 from tabulate import tabulate
 
@@ -63,6 +65,7 @@ from recidiviz.tools.ingest.development.sandbox_pipeline_utils import (
     common_sandbox_argument_parser,
 )
 from recidiviz.tools.utils.run_sandbox_dataflow_pipeline_utils import (
+    LaunchedDataflowJob,
     run_sandbox_dataflow_pipeline,
 )
 from recidiviz.tools.utils.script_helpers import (
@@ -73,10 +76,18 @@ from recidiviz.utils.metadata import local_project_id_override
 
 
 def run_sandbox_ingest_pipeline(
-    params: IngestPipelineParameters, skip_build: bool
-) -> None:
-    """Creates appropriate sandbox datasets then runs the sandbox pipeline with the
-    given parameters.
+    params: IngestPipelineParameters, *, skip_build: bool, prompt_before_launch: bool
+) -> LaunchedDataflowJob | None:
+    """Creates appropriate sandbox datasets, then launches the sandbox pipeline with
+    the given parameters and returns the job Dataflow created for it, or None when
+    Dataflow refuses the launch.
+
+    Args:
+        params: Parameters of the pipeline to launch.
+        skip_build: Whether to launch with the last pushed Docker image instead of
+            building a new one.
+        prompt_before_launch: Whether to ask for confirmation before launching. When
+            False, logs any warning and the parameters instead.
     """
     output_sandbox_prefix = params.output_sandbox_prefix
     if not output_sandbox_prefix:
@@ -94,16 +105,19 @@ def run_sandbox_ingest_pipeline(
     )
 
     if params.ingest_views_to_run and not params.pre_normalization_only:
-        prompt_for_confirmation(
+        warning = (
             f"⚠️This pipeline will run entity normalization against a limited set of "
             f"ingest views: {params.ingest_views_to_run}. Normalization may crash or "
             f"produce unpredictable results if this set of views was not selected "
             f"carefully. For example, you cannot normalize entities that reference "
             f"staff external_id values without also ingesting the view(s) that produce "
             f"StateStaff. It's generally advised that you pair the "
-            f"--ingest_views_to_run argument with --pre_normalization_only. Are you "
-            f"sure you want to proceed?"
+            f"--ingest_views_to_run argument with --pre_normalization_only."
         )
+        if prompt_before_launch:
+            prompt_for_confirmation(f"{warning} Are you sure you want to proceed?")
+        else:
+            logging.warning(warning)
 
     output_datasets = [
         params.ingest_view_results_output,
@@ -112,20 +126,24 @@ def run_sandbox_ingest_pipeline(
     if not params.pre_normalization_only:
         output_datasets.append(params.normalized_output)
 
-    prompt_for_confirmation(
-        "\n\nCreating Sandbox Pipeline With Parameters:\n"
-        + tabulate(
-            [
-                ("Job Name", params.job_name),
-                ("State Code", params.state_code),
-                ("Project", params.project),
-                ("Output Datasets", output_datasets),
-            ],
-            headers=["Parameter", "Value"],
-            tablefmt="rounded_grid",
-        )
-        + "\nWould you like to continue?"
+    params_table = tabulate(
+        [
+            ("Job Name", params.job_name),
+            ("State Code", params.state_code),
+            ("Project", params.project),
+            ("Output Datasets", output_datasets),
+        ],
+        headers=["Parameter", "Value"],
+        tablefmt="rounded_grid",
     )
+    if prompt_before_launch:
+        prompt_for_confirmation(
+            "\n\nCreating Sandbox Pipeline With Parameters:\n"
+            + params_table
+            + "\nWould you like to continue?"
+        )
+    else:
+        logging.info("Launching sandbox pipeline with parameters:\n%s", params_table)
 
     create_or_update_dataflow_sandbox(
         sandbox_dataset_prefix=output_sandbox_prefix,
@@ -134,7 +152,7 @@ def run_sandbox_ingest_pipeline(
         state_code_filter=StateCode(params.state_code),
     )
 
-    run_sandbox_dataflow_pipeline(params, skip_build)
+    return run_sandbox_dataflow_pipeline(params, skip_build)
 
 
 @requires_google_adc
@@ -149,6 +167,11 @@ def main() -> None:
         type=StateCode,
         choices=get_existing_direct_ingest_states(),
         required=True,
+    )
+    parser.add_argument(
+        "--unattended",
+        action="store_true",
+        help="Launch the pipeline without asking for confirmation first.",
     )
     known_args, remaining_args = parser.parse_known_args()
     # Re-add the args the wrapper's argparse consumed above so the pipeline's
@@ -180,7 +203,16 @@ def main() -> None:
         )
 
     with local_project_id_override(params.project):
-        run_sandbox_ingest_pipeline(params, skip_build=known_args.skip_build)
+        job = run_sandbox_ingest_pipeline(
+            params,
+            skip_build=known_args.skip_build,
+            prompt_before_launch=not known_args.unattended,
+        )
+    if job is None:
+        sys.exit(
+            f"Dataflow refused to launch sandbox pipeline [{params.job_name}]. See "
+            f"the launch response printed above."
+        )
 
 
 if __name__ == "__main__":
