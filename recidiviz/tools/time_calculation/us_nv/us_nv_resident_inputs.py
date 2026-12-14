@@ -85,6 +85,18 @@ class UsNvSentenceInputRow:
     sentence_external_id: str | None = attr.ib(validator=attr_validators.is_opt_str)
     """NDOC's ID for the sentence. Nothing reads it yet, so a null one is kept."""
 
+    case_number: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """The case number NDOC records for the sentence's case, such as a court case
+    number. The page shows it as the case's title. An aggregate has a case number of
+    its own, which isn't that of any sentence inside it. Null when ingest has no case
+    number for the sentence."""
+
+    offender_case_id: str | None = attr.ib(validator=attr_validators.is_opt_str)
+    """NDOC's internal ID for the sentence's case, OFFSENTENCES.OFFENDERCASESID. The
+    page groups sentences into cases by it and never shows it. An aggregate has a
+    case ID of its own, which isn't that of any sentence inside it. Null when NDOC
+    records none."""
+
     status: StateSentenceStatus = attr.ib(
         validator=attr.validators.in_(StateSentenceStatus)
     )

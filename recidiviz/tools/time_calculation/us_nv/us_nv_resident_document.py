@@ -262,6 +262,24 @@ def _build_document(
 
     aggregate_ids = {r.sentence_id for r in resident.sentence_rows if r.is_aggregate}
 
+    def sentence_dates_of(
+        row: UsNvSentenceInputRow, *, is_calculated_alone: bool
+    ) -> dict[str, dict[str, Any] | None]:
+        """Returns the dates of row (a sentence or an aggregate) under current
+        law. They're null unless the person is serving the row or has yet to
+        start it, so every date is projected rather than the day the person
+        stopped serving it. They're also null for a sentence inside an
+        aggregate, since the page shows only the aggregate's dates."""
+        # TODO(NV-226): Decide whether SUSPENDED and INTERNAL_UNKNOWN sentences get
+        # their own PED and PEXD. The resident's current law dates count them, but
+        # these per-sentence dates don't.
+        if not is_calculated_alone or row.status not in {
+            StateSentenceStatus.SERVING,
+            StateSentenceStatus.IMPOSED_PENDING_SERVING,
+        }:
+            return {"preSb413Dates": None}
+        return {"preSb413Dates": _pre_sb_413_sentence_dates(row)}
+
     def consecutive_to_sequence_numbers(row: UsNvSentenceInputRow) -> list[int]:
         """Returns the numbers of the sentences row is consecutive to: a parent
         sentence's number, or every number in a parent aggregate. A parent
@@ -317,11 +335,13 @@ def _build_document(
                 # Kept in NDOC's uppercase, so the page decides how to format it.
                 "offenseDescription": row.offense_description,
                 "offenseCode": row.offense_code,
-                # TODO(OBT-58275): Fill in the statute and case number once we get
-                # them. NDOC's export has neither: no NV raw table has a sentence's
-                # NRS statute or court case number.
+                # TODO(OBT-58275): Fill in the statute once we get it. No NV raw
+                # table has a sentence's NRS statute.
                 "statute": None,
-                "caseNumber": None,
+                # The page groups sentences into one card per case by the case ID,
+                # which it never shows, and titles each card with the case number.
+                "caseNumber": row.case_number,
+                "offenderCaseId": row.offender_case_id,
                 "minTerm": _term_dict(row.min_term),
                 "maxTerm": _term_dict(row.max_term),
                 # The page shows a LIFE, LWO, or DEATH sentence's empty terms as
@@ -368,6 +388,7 @@ def _build_document(
                     row.offense_date.isoformat() if row.offense_date else None
                 ),
                 "enhancements": [],
+                **sentence_dates_of(row, is_calculated_alone=is_calculated_alone),
             }
         )
 
@@ -380,6 +401,9 @@ def _build_document(
             ),
             "status": _sentence_status(row.status),
             **controlling_flags(row.sentence_id),
+            # No caseNumber or offenderCaseId: an aggregate's own case number and
+            # case ID aren't those of any sentence inside it, so the page places
+            # the aggregate by the case of its first sentence.
             # The sentence inputs view doesn't have these yet.
             "countyOfConviction": None,
             "convictionDate": None,
@@ -390,6 +414,9 @@ def _build_document(
             "retroDate": (
                 row.osm_retro_date.isoformat() if row.osm_retro_date else None
             ),
+            # TODO(NV-218): Remove paroleEligibilityDate and maxDischargeDate once
+            # the page's aggregate schema drops them. The page reads the
+            # aggregate's preSb413Dates instead.
             "paroleEligibilityDate": (
                 row.osm_parole_eligibility_date.isoformat()
                 if row.osm_parole_eligibility_date
@@ -403,6 +430,7 @@ def _build_document(
             # Earned credits aren't in the sentence inputs view yet.
             "currentLawCredits": None,
             "sb413Credits": _sb_413_credits(sentence_terms.get(str(row.sentence_id))),
+            **sentence_dates_of(row, is_calculated_alone=True),
         }
         for row in resident.sentence_rows
         if row.is_aggregate
@@ -499,11 +527,7 @@ def _pre_sb_413_dates(resident: UsNvResidentInputs) -> dict[str, Any] | None:
             for r in rows
             if r.sentence_type in _NO_END_DATE_SENTENCE_TYPES
         },
-        has_sentence_without_parole=any(
-            r.sentence_type in _NO_PAROLE_SENTENCE_TYPES
-            or (r.sentence_type is SentenceType.LIFE and r.min_term == Term())
-            for r in rows
-        ),
+        has_sentence_without_parole=any(_has_no_parole(r) for r in rows),
         # OSM gives a sentence after a LIFE sentence its own dates, so it doesn't
         # rule out a PED.
         has_unstarted_sentence=False,
@@ -537,6 +561,54 @@ def _pre_sb_413_dates(resident: UsNvResidentInputs) -> dict[str, Any] | None:
 def _latest_date(dates: Iterable[datetime.date | None]) -> datetime.date | None:
     """Returns the latest of dates, skipping None, or None when dates has no date."""
     return max((date for date in dates if date), default=None)
+
+
+def _pre_sb_413_sentence_dates(row: UsNvSentenceInputRow) -> dict[str, Any]:
+    """Returns the PED and PEXD NDOC's OSM system calculated for the row (an
+    aggregate or a sentence not part of an aggregate) under current law. A date
+    the row's sentence type rules out is marked not applicable, and OSM's value
+    for it is left out, as in _pre_sb_413_dates.
+    """
+    osm_dates_by_field = {
+        _PAROLE_ELIGIBILITY_DATE_FIELD: row.osm_parole_eligibility_date,
+        _MAX_DISCHARGE_DATE_FIELD: row.osm_projected_expiration_date,
+    }
+    not_applicable_fields = _sentence_not_applicable_fields(row)
+    return {
+        field: _projected_date(
+            date=None if field in not_applicable_fields else date,
+            is_not_applicable=field in not_applicable_fields,
+            derivation=None,
+        )
+        for field, date in osm_dates_by_field.items()
+    }
+
+
+def _sentence_not_applicable_fields(row: UsNvSentenceInputRow) -> set[str]:
+    """Returns the page's date fields that the row's own sentence type rules out."""
+    return _not_applicable_fields(
+        no_end_date_sentence_types=(
+            {row.sentence_type}
+            if row.sentence_type in _NO_END_DATE_SENTENCE_TYPES
+            else set()
+        ),
+        has_sentence_without_parole=_has_no_parole(row),
+        has_unstarted_sentence=False,
+    )
+
+
+def _has_no_parole(row: UsNvSentenceInputRow) -> bool:
+    """Returns whether row's sentence is never eligible for parole: an LWO or
+    DEATH sentence, or a LIFE sentence with no min term, which is how Nevada
+    records life without parole.
+
+    The calculator's Sentence.is_parole_eligible applies the same rule, so a
+    change to one belongs in the other. This one reads the input row because
+    the current law dates are built even when the calculator input can't be.
+    """
+    return row.sentence_type in _NO_PAROLE_SENTENCE_TYPES or (
+        row.sentence_type is SentenceType.LIFE and row.min_term == Term()
+    )
 
 
 def _not_applicable_fields(

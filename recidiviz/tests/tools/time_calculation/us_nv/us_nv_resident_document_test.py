@@ -43,6 +43,28 @@ _CALCULATED_DATE = datetime.date(2026, 12, 1)
 
 _LAST_SYNCED_DATE = datetime.date(2026, 11, 30)
 
+# Pass as a date to _sentence_dates for a date the page marks not applicable.
+_NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+def _sentence_date(date: str | None) -> dict[str, str | bool | None]:
+    """Returns date, an ISO date, None, or _NOT_APPLICABLE, as the residents
+    file writes one of a sentence's dates."""
+    if date == _NOT_APPLICABLE:
+        return {"date": None, "isNotApplicable": True, "derivation": None}
+    return {"date": date, "isNotApplicable": False, "derivation": None}
+
+
+def _sentence_dates(
+    *, ped: str | None, pexd: str | None
+) -> dict[str, dict[str, str | bool | None]]:
+    """Returns the PED and PEXD of a sentence or aggregate under one law, as the
+    residents file writes them. Each is an ISO date, None, or _NOT_APPLICABLE."""
+    return {
+        "paroleEligibilityDate": _sentence_date(ped),
+        "maxDischargeDate": _sentence_date(pexd),
+    }
+
 
 class BuildUsNvResidentDocumentTest(unittest.TestCase):
     """Tests for build_calculated_us_nv_resident_document and
@@ -81,6 +103,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=12,
@@ -106,6 +130,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -185,6 +211,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50402",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 0, "months": 0, "days": 0},
                         "maxTerm": {"years": 0, "months": 0, "days": 0},
                         "sentenceType": "LWO",
@@ -200,6 +227,10 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": "2019-04-30",
                         "enhancements": [],
+                        # The LWO sentence rules out both dates.
+                        "preSb413Dates": _sentence_dates(
+                            ped=_NOT_APPLICABLE, pexd=_NOT_APPLICABLE
+                        ),
                     },
                     # Never starts, since the LWO sentence before it never ends.
                     {
@@ -208,6 +239,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50403",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 3, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -223,6 +255,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        # OSM has no dates for it.
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     },
                 ],
                 "aggregates": [],
@@ -263,6 +297,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -339,6 +375,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -408,6 +446,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=21,
@@ -433,6 +473,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=22,
@@ -458,6 +500,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=23,
@@ -483,6 +527,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=24,
@@ -508,6 +554,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -546,6 +594,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50404",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -562,6 +611,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        # The sentence is finished, so it has no dates of its own.
+                        "preSb413Dates": None,
                     },
                     {
                         "sequenceNumber": 2,
@@ -569,6 +620,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50402",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -584,6 +636,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": None,
                     },
                     {
                         "sequenceNumber": 3,
@@ -591,6 +644,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50403",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 3, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -606,6 +660,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": None,
                     },
                     {
                         "sequenceNumber": 4,
@@ -613,6 +668,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50405",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -630,6 +686,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     },
                 ],
                 "aggregates": [
@@ -646,6 +703,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxDischargeDate": None,
                         "currentLawCredits": None,
                         "sb413Credits": None,
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     }
                 ],
             },
@@ -689,6 +747,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=31,
@@ -714,6 +774,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=32,
@@ -739,6 +801,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -771,6 +835,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50402",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -786,6 +851,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": None,
                     },
                     {
                         "sequenceNumber": 2,
@@ -793,6 +859,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50402",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -808,6 +875,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": None,
                     },
                 ],
                 # The aggregate's placeholder description isn't on the page.
@@ -825,6 +893,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "maxDischargeDate": None,
                         "currentLawCredits": None,
                         "sb413Credits": None,
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     }
                 ],
             },
@@ -864,6 +933,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -906,6 +977,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "offenseCode": "50402",
                     "statute": None,
                     "caseNumber": None,
+                    "offenderCaseId": None,
                     "minTerm": {"years": 1, "months": 0, "days": 0},
                     "maxTerm": {"years": 3, "months": 0, "days": 0},
                     "sentenceType": "OTHER",
@@ -921,6 +993,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     "offenseGroup": None,
                     "offenseDate": None,
                     "enhancements": [],
+                    "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                 }
             ],
             document["sentences"],
@@ -961,6 +1034,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=52,
@@ -986,6 +1061,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -1022,6 +1099,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50403",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -1037,6 +1115,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": None,
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     },
                     {
                         "sequenceNumber": 2,
@@ -1044,6 +1123,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseCode": "50402",
                         "statute": None,
                         "caseNumber": None,
+                        "offenderCaseId": None,
                         "minTerm": {"years": 1, "months": 0, "days": 0},
                         "maxTerm": {"years": 2, "months": 0, "days": 0},
                         "sentenceType": "OTHER",
@@ -1059,6 +1139,7 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offenseGroup": "DRUG, VIOLENCE",
                         "offenseDate": None,
                         "enhancements": [],
+                        "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                     },
                 ],
                 "aggregates": [],
@@ -1100,6 +1181,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                 osm_projected_expiration_date=osm_date,
                 osm_mandatory_parole_release_date=None,
                 osm_bottom_parole_eligibility_date=None,
+                case_number=None,
+                offender_case_id=None,
             )
 
         resident = UsNvResidentInputs(
@@ -1159,9 +1242,307 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         "offMaxTermDays": 384,
                         "offMinTermDays": 129,
                     },
+                    "preSb413Dates": _sentence_dates(
+                        ped="2025-03-01", pexd="2025-03-01"
+                    ),
                 }
             ],
             document["aggregates"],
+        )
+        # The sentences inside the aggregate get no dates of their own, though
+        # OSM dates them, since the page shows only the aggregate's.
+        self.assertEqual(
+            [None, None],
+            [sentence["preSb413Dates"] for sentence in document["sentences"]],
+        )
+
+    def test_each_sentence_gets_its_own_current_law_dates(self) -> None:
+        resident = UsNvResidentInputs(
+            person_id=7,
+            pseudonymized_id="pseudo-7",
+            ndoc_id="1007",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="507",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=71,
+                    sentence_external_id="9071",
+                    status=StateSentenceStatus.SERVING,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=3, months=0, days=0),
+                    offense_code="50471",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=datetime.date(2024, 11, 1),
+                    osm_projected_expiration_date=datetime.date(2026, 6, 1),
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+                UsNvSentenceInputRow(
+                    sentence_id=72,
+                    sentence_external_id="9072",
+                    status=StateSentenceStatus.IMPOSED_PENDING_SERVING,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 6),
+                    start_date_before_jail_credit=None,
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[71],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=2, months=0, days=0),
+                    offense_code="50472",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=datetime.date(2027, 1, 1),
+                    osm_projected_expiration_date=datetime.date(2028, 1, 1),
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+
+        document = build_calculated_us_nv_resident_document(
+            resident=resident,
+            result=calculate_sentences(
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
+            ),
+            calculated_date=_CALCULATED_DATE,
+        )
+
+        self.assertEqual(
+            [
+                _sentence_dates(ped="2024-11-01", pexd="2026-06-01"),
+                _sentence_dates(ped="2027-01-01", pexd="2028-01-01"),
+            ],
+            [sentence["preSb413Dates"] for sentence in document["sentences"]],
+        )
+
+    def test_finished_sentence_has_no_dates_of_its_own(self) -> None:
+        resident = UsNvResidentInputs(
+            person_id=8,
+            pseudonymized_id="pseudo-8",
+            ndoc_id="1008",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="508",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=81,
+                    sentence_external_id="9081",
+                    status=StateSentenceStatus.COMPLETED,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=datetime.date(2025, 7, 1),
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=3, months=0, days=0),
+                    offense_code="50481",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=datetime.date(2024, 11, 1),
+                    osm_projected_expiration_date=datetime.date(2025, 6, 30),
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+                UsNvSentenceInputRow(
+                    sentence_id=82,
+                    sentence_external_id="9082",
+                    status=StateSentenceStatus.SERVING,
+                    sentence_type=SentenceType.OTHER,
+                    imposed_date=datetime.date(2024, 1, 6),
+                    start_date_before_jail_credit=None,
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[81],
+                    jail_credit_days=0,
+                    min_term=Term(years=1, months=0, days=0),
+                    max_term=Term(years=2, months=0, days=0),
+                    offense_code="50482",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=None,
+                    osm_projected_expiration_date=None,
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+
+        document = build_calculated_us_nv_resident_document(
+            resident=resident,
+            result=calculate_sentences(
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
+            ),
+            calculated_date=_CALCULATED_DATE,
+        )
+
+        self.assertEqual(
+            [None, _sentence_dates(ped=None, pexd=None)],
+            [sentence["preSb413Dates"] for sentence in document["sentences"]],
+        )
+
+    def test_finished_aggregate_and_its_sentences_have_no_dates_of_their_own(
+        self,
+    ) -> None:
+        def row(*, sentence_id: int, is_aggregate: bool) -> UsNvSentenceInputRow:
+            return UsNvSentenceInputRow(
+                sentence_id=sentence_id,
+                sentence_external_id=f"90{sentence_id}",
+                status=(
+                    StateSentenceStatus.COMPLETED
+                    if is_aggregate
+                    else StateSentenceStatus.INTERNAL_UNKNOWN
+                ),
+                sentence_type=SentenceType.OTHER,
+                imposed_date=datetime.date(2022, 1, sentence_id - 85),
+                start_date_before_jail_credit=datetime.date(2022, 2, 1),
+                actual_end_date_exclusive=datetime.date(2023, 6, 1),
+                parent_sentence_ids=[],
+                jail_credit_days=0,
+                min_term=Term(years=1, months=0, days=0),
+                max_term=Term(years=2, months=0, days=0),
+                offense_code=None if is_aggregate else f"504{sentence_id}",
+                offense_date=None,
+                offense_category=NevadaOffenseCategory.UNKNOWN,
+                offense_groups=[],
+                offense_description=None,
+                is_aggregate=is_aggregate,
+                aggregate_sentence_id=None if is_aggregate else 90,
+                osm_retro_date=datetime.date(2022, 1, 20),
+                osm_parole_eligibility_date=datetime.date(2022, 12, 1),
+                osm_projected_expiration_date=datetime.date(2023, 5, 31),
+                osm_mandatory_parole_release_date=None,
+                osm_bottom_parole_eligibility_date=None,
+                case_number=None,
+                offender_case_id=None,
+            )
+
+        resident = UsNvResidentInputs(
+            person_id=9,
+            pseudonymized_id="pseudo-9",
+            ndoc_id="1009",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="509",
+            sentence_rows=[
+                row(sentence_id=90, is_aggregate=True),
+                row(sentence_id=91, is_aggregate=False),
+                row(sentence_id=92, is_aggregate=False),
+            ],
+        )
+
+        document = build_calculated_us_nv_resident_document(
+            resident=resident,
+            result=calculate_sentences(
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
+            ),
+            calculated_date=_CALCULATED_DATE,
+        )
+
+        self.assertEqual(
+            [
+                ("DISCHARGED", None),
+                ("DISCHARGED", None),
+                ("DISCHARGED", None),
+            ],
+            [
+                (sentence["status"], sentence["preSb413Dates"])
+                for sentence in document["aggregates"] + document["sentences"]
+            ],
+        )
+
+    def test_life_sentence_gets_a_ped_but_no_pexd(self) -> None:
+        # OSM's PEXD for the LIFE sentence is left out, since a LIFE sentence never
+        # ends.
+        resident = UsNvResidentInputs(
+            person_id=9,
+            pseudonymized_id="pseudo-9",
+            ndoc_id="1009",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="509",
+            sentence_rows=[
+                UsNvSentenceInputRow(
+                    sentence_id=91,
+                    sentence_external_id="9091",
+                    status=StateSentenceStatus.SERVING,
+                    sentence_type=SentenceType.LIFE,
+                    imposed_date=datetime.date(2024, 1, 5),
+                    start_date_before_jail_credit=datetime.date(2024, 1, 10),
+                    actual_end_date_exclusive=None,
+                    parent_sentence_ids=[],
+                    jail_credit_days=0,
+                    min_term=Term(years=10, months=0, days=0),
+                    max_term=Term(years=0, months=0, days=0),
+                    offense_code="50491",
+                    offense_date=None,
+                    offense_category=NevadaOffenseCategory.UNKNOWN,
+                    offense_groups=[],
+                    offense_description=None,
+                    is_aggregate=False,
+                    aggregate_sentence_id=None,
+                    osm_retro_date=None,
+                    osm_parole_eligibility_date=datetime.date(2033, 1, 1),
+                    osm_projected_expiration_date=datetime.date(2099, 1, 1),
+                    osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
+                ),
+            ],
+        )
+
+        document = build_calculated_us_nv_resident_document(
+            resident=resident,
+            result=calculate_sentences(
+                resident.build_calculation_input(last_synced_date=_LAST_SYNCED_DATE),
+                release_day_calendar=None,
+            ),
+            calculated_date=_CALCULATED_DATE,
+        )
+
+        self.assertEqual(
+            _sentence_dates(ped="2033-01-01", pexd=_NOT_APPLICABLE),
+            document["sentences"][0]["preSb413Dates"],
         )
 
     def test_osm_dates_are_the_latest_of_unfinished_sentences(self) -> None:
@@ -1201,6 +1582,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=datetime.date(2035, 1, 1),
                     osm_mandatory_parole_release_date=datetime.date(2033, 1, 1),
                     osm_bottom_parole_eligibility_date=datetime.date(2028, 1, 1),
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=31,
@@ -1226,6 +1609,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=datetime.date(2040, 1, 1),
                     osm_mandatory_parole_release_date=datetime.date(2039, 1, 1),
                     osm_bottom_parole_eligibility_date=datetime.date(2038, 1, 1),
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=32,
@@ -1251,6 +1636,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=datetime.date(2040, 1, 1),
                     osm_mandatory_parole_release_date=datetime.date(2039, 1, 1),
                     osm_bottom_parole_eligibility_date=datetime.date(2038, 1, 1),
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=33,
@@ -1276,6 +1663,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=datetime.date(2036, 1, 1),
                     osm_mandatory_parole_release_date=datetime.date(2034, 6, 1),
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=34,
@@ -1301,6 +1690,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=datetime.date(2041, 1, 1),
                     osm_mandatory_parole_release_date=datetime.date(2040, 6, 1),
                     osm_bottom_parole_eligibility_date=datetime.date(2039, 1, 1),
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -1372,6 +1763,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=41,
@@ -1400,6 +1793,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     # BPED, but this plain sentence has one so the test can check
                     # when the BPED is not applicable.
                     osm_bottom_parole_eligibility_date=datetime.date(2033, 1, 1),
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -1494,6 +1889,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         osm_projected_expiration_date=None,
                         osm_mandatory_parole_release_date=None,
                         osm_bottom_parole_eligibility_date=None,
+                        case_number=None,
+                        offender_case_id=None,
                     ),
                 ],
             )
@@ -1541,6 +1938,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                         osm_projected_expiration_date=None,
                         osm_mandatory_parole_release_date=None,
                         osm_bottom_parole_eligibility_date=None,
+                        case_number=None,
+                        offender_case_id=None,
                     ),
                 ],
             )
@@ -1571,6 +1970,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
                     UsNvSentenceInputRow(
                         sentence_id=71,
                         sentence_external_id="9071",
+                        case_number=None,
+                        offender_case_id=None,
                         status=StateSentenceStatus.SERVING,
                         sentence_type=SentenceType.OTHER,
                         imposed_date=imposed_date,
@@ -1610,6 +2011,8 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
             return UsNvSentenceInputRow(
                 sentence_id=sentence_id,
                 sentence_external_id=f"90{sentence_id}",
+                case_number=None,
+                offender_case_id=None,
                 status=StateSentenceStatus.SERVING,
                 sentence_type=SentenceType.OTHER,
                 imposed_date=None if is_aggregate else datetime.date(2022, 5, 3),
@@ -1654,6 +2057,118 @@ class BuildUsNvResidentDocumentTest(unittest.TestCase):
         self.assertEqual([1, 2], document["aggregates"][0]["sequenceNumbers"])
         self.assertIsNone(document["aggregates"][0]["sentencingDate"])
         self.assertEqual("2022-05-03", document["sentences"][0]["sentencedDate"])
+
+    def test_each_sentence_gets_its_case_number_and_id_and_an_aggregate_gets_neither(
+        self,
+    ) -> None:
+        # Case 900001, TEST-CASE-1, has an active sentence, 81, and a discharged
+        # one, 82. Case 900002, TEST-CASE-2, has sentences 83 and 84, which are
+        # inside aggregate 90, whose own case number and ID, AG_TEST_1 and 900009,
+        # are neither of theirs. Sentence 85 has a case ID but no case number, and
+        # sentence 86 has neither.
+        def row(
+            *,
+            sentence_id: int,
+            case_number: str | None,
+            offender_case_id: str | None,
+            status: StateSentenceStatus = StateSentenceStatus.SERVING,
+            is_aggregate: bool = False,
+            aggregate_sentence_id: int | None = None,
+        ) -> UsNvSentenceInputRow:
+            return UsNvSentenceInputRow(
+                sentence_id=sentence_id,
+                sentence_external_id=f"90{sentence_id}",
+                case_number=case_number,
+                offender_case_id=offender_case_id,
+                status=status,
+                sentence_type=SentenceType.OTHER,
+                imposed_date=datetime.date(2022, 5, sentence_id - 80),
+                start_date_before_jail_credit=datetime.date(2022, 6, 1),
+                actual_end_date_exclusive=None,
+                parent_sentence_ids=[],
+                jail_credit_days=0,
+                min_term=Term(years=1, months=0, days=0),
+                max_term=Term(years=2, months=0, days=0),
+                offense_code=None if is_aggregate else f"504{sentence_id}",
+                offense_date=None,
+                offense_category=NevadaOffenseCategory.UNKNOWN,
+                offense_groups=[],
+                offense_description=None,
+                is_aggregate=is_aggregate,
+                aggregate_sentence_id=aggregate_sentence_id,
+                osm_retro_date=None,
+                osm_parole_eligibility_date=None,
+                osm_projected_expiration_date=None,
+                osm_mandatory_parole_release_date=None,
+                osm_bottom_parole_eligibility_date=None,
+            )
+
+        resident = UsNvResidentInputs(
+            person_id=8,
+            pseudonymized_id="pseudo-8",
+            ndoc_id="1008",
+            given_names="TEST",
+            surname="PERSON",
+            booking_number="508",
+            sentence_rows=[
+                row(
+                    sentence_id=81, case_number="TEST-CASE-1", offender_case_id="900001"
+                ),
+                row(
+                    sentence_id=82,
+                    case_number="TEST-CASE-1",
+                    offender_case_id="900001",
+                    status=StateSentenceStatus.COMPLETED,
+                ),
+                row(
+                    sentence_id=83,
+                    case_number="TEST-CASE-2",
+                    offender_case_id="900002",
+                    aggregate_sentence_id=90,
+                ),
+                row(
+                    sentence_id=84,
+                    case_number="TEST-CASE-2",
+                    offender_case_id="900002",
+                    aggregate_sentence_id=90,
+                ),
+                row(sentence_id=85, case_number=None, offender_case_id="900003"),
+                row(sentence_id=86, case_number=None, offender_case_id=None),
+                row(
+                    sentence_id=90,
+                    case_number="AG_TEST_1",
+                    offender_case_id="900009",
+                    is_aggregate=True,
+                ),
+            ],
+        )
+
+        document = build_calculation_error_us_nv_resident_document(
+            resident=resident, calculation_error=ValueError("Test error")
+        )
+
+        self.assertEqual(
+            [
+                (1, "TEST-CASE-1", "900001", "ACTIVE"),
+                (2, "TEST-CASE-1", "900001", "DISCHARGED"),
+                (3, "TEST-CASE-2", "900002", "ACTIVE"),
+                (4, "TEST-CASE-2", "900002", "ACTIVE"),
+                (5, None, "900003", "ACTIVE"),
+                (6, None, None, "ACTIVE"),
+            ],
+            [
+                (
+                    s["sequenceNumber"],
+                    s["caseNumber"],
+                    s["offenderCaseId"],
+                    s["status"],
+                )
+                for s in document["sentences"]
+            ],
+        )
+        self.assertEqual([3, 4], document["aggregates"][0]["sequenceNumbers"])
+        self.assertNotIn("caseNumber", document["aggregates"][0])
+        self.assertNotIn("offenderCaseId", document["aggregates"][0])
 
 
 class BuildDerivationNodeTest(unittest.TestCase):

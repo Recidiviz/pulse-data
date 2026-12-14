@@ -81,6 +81,8 @@ _OSM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_parole_eligibility_date"
 _OSM_PROJECTED_EXPIRATION_DATE_COLUMN = "osm_projected_expiration_date"
 _OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN = "osm_mandatory_parole_release_date"
 _OSM_BOTTOM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_bottom_parole_eligibility_date"
+_CASE_NUMBER_COLUMN = "case_number"
+_OFFENDER_CASE_ID_COLUMN = "offender_case_id"
 
 
 def sentence_inputs_address(*, sandbox_dataset_prefix: str | None) -> BigQueryAddress:
@@ -115,9 +117,9 @@ def us_nv_resident_inputs_query(
 
     OSM's PED, PEXD, and MPR for a sentence come from its latest row in
     normalized_state.state_sentence_length, which holds the dates NDOC's
-    system calculated most recently. Its RETRO date and BPED come from the
-    sentence inputs view's state_specific_inputs, since StateSentenceLength has
-    no field for the BPED.
+    system calculated most recently. Its RETRO date, BPED, case number, and case
+    ID come from the sentence inputs view's state_specific_inputs.
+    StateSentenceLength has no field for the BPED.
 
     A sentence's offense description is the description of its own charge in
     sentence_sessions.sentences_and_charges_materialized, which ingest takes
@@ -140,6 +142,12 @@ SELECT
     inputs.sentence_cycle_external_id AS {_BOOKING_NUMBER_COLUMN},
     inputs.{_SENTENCE_ID_COLUMN},
     inputs.sentence_external_id,
+    JSON_VALUE(
+        inputs.state_specific_inputs, '$.case_number'
+    ) AS {_CASE_NUMBER_COLUMN},
+    JSON_VALUE(
+        inputs.state_specific_inputs, '$.offender_case_id'
+    ) AS {_OFFENDER_CASE_ID_COLUMN},
     inputs.{_STATUS_COLUMN},
     inputs.sentence_type,
     inputs.imposed_date,
@@ -467,6 +475,8 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
     return UsNvSentenceInputRow(
         sentence_id=row[_SENTENCE_ID_COLUMN],
         sentence_external_id=row["sentence_external_id"],
+        case_number=row[_CASE_NUMBER_COLUMN],
+        offender_case_id=row[_OFFENDER_CASE_ID_COLUMN],
         status=StateSentenceStatus(row[_STATUS_COLUMN]),
         sentence_type=(
             SentenceType(row["sentence_type"]) if row["sentence_type"] else None

@@ -37,6 +37,24 @@ from recidiviz.tools.time_calculation.us_nv.write_residents import (
 )
 
 
+def _sentence_dates(
+    *, ped: str | None, pexd: str | None
+) -> dict[str, dict[str, str | bool | None]]:
+    """Returns the PED and PEXD of a sentence under one law."""
+    return {
+        "paroleEligibilityDate": {
+            "date": ped,
+            "isNotApplicable": False,
+            "derivation": None,
+        },
+        "maxDischargeDate": {
+            "date": pexd,
+            "isNotApplicable": False,
+            "derivation": None,
+        },
+    }
+
+
 class BuildUsNvResidentsFileTest(unittest.TestCase):
     """Tests for build_us_nv_residents_file."""
 
@@ -75,6 +93,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=12,
@@ -100,6 +120,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=13,
@@ -125,6 +147,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
@@ -158,6 +182,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseCode": "50402",
                                 "statute": None,
                                 "caseNumber": None,
+                                "offenderCaseId": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
                                 "sentenceType": "OTHER",
@@ -173,6 +198,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseGroup": None,
                                 "offenseDate": None,
                                 "enhancements": [],
+                                "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                             },
                             {
                                 "sequenceNumber": 2,
@@ -180,6 +206,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseCode": "50403",
                                 "statute": None,
                                 "caseNumber": None,
+                                "offenderCaseId": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
                                 "sentenceType": "OTHER",
@@ -195,6 +222,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseGroup": None,
                                 "offenseDate": None,
                                 "enhancements": [],
+                                "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                             },
                             {
                                 "sequenceNumber": 3,
@@ -202,6 +230,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseCode": "50404",
                                 "statute": None,
                                 "caseNumber": None,
+                                "offenderCaseId": None,
                                 "minTerm": {"years": 1, "months": 0, "days": 0},
                                 "maxTerm": {"years": 2, "months": 0, "days": 0},
                                 "sentenceType": "OTHER",
@@ -219,6 +248,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                                 "offenseGroup": None,
                                 "offenseDate": None,
                                 "enhancements": [],
+                                "preSb413Dates": _sentence_dates(ped=None, pexd=None),
                             },
                         ],
                         "aggregates": [],
@@ -265,6 +295,8 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
                     osm_bottom_parole_eligibility_date=None,
+                    case_number=None,
+                    offender_case_id=None,
                 ),
             ],
         )
