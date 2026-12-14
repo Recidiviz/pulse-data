@@ -75,6 +75,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": datetime.date(2025, 7, 9),
                 "osm_projected_expiration_date": datetime.date(2026, 1, 9),
                 "osm_mandatory_parole_release_date": datetime.date(2025, 11, 9),
+                "osm_bottom_parole_eligibility_date": datetime.date(2025, 3, 9),
             },
             {
                 "person_id": 1,
@@ -110,6 +111,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -147,6 +149,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                             osm_parole_eligibility_date=None,
                             osm_projected_expiration_date=None,
                             osm_mandatory_parole_release_date=None,
+                            osm_bottom_parole_eligibility_date=None,
                         ),
                         UsNvSentenceInputRow(
                             sentence_id=12,
@@ -172,6 +175,9 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                             osm_projected_expiration_date=datetime.date(2026, 1, 9),
                             osm_mandatory_parole_release_date=datetime.date(
                                 2025, 11, 9
+                            ),
+                            osm_bottom_parole_eligibility_date=datetime.date(
+                                2025, 3, 9
                             ),
                         ),
                     ],
@@ -216,6 +222,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
             {
                 "person_id": 1,
@@ -252,6 +259,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -288,6 +296,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                             osm_parole_eligibility_date=None,
                             osm_projected_expiration_date=None,
                             osm_mandatory_parole_release_date=None,
+                            osm_bottom_parole_eligibility_date=None,
                         ),
                         UsNvSentenceInputRow(
                             sentence_id=12,
@@ -312,6 +321,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                             osm_parole_eligibility_date=None,
                             osm_projected_expiration_date=None,
                             osm_mandatory_parole_release_date=None,
+                            osm_bottom_parole_eligibility_date=None,
                         ),
                     ],
                 )
@@ -355,6 +365,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
             {
                 "person_id": 1,
@@ -390,6 +401,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -444,6 +456,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             }
 
         query_rows = [
@@ -504,6 +517,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -557,6 +571,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
             {
                 "person_id": 2,
@@ -592,6 +607,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -630,6 +646,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                             osm_parole_eligibility_date=None,
                             osm_projected_expiration_date=None,
                             osm_mandatory_parole_release_date=None,
+                            osm_bottom_parole_eligibility_date=None,
                         ),
                     ],
                 )
@@ -681,6 +698,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -732,6 +750,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -778,6 +797,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -824,6 +844,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -875,6 +896,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
             {
                 "person_id": 1,
@@ -910,6 +932,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -961,6 +984,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
             {
                 "person_id": 1,
@@ -996,6 +1020,7 @@ class BuildUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 
@@ -1054,6 +1079,7 @@ class ReadUsNvResidentInputsTest(unittest.TestCase):
                 "osm_parole_eligibility_date": None,
                 "osm_projected_expiration_date": None,
                 "osm_mandatory_parole_release_date": None,
+                "osm_bottom_parole_eligibility_date": None,
             },
         ]
 

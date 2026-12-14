@@ -189,6 +189,14 @@ class UsNvSentenceInputRow:
     parole board hasn't done so earlier. Null when OSM has none, or when OSM's MPR
     is after the sentence's PEXD or CEXD, which ingest treats as out of date."""
 
+    osm_bottom_parole_eligibility_date: datetime.date | None = attr.ib(
+        validator=attr_validators.is_opt_date
+    )
+    """The bottom parole eligibility date (BPED) OSM calculated under current law.
+    OSM counts it from an aggregate's RETRO date and the share of the aggregate's
+    min term that must be served first. Null when OSM has none; in NDOC's data
+    only aggregates have one."""
+
 
 @attr.define(frozen=True, kw_only=True)
 class UsNvResidentInputs:

@@ -74,6 +74,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=12,
@@ -98,6 +99,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
                 ),
                 UsNvSentenceInputRow(
                     sentence_id=13,
@@ -122,6 +124,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
                 ),
             ],
         )
@@ -261,6 +264,7 @@ class BuildUsNvResidentsFileTest(unittest.TestCase):
                     osm_parole_eligibility_date=None,
                     osm_projected_expiration_date=None,
                     osm_mandatory_parole_release_date=None,
+                    osm_bottom_parole_eligibility_date=None,
                 ),
             ],
         )

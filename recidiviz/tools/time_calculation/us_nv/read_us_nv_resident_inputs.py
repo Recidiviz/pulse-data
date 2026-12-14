@@ -80,6 +80,7 @@ _OSM_RETRO_DATE_COLUMN = "osm_retro_date"
 _OSM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_parole_eligibility_date"
 _OSM_PROJECTED_EXPIRATION_DATE_COLUMN = "osm_projected_expiration_date"
 _OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN = "osm_mandatory_parole_release_date"
+_OSM_BOTTOM_PAROLE_ELIGIBILITY_DATE_COLUMN = "osm_bottom_parole_eligibility_date"
 
 
 def sentence_inputs_address(*, sandbox_dataset_prefix: str | None) -> BigQueryAddress:
@@ -114,8 +115,9 @@ def us_nv_resident_inputs_query(
 
     OSM's PED, PEXD, and MPR for a sentence come from its latest row in
     normalized_state.state_sentence_length, which holds the dates NDOC's
-    system calculated most recently. Its RETRO date comes from the sentence
-    inputs view's state_specific_inputs.
+    system calculated most recently. Its RETRO date and BPED come from the
+    sentence inputs view's state_specific_inputs, since StateSentenceLength has
+    no field for the BPED.
 
     A sentence's offense description is the description of its own charge in
     sentence_sessions.sentences_and_charges_materialized, which ingest takes
@@ -172,6 +174,10 @@ SELECT
     osm_dates.{_OSM_PAROLE_ELIGIBILITY_DATE_COLUMN},
     osm_dates.{_OSM_PROJECTED_EXPIRATION_DATE_COLUMN},
     osm_dates.{_OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN},
+    CAST(
+        JSON_VALUE(inputs.state_specific_inputs, '$.bottom_parole_eligibility_date')
+            AS DATE
+    ) AS {_OSM_BOTTOM_PAROLE_ELIGIBILITY_DATE_COLUMN},
 FROM {inputs_address.format_address_for_query()} inputs
 LEFT JOIN (
     SELECT
@@ -494,5 +500,8 @@ def _build_sentence_row(row: dict[str, Any]) -> UsNvSentenceInputRow:
         osm_projected_expiration_date=row[_OSM_PROJECTED_EXPIRATION_DATE_COLUMN],
         osm_mandatory_parole_release_date=row[
             _OSM_MANDATORY_PAROLE_RELEASE_DATE_COLUMN
+        ],
+        osm_bottom_parole_eligibility_date=row[
+            _OSM_BOTTOM_PAROLE_ELIGIBILITY_DATE_COLUMN
         ],
     )
