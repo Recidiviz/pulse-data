@@ -308,7 +308,7 @@ def parse_penalty_type(
             return StateIncarcerationIncidentOutcomeType.DISCIPLINARY_LABOR
         if penalty_type == "RESTITUTION":
             return StateIncarcerationIncidentOutcomeType.FINANCIAL_PENALTY
-        if penalty_type == "EARNED RELEASE CREDITS":
+        if penalty_type in ("EARNED RELEASE CREDITS", "PAROLE CLASS III"):
             return StateIncarcerationIncidentOutcomeType.GOOD_TIME_LOSS
         return StateIncarcerationIncidentOutcomeType.INTERNAL_UNKNOWN
     # When the only outcome is a verbal reprimand, there is often no penalty type listed,

@@ -23,6 +23,7 @@ input_columns:
   offense_class: STRING
   major_or_minor: STRING
   decision: STRING
+  CASE_NUM: STRING
 unused_columns: []
 output:
   StatePerson:
@@ -57,6 +58,7 @@ output:
               STATE_VIOLATION_ID: STATE_VIOLATION_ID
               decision: decision
               rule_violation_code: rule_violation_code
+              case_number: CASE_NUM
           is_violent:
             $conditional:
               - $if:
