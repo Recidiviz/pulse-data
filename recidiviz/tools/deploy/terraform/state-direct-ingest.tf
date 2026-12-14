@@ -45,8 +45,8 @@ module "state_direct_ingest_buckets_and_accounts" {
   )
   use_cmek = true
 
-  # Arizona is the first state on the narrow roles.
-  narrow_dataflow_roles = each.key == "US_AZ"
+  # TODO(AUR-483): Re-enable narrow_dataflow_roles for all states, with dataset-level
+  # grants for sandbox datasets.
 }
 
 # Add the CI/CD Cloud Build service account as a MANAGER of every state data
