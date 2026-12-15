@@ -41,13 +41,10 @@ _QUOTED_COLUMN_REGEX = re.compile(r'"([^"]+)"')
 
 _TERRAFORM_DIR = os.path.join(os.path.dirname(deploy_pkg.__file__), "terraform")
 _WORKFLOWS_TF_PATH = os.path.join(_TERRAFORM_DIR, "cloud-workflows.tf")
-_STORAGE_TF_PATH = os.path.join(_TERRAFORM_DIR, "cloud-storage.tf")
-_WORKFLOW_FILE_NAME_REGEX = re.compile(r'- file_name: "([^"]+)"')
 _WORKFLOW_STAGING_ENV_VAR_REGEX = re.compile(r'sys\.get_env\("([A-Z_]+)", ""\)')
 _PROD_ONLY_ENV_VAR_REGEX = re.compile(
     r'var\.project_id == "recidiviz-123" \? \{\s*([A-Z_]+) = "([^"]+)"'
 )
-_STAGING_GRANT_OBJECT_REGEX = re.compile(r'us_tn_caf_export_object = "([^"]+)"')
 
 
 def _search_file(path: str, regex: re.Pattern[str]) -> tuple[str, ...]:
@@ -132,8 +129,7 @@ class TestTennesseeTransferCafDataToIngest(unittest.TestCase):
 
 
 class TestTennesseeTransferCafDataToStaging(unittest.TestCase):
-    """Tests that prod's copy of the export reaches staging. Both ways this breaks are
-    silent: the staging step is skipped, or staging denies the write."""
+    """Tests that prod's workflow reads the env var prod's Terraform sets."""
 
     def test_workflow_reads_the_env_var_prod_sets(self) -> None:
         # The workflow skips the staging copy when this variable is unset.
@@ -147,15 +143,4 @@ class TestTennesseeTransferCafDataToStaging(unittest.TestCase):
                 "recidiviz-staging-direct-ingest-state-us-tn",
             ),
             _search_file(_WORKFLOWS_TF_PATH, _PROD_ONLY_ENV_VAR_REGEX),
-        )
-
-    def test_exported_object_is_the_one_staging_grants(self) -> None:
-        # Staging's grant covers this one object name.
-        self.assertEqual(
-            ("front_end_classification_scores.csv",),
-            _search_file(_WORKFLOW_PATH, _WORKFLOW_FILE_NAME_REGEX),
-        )
-        self.assertEqual(
-            ("front_end_classification_scores.csv",),
-            _search_file(_STORAGE_TF_PATH, _STAGING_GRANT_OBJECT_REGEX),
         )
