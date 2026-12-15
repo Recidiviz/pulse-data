@@ -144,6 +144,7 @@ output:
                   - FAFA-RESEG
                   - FAFA-SEXOF
                   - FAFA-SICKB
+                  - FAFA-SK # MiCase Safekeeper reason; mapped like legacy CTFA-SAREC/FACT-SARET
                   - FAFH-MEDTE
                   - FAFH-SICKB
                   - FAMF-FURCA # no legacy crosswalk found -- true long-tail code, not yet root-caused
@@ -506,6 +507,9 @@ output:
                   - FAFA-SICKB
                   - FAFA-SICKB-T
                   - FAFA-SICKB-P
+                  - FAFA-SK # MiCase Safekeeper reason; mapped like legacy CTFA-SAREC/FACT-SARET
+                  - FAFA-SK-T
+                  - FAFA-SK-P
                   - FAFH-MEDTE
                   - FAFH-MEDTE-T
                   - FAFH-MEDTE-P
@@ -1127,6 +1131,9 @@ output:
                   - FAFA-SICKB
                   - FAFA-SICKB-T
                   - FAFA-SICKB-P
+                  - FAFA-SK # MiCase Safekeeper reason; mapped like legacy CTFA-SAREC/FACT-SARET
+                  - FAFA-SK-T
+                  - FAFA-SK-P
                   - FAFH-MEDTE
                   - FAFH-MEDTE-T
                   - FAFH-MEDTE-P
