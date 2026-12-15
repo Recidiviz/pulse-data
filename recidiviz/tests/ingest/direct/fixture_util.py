@@ -24,6 +24,7 @@ import pandas as pd
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.raw_data.raw_file_configs import DirectIngestRawFileConfig
 from recidiviz.ingest.direct.types.direct_ingest_constants import (
     MATERIALIZATION_TIME_COL_NAME,
@@ -34,6 +35,10 @@ from recidiviz.tests.ingest.direct import direct_ingest_fixtures
 
 FIXTURE_ENCODING = "utf-8"
 DIRECT_INGEST_FIXTURES_ROOT = os.path.dirname(direct_ingest_fixtures.__file__)
+
+# Directory under a state's fixture root holding identity service export
+# table fixtures, one subdirectory per export table.
+IDENTITY_SERVICE_EXPORT_FIXTURE_DIR = "identity_service_export"
 ENUM_PARSING_FIXTURE_SUBDIR = "__enum_parsing_test_fixtures__"
 INGEST_MAPPING_OUTPUT_SUBDIR = "__ingest_mapping_output_fixtures__"
 LEGACY_INTEGRATION_INPUT_SUBDIR = "__legacy_integration_input_fixtures__"
@@ -79,6 +84,23 @@ def fixture_path_for_address(
         state_code.value.lower(),
         address.dataset_id,
         address.table_id,
+        f"{file_name}.csv",
+    )
+
+
+def fixture_path_for_identity_service_export_table(
+    tenant: Tenant, export_table_id: str, file_name: str
+) -> str:
+    """Returns the fixture file path for the identity service export table
+    |export_table_id| and fixture |file_name| (the test characteristic). Each
+    test exercises one region's ingest view, so the tenant's export fixtures
+    live under that region's fixture directory.
+    """
+    return os.path.join(
+        DIRECT_INGEST_FIXTURES_ROOT,
+        tenant.to_region_code(),
+        IDENTITY_SERVICE_EXPORT_FIXTURE_DIR,
+        export_table_id,
         f"{file_name}.csv",
     )
 

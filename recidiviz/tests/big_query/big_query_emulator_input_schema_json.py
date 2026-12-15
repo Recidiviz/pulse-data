@@ -17,12 +17,15 @@
 """
 Generates a JSON file that can be used to seed the emulator with source tables
 """
+import datetime
 import json
 import logging
 import os
-from typing import Any, Literal, Sequence
+from typing import Any, Callable, Literal, Sequence
 
 import attr
+import pandas as pd
+from google.cloud import bigquery
 from google.cloud.bigquery import SchemaField
 from more_itertools import one
 
@@ -127,6 +130,136 @@ class SeededTable:
     """Rows the table is populated with, keyed by column name. Values must already
     be JSON-serializable and typed to match |schema| - the emulator reads them as
     written, with no client-side conversion in between."""
+
+
+def _seeded_boolean_value(cell_value: str) -> bool:
+    """Returns the boolean a BOOLEAN fixture cell encodes, rejecting anything
+    that is not true or false (in any casing) rather than coercing it."""
+    normalized = cell_value.strip().lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise ValueError(f"BOOLEAN fixture cell [{cell_value}] must be true or false.")
+
+
+def _seeded_date_value(cell_value: str) -> str:
+    """Returns a DATE fixture cell unchanged after checking it is an ISO date,
+    so a malformed date fails here rather than inside the emulator."""
+    try:
+        datetime.date.fromisoformat(cell_value)
+    except ValueError as e:
+        raise ValueError(
+            f"DATE fixture cell [{cell_value}] is not an ISO date (YYYY-MM-DD)."
+        ) from e
+    return cell_value
+
+
+# Fixture CSVs are read as strings, but the emulator reads the values in its source
+# table file as written, with no client-side conversion in between. Each BigQuery type
+# a seeded fixture table can use therefore needs a function turning the fixture's
+# string into the JSON value that type implies. These builders cover scalar
+# (non-REPEATED) columns; _seeded_json_value_builder picks the builder for a column,
+# including the REPEATED case. DATETIME is passed through unvalidated because raw
+# data fixtures legitimately write it in several forms the emulator accepts.
+_SEEDED_SCALAR_JSON_VALUE_BUILDERS: dict[str, Callable[[str], Any]] = {
+    bigquery.enums.SqlTypeNames.STRING.value: str,
+    bigquery.enums.SqlTypeNames.DATE.value: _seeded_date_value,
+    bigquery.enums.SqlTypeNames.DATETIME.value: str,
+    bigquery.enums.SqlTypeNames.INTEGER.value: int,
+    bigquery.enums.SqlTypeNames.BOOLEAN.value: _seeded_boolean_value,
+}
+
+
+def csv_cell_for_repeated_string_values(values: Sequence[str]) -> str:
+    """Returns the fixture-CSV encoding of a REPEATED STRING cell: the JSON
+    array form _repeated_string_values parses back, e.g. ["ANN", "MARIE"] or
+    [] for an empty array."""
+    return json.dumps(list(values))
+
+
+def _repeated_string_values(cell_value: str) -> list[str]:
+    """Returns the string values a REPEATED STRING fixture cell encodes. Cells
+    use the JSON array form csv_cell_for_repeated_string_values writes."""
+    try:
+        values = json.loads(cell_value)
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            f"REPEATED STRING fixture cell [{cell_value}] is not valid JSON. "
+            f'Write array cells as JSON arrays of strings, e.g. ["ANN", "MARIE"] '
+            f"or [] for an empty array."
+        ) from e
+    if not isinstance(values, list) or not all(
+        isinstance(value, str) for value in values
+    ):
+        raise ValueError(
+            f"REPEATED STRING fixture cell [{cell_value}] is not a JSON array "
+            f"of strings."
+        )
+    return values
+
+
+def _seeded_json_value_builder(column: SchemaField) -> Callable[[str], Any] | None:
+    """Returns the function turning a fixture cell string into the JSON value
+    |column| implies, or None when the column's type/mode combination has no
+    conversion defined."""
+    if column.mode == "REPEATED":
+        if column.field_type == bigquery.enums.SqlTypeNames.STRING.value:
+            return _repeated_string_values
+        return None
+    return _SEEDED_SCALAR_JSON_VALUE_BUILDERS.get(column.field_type)
+
+
+def _seeded_json_value(
+    builder: Callable[[str], Any], column_name: str, cell_value: str
+) -> Any:
+    """Returns |builder| applied to |cell_value|, naming the column in the error
+    when the cell does not parse as its column's type."""
+    try:
+        return builder(cell_value)
+    except ValueError as e:
+        raise ValueError(
+            f"Fixture cell [{cell_value}] in column [{column_name}] does not "
+            f"parse as the column's BigQuery type."
+        ) from e
+
+
+def build_seeded_rows(
+    *, schema: list[SchemaField], df: pd.DataFrame
+) -> list[dict[str, Any]]:
+    """Returns |df|'s rows with each value converted to the JSON type its column's
+    BigQuery type implies, as SeededTable rows require. Raised errors name the
+    failing column, not the table; callers seeding a specific table should catch
+    and re-raise with the table's name.
+    """
+    value_builders = {}
+    unsupported_columns = set()
+    for column in schema:
+        if (builder := _seeded_json_value_builder(column)) is None:
+            unsupported_columns.add(column.name)
+        else:
+            value_builders[column.name] = builder
+    if unsupported_columns:
+        raise ValueError(
+            f"Cannot seed fixture: columns {sorted(unsupported_columns)} have "
+            f"type/mode combinations that have no JSON conversion defined."
+        )
+    if unknown_columns := set(df.columns) - set(value_builders):
+        raise ValueError(
+            f"Fixture has columns {sorted(unknown_columns)} that are not in its "
+            f"BigQuery schema."
+        )
+    return [
+        {
+            name: (
+                None
+                if value is None
+                else _seeded_json_value(value_builders[name], name, value)
+            )
+            for name, value in row.items()
+        }
+        for row in df.to_dict("records")
+    ]
 
 
 def build_column_from_schema_field(schema_field: SchemaField) -> ColumnJSON:

@@ -29,6 +29,7 @@ from recidiviz.big_query.address_overrides import BigQueryAddressOverrides
 from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_sqlglot_helpers import get_undocumented_ctes
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.common.io.local_file_contents_handle import LocalFileContentsHandle
 from recidiviz.ingest.direct.dataset_config import raw_tables_dataset_for_region
 from recidiviz.ingest.direct.external_id_type_helpers import (
@@ -47,6 +48,9 @@ from recidiviz.persistence.entity.entities_module_context_factory import (
     entities_module_context_for_module,
 )
 from recidiviz.persistence.entity.entity_utils import print_entity_trees
+from recidiviz.source_tables.identity_service_export_names import (
+    identity_service_export_dataset_for_tenant,
+)
 from recidiviz.tests.big_query.big_query_emulator_input_schema_json import SeededTable
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
@@ -59,6 +63,9 @@ from recidiviz.tests.ingest.direct.fixture_util import (
     fixture_path_for_address,
     ingest_mapping_output_fixture_path,
     uses_shared_code_file_fixture,
+)
+from recidiviz.tests.ingest.direct.identity_service_export_table_fixture import (
+    IdentityServiceExportTableFixture,
 )
 from recidiviz.tests.ingest.direct.raw_data_fixture import RawDataFixture
 from recidiviz.tests.ingest.direct.regions.base_ingest_test_cases import (
@@ -89,8 +96,6 @@ def lint_ingest_view_query(
             raw_data_source_instance=DirectIngestInstance.PRIMARY,
             raw_data_datetime_upper_bound=raw_data_datetime_upper_bound,
             parent_address_overrides=None,
-            # TODO(OBT-51958): Add fixture-harness support for identity service
-            # export references.
         )
     )
     check_ingest_view_ctes_are_documented(query, ingest_view, state_code)
@@ -170,9 +175,10 @@ class StateIngestViewAndMappingTestCase(
     # that references that parameter must set it here or in each test.
     raw_data_datetime_upper_bound: datetime.datetime | None = None
 
-    # Dataset prefix holding the empty raw tables test_validate_view_output_schema runs
-    # against, kept separate from any test's own data.
-    EMPTY_RAW_DATA_PREFIX = "empty_raw_data"
+    # Dataset prefix holding the empty raw and export tables
+    # test_validate_view_output_schema runs against, kept separate from any test's own
+    # data.
+    EMPTY_SOURCE_DATA_PREFIX = "empty_source_data"
 
     @classmethod
     @abc.abstractmethod
@@ -199,6 +205,22 @@ class StateIngestViewAndMappingTestCase(
         )
 
     @classmethod
+    def identity_service_export_dataset_id(cls) -> str:
+        """Returns the deployed dataset holding this state's identity service
+        export tables, which the un-overridden query reads."""
+        return identity_service_export_dataset_for_tenant(
+            Tenant.from_state_code(cls.state_code())
+        )
+
+    @classmethod
+    def identity_service_export_dataset_id_for_prefix(cls, prefix: str) -> str:
+        """Returns the dataset holding the identity service export table rows
+        belonging to |prefix| alone."""
+        return BigQueryAddressOverrides.format_sandbox_dataset(
+            prefix, cls.identity_service_export_dataset_id()
+        )
+
+    @classmethod
     def characteristics_under_test(cls) -> list[str]:
         """Returns the characteristic of every ingest view test defined on this class,
         i.e. the `x` of each `test_<view name>__for__<x>` method."""
@@ -210,11 +232,12 @@ class StateIngestViewAndMappingTestCase(
                 and callable(getattr(cls, name))
             }
         )
-        if cls.EMPTY_RAW_DATA_PREFIX in characteristics:
+        if cls.EMPTY_SOURCE_DATA_PREFIX in characteristics:
             raise ValueError(
                 f"Class [{cls.__name__}] has a test for characteristic "
-                f"[{cls.EMPTY_RAW_DATA_PREFIX}], which is reserved for the empty raw "
-                f"data seeded for test_validate_view_output_schema. Rename the test."
+                f"[{cls.EMPTY_SOURCE_DATA_PREFIX}], which is reserved for the empty "
+                f"source tables seeded for test_validate_view_output_schema. Rename "
+                f"the test."
             )
         return characteristics
 
@@ -237,13 +260,24 @@ class StateIngestViewAndMappingTestCase(
         }
 
     @classmethod
+    def _export_table_fixtures(cls) -> list[IdentityServiceExportTableFixture]:
+        """Returns a fixture for each identity service export table this view
+        depends on."""
+        return [
+            IdentityServiceExportTableFixture(
+                Tenant.from_state_code(cls.state_code()), dependency.export_table_id
+            )
+            for dependency in cls.ingest_view_builder().identity_export_table_dependency_configs
+        ]
+
+    @classmethod
     def get_seeded_tables(cls) -> list[SeededTable]:
-        """Returns every raw table every test in this class reads, for the emulator to
-        create and populate as it boots.
+        """Returns every raw and identity service export table every test in this class
+        reads, for the emulator to create and populate as it boots.
 
         Tables whose fixture varies by test are seeded once per test, each into its own
         dataset, and read by way of the address overrides built in
-        raw_data_address_overrides(). Shared code files do not vary, so they are seeded
+        source_table_address_overrides(). Shared code files do not vary, so they are seeded
         once into the region's real raw data dataset and left un-overridden - copying
         them per test would mean seeding the same multi-megabyte fixture several times
         over.
@@ -270,16 +304,42 @@ class StateIngestViewAndMappingTestCase(
         # test_validate_view_output_schema runs the view against empty raw tables.
         seeded_tables.extend(
             fixture.to_empty_seeded_table(
-                dataset_id=cls.raw_data_dataset_id_for_prefix(cls.EMPTY_RAW_DATA_PREFIX)
+                dataset_id=cls.raw_data_dataset_id_for_prefix(
+                    cls.EMPTY_SOURCE_DATA_PREFIX
+                )
             )
             for fixture in per_test_fixtures.values()
+        )
+        # Identity service export tables the view depends on are seeded like
+        # per-test raw fixtures: once per test, each into its own dataset, which
+        # the query reads by way of the dataset override registered in
+        # source_table_address_overrides().
+        export_table_fixtures = cls._export_table_fixtures()
+        seeded_tables.extend(
+            fixture.to_seeded_table(
+                test_identifier=characteristic,
+                dataset_id=cls.identity_service_export_dataset_id_for_prefix(
+                    characteristic
+                ),
+            )
+            for characteristic in cls.characteristics_under_test()
+            for fixture in export_table_fixtures
+        )
+        seeded_tables.extend(
+            fixture.to_empty_seeded_table(
+                dataset_id=cls.identity_service_export_dataset_id_for_prefix(
+                    cls.EMPTY_SOURCE_DATA_PREFIX
+                )
+            )
+            for fixture in export_table_fixtures
         )
         return seeded_tables
 
     @classmethod
-    def raw_data_address_overrides(cls, prefix: str) -> BigQueryAddressOverrides:
-        """Returns overrides pointing the raw tables whose data varies by test at the
-        dataset seeded for |prefix|, so the query reads only that test's data.
+    def source_table_address_overrides(cls, prefix: str) -> BigQueryAddressOverrides:
+        """Returns overrides pointing the source tables whose data varies by test
+        (raw tables and identity service export tables) at the datasets seeded for
+        |prefix|, so the query reads only that test's data.
 
         Shared code files are deliberately left out: they are seeded once, in the real
         raw data dataset, which is where an un-overridden query already looks for them.
@@ -289,6 +349,10 @@ class StateIngestViewAndMappingTestCase(
         for file_tag in cls._fixtures_by_file_tag(shared_code_files=False):
             builder.register_sandbox_override_for_address(
                 BigQueryAddress(dataset_id=raw_data_dataset_id, table_id=file_tag)
+            )
+        if cls._export_table_fixtures():
+            builder.register_sandbox_override_for_entire_dataset(
+                cls.identity_service_export_dataset_id()
             )
         return builder.build()
 
@@ -323,7 +387,7 @@ class StateIngestViewAndMappingTestCase(
 
     def test_validate_view_output_schema(self) -> None:
         """This test runs for all subclasses of StateIngestViewTestCase and enforces:
-        * The view compiles and runs against empty raw data tables
+        * The view compiles and runs against empty raw data and export tables
         * The output schema of the view query matches the column names / types defined
           in the `input_columns` dictionary in this view's ingest mappings YAML file.
         * The output schema of this view query does not have any REPEATED fields (not
@@ -336,8 +400,8 @@ class StateIngestViewAndMappingTestCase(
             query_structure_config=DirectIngestViewQueryBuilder.QueryStructureConfig(
                 raw_data_source_instance=DirectIngestInstance.PRIMARY,
                 raw_data_datetime_upper_bound=UPPER_BOUND_DATETIME_FOR_QUERIES_WITHOUT_RAW_DATA,
-                parent_address_overrides=self.raw_data_address_overrides(
-                    self.EMPTY_RAW_DATA_PREFIX
+                parent_address_overrides=self.source_table_address_overrides(
+                    self.EMPTY_SOURCE_DATA_PREFIX
                 ),
             )
         )
@@ -522,7 +586,7 @@ class StateIngestViewAndMappingTestCase(
             query_structure_config=DirectIngestViewQueryBuilder.QueryStructureConfig(
                 raw_data_source_instance=DirectIngestInstance.PRIMARY,
                 raw_data_datetime_upper_bound=raw_data_datetime_upper_bound,
-                parent_address_overrides=self.raw_data_address_overrides(
+                parent_address_overrides=self.source_table_address_overrides(
                     characteristic
                 ),
             )

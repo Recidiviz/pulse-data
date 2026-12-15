@@ -21,6 +21,7 @@ import os
 import re
 import unittest
 from collections import defaultdict
+from collections.abc import Iterator
 from datetime import datetime
 from types import ModuleType
 from typing import Callable, Dict, List, Optional, Tuple
@@ -108,9 +109,11 @@ from recidiviz.tests.ingest.direct import direct_ingest_fixtures
 from recidiviz.tests.ingest.direct import regions as regions_tests_module
 from recidiviz.tests.ingest.direct.fixture_util import (
     DIRECT_INGEST_FIXTURES_ROOT,
+    IDENTITY_SERVICE_EXPORT_FIXTURE_DIR,
     INGEST_MAPPING_OUTPUT_SUBDIR,
     LEGACY_INTEGRATION_INPUT_SUBDIR,
     fixture_path_for_address,
+    fixture_path_for_identity_service_export_table,
     fixture_path_for_raw_file_config,
     ingest_mapping_output_fixture_path,
 )
@@ -1018,102 +1021,40 @@ def get_all_ingest_tests_for_state(state_code: StateCode) -> IngestViewTestsByNa
     return ingest_view_tests_by_name
 
 
-def get_all_ingest_view_fixtures_for_state(
-    state_code: StateCode,
-) -> tuple[set[str], set[str]]:
-    """Returns all raw data and ingest view result fixtures for a given state."""
-
-    raw_data_fixture_paths = os.walk(
+def fixture_paths_under(state_code: StateCode, fixture_subdir: str) -> set[str]:
+    """Returns all valid fixture file paths under the given subdirectory of the
+    state's fixture directory."""
+    fixture_paths = set()
+    for path, _, file_names in os.walk(
         os.path.join(
-            DIRECT_INGEST_FIXTURES_ROOT,
-            state_code.value.lower(),
-            f"{state_code.value.lower()}_raw_data",
+            DIRECT_INGEST_FIXTURES_ROOT, state_code.value.lower(), fixture_subdir
         )
-    )
-    all_raw_data_fixture_paths = set()
-    for path, _, file_names in raw_data_fixture_paths:
-        for file_name in file_names:
-            fixture_path = os.path.join(path, file_name)
-            if is_valid_code_path(fixture_path):
-                all_raw_data_fixture_paths.add(fixture_path)
-
-    if (
-        not any(all_raw_data_fixture_paths)
-        and state_code not in STATES_WITH_NO_FIXTURES
     ):
-        raise ValueError(
-            f"Did not find any raw data fixtures for state [{state_code.value}]"
-        )
-
-    if any(all_raw_data_fixture_paths) and state_code in STATES_WITH_NO_FIXTURES:
-        raise ValueError(
-            f"Found raw data fixtures for state [{state_code.value}] but it is "
-            f"marked as a state with no fixtures. Please remove the fixtures or remove "
-            f"the state to STATES_WITH_NO_FIXTURES in this file."
-        )
-
-    result_fixture_paths = list(
-        os.walk(
-            os.path.join(
-                DIRECT_INGEST_FIXTURES_ROOT,
-                state_code.value.lower(),
-                f"{state_code.value.lower()}_ingest_view_results",
-            )
-        )
-    )
-
-    ### SETUP: Gather all ingest view results fixtures
-    all_ingest_view_result_fixture_paths = set()
-    for path, _, file_names in result_fixture_paths:
         for file_name in file_names:
-            if file_name in ("__init__.py", f"{PIPELINE_INTEGRATION_TEST_NAME}.csv"):
-                continue
             fixture_path = os.path.join(path, file_name)
             if is_valid_code_path(fixture_path):
-                all_ingest_view_result_fixture_paths.add(fixture_path)
+                fixture_paths.add(fixture_path)
+    return fixture_paths
 
-    return all_raw_data_fixture_paths, all_ingest_view_result_fixture_paths
 
-
-def get_fixtures_used_by_ingest_view_tests(
-    state_code: StateCode,
+def ingest_view_test_cases(
     ingest_view_tests: IngestViewTestsByName,
-) -> tuple[set[str], set[str]]:
-    """Returns the raw data and ingest view results fixtures used by tests in the given state."""
-    used_raw_data_fixture_paths = set()
-    used_ingest_view_result_fixture_paths = set()
-    for ingest_view_test in ingest_view_tests.values():
-        for method in dir(ingest_view_test):
-            if not method.startswith("test_"):
+) -> Iterator[tuple[type[StateIngestViewAndMappingTestCase], str, str]]:
+    """Yields (test class, ingest view name, test characteristic) for every
+    fixture-consuming test method on the given test classes, skipping auxiliary
+    test methods that do not consume fixtures."""
+    for test_class in ingest_view_tests.values():
+        for method in dir(test_class):
+            if (
+                not method.startswith("test_")
+                or method in AUXILIARY_INGEST_UNIT_TEST_NAMES
+            ):
                 continue
-
-            if method in AUXILIARY_INGEST_UNIT_TEST_NAMES:
-                continue
-
             (
-                iv_name,
+                view_name,
                 characteristic,
-            ) = ingest_view_test.get_ingest_view_name_and_characteristic(method)
-
-            result_fixture_path = fixture_path_for_address(
-                state_code,
-                BigQueryAddress(
-                    dataset_id=f"{state_code.value.lower()}_ingest_view_results",
-                    table_id=iv_name,
-                ),
-                characteristic,
-            )
-            view_builder = ingest_view_test.ingest_view_builder()
-            used_ingest_view_result_fixture_paths.add(result_fixture_path)
-            for raw_dep_config in view_builder.raw_table_dependency_configs:
-                used_raw_data_fixture_paths.add(
-                    fixture_path_for_raw_file_config(
-                        state_code,
-                        raw_dep_config.raw_file_config,
-                        characteristic,
-                    )
-                )
-    return used_raw_data_fixture_paths, used_ingest_view_result_fixture_paths
+            ) = test_class.get_ingest_view_name_and_characteristic(method)
+            yield test_class, view_name, characteristic
 
 
 @pytest.mark.parametrize("state_code", get_existing_direct_ingest_states())
@@ -1176,17 +1117,29 @@ def test_ingest_view_and_mapping_structure(state_code: StateCode) -> None:
             "these can now be removed from UNTESTED_INGEST_VIEWS exemption list."
         )
 
-    (
-        used_raw_data_fixture_paths,
-        used_ingest_view_result_fixture_paths,
-    ) = get_fixtures_used_by_ingest_view_tests(state_code, ingest_view_tests)
-
-    (
-        all_raw_data_fixture_paths,
-        all_ingest_view_result_fixture_paths,
-    ) = get_all_ingest_view_fixtures_for_state(state_code)
-
     ### TEST: A raw data fixture exists if and only if there are tests referencing that fixture file.
+    all_raw_data_fixture_paths = fixture_paths_under(
+        state_code, f"{state_code.value.lower()}_raw_data"
+    )
+    if not all_raw_data_fixture_paths and state_code not in STATES_WITH_NO_FIXTURES:
+        raise ValueError(
+            f"Did not find any raw data fixtures for state [{state_code.value}]"
+        )
+    if all_raw_data_fixture_paths and state_code in STATES_WITH_NO_FIXTURES:
+        raise ValueError(
+            f"Found raw data fixtures for state [{state_code.value}] but it is "
+            f"marked as a state with no fixtures. Please remove the fixtures or "
+            f"remove the state from STATES_WITH_NO_FIXTURES in this file."
+        )
+    used_raw_data_fixture_paths = {
+        fixture_path_for_raw_file_config(
+            state_code, raw_dep_config.raw_file_config, characteristic
+        )
+        for test_class, _view_name, characteristic in ingest_view_test_cases(
+            ingest_view_tests
+        )
+        for raw_dep_config in test_class.ingest_view_builder().raw_table_dependency_configs
+    }
     if unused_fixtures := all_raw_data_fixture_paths - used_raw_data_fixture_paths:
         printout = "\n".join(unused_fixtures)
         raise ValueError(
@@ -1196,6 +1149,27 @@ def test_ingest_view_and_mapping_structure(state_code: StateCode) -> None:
         )
 
     ### TEST: An ingest view results fixture exists if and only if there are tests referencing that fixture file.
+    all_ingest_view_result_fixture_paths = {
+        fixture_path
+        for fixture_path in fixture_paths_under(
+            state_code, f"{state_code.value.lower()}_ingest_view_results"
+        )
+        if os.path.basename(fixture_path)
+        not in ("__init__.py", f"{PIPELINE_INTEGRATION_TEST_NAME}.csv")
+    }
+    used_ingest_view_result_fixture_paths = {
+        fixture_path_for_address(
+            state_code,
+            BigQueryAddress(
+                dataset_id=f"{state_code.value.lower()}_ingest_view_results",
+                table_id=view_name,
+            ),
+            characteristic,
+        )
+        for _test_class, view_name, characteristic in ingest_view_test_cases(
+            ingest_view_tests
+        )
+    }
     if (
         unused_fixtures := all_ingest_view_result_fixture_paths
         - used_ingest_view_result_fixture_paths
@@ -1203,39 +1177,43 @@ def test_ingest_view_and_mapping_structure(state_code: StateCode) -> None:
         printout = "\n".join(unused_fixtures)
         raise ValueError(f"Found unused ingest view results fixtures:\n{printout}")
 
-    ### TEST: An ingest mapping fixture exists if and only if there are tests referencing that fixture file
-    all_ingest_mapping_output_fixtures = set()
-    mapping_fixture_paths = os.walk(
-        os.path.join(
-            DIRECT_INGEST_FIXTURES_ROOT,
-            state_code.value.lower(),
-            INGEST_MAPPING_OUTPUT_SUBDIR,
-        )
+    ### TEST: An identity service export fixture exists if and only if there are tests referencing that fixture file.
+    all_identity_service_export_fixture_paths = fixture_paths_under(
+        state_code, IDENTITY_SERVICE_EXPORT_FIXTURE_DIR
     )
-    for path, _, file_names in mapping_fixture_paths:
-        for file_name in file_names:
-            fixture_path = os.path.join(path, file_name)
-            if is_valid_code_path(fixture_path):
-                all_ingest_mapping_output_fixtures.add(fixture_path)
+    used_identity_service_export_fixture_paths = {
+        fixture_path_for_identity_service_export_table(
+            Tenant.from_state_code(state_code),
+            export_dep_config.export_table_id,
+            characteristic,
+        )
+        for test_class, _view_name, characteristic in ingest_view_test_cases(
+            ingest_view_tests
+        )
+        for export_dep_config in test_class.ingest_view_builder().identity_export_table_dependency_configs
+    }
+    if (
+        unused_fixtures := all_identity_service_export_fixture_paths
+        - used_identity_service_export_fixture_paths
+    ):
+        printout = "\n".join(unused_fixtures)
+        raise ValueError(
+            f"Found unused identity service export fixtures:\n{printout}\n"
+            "Either you added fixtures and forgot to write the test, the test is "
+            "in an incorrect location, or these are old fixtures which need to be "
+            "deleted."
+        )
 
-    expected_ingest_mapping_output_fixtures = set()
-    for mapping_test in ingest_view_tests.values():
-        for method in dir(mapping_test):
-            if (
-                not method.startswith("test_")
-                or method in AUXILIARY_INGEST_UNIT_TEST_NAMES
-            ):
-                continue
-            (
-                view_name,
-                characteristic,
-            ) = mapping_test.get_ingest_view_name_and_characteristic(method)
-            expected_ingest_mapping_output_fixtures.add(
-                ingest_mapping_output_fixture_path(
-                    state_code, view_name, characteristic
-                )
-            )
-
+    ### TEST: An ingest mapping fixture exists if and only if there are tests referencing that fixture file
+    all_ingest_mapping_output_fixtures = fixture_paths_under(
+        state_code, INGEST_MAPPING_OUTPUT_SUBDIR
+    )
+    expected_ingest_mapping_output_fixtures = {
+        ingest_mapping_output_fixture_path(state_code, view_name, characteristic)
+        for _test_class, view_name, characteristic in ingest_view_test_cases(
+            ingest_view_tests
+        )
+    }
     if (
         unused_fixtures := all_ingest_mapping_output_fixtures
         - expected_ingest_mapping_output_fixtures

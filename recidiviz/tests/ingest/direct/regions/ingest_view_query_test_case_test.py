@@ -14,16 +14,20 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Tests for StateIngestViewAndMappingTestCase.resolve_raw_data_datetime_upper_bound."""
+"""Tests for StateIngestViewAndMappingTestCase's fixture resolution and
+emulator seeding logic."""
 import datetime
 import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.raw_data.raw_file_configs import DirectIngestRawFileConfig
 from recidiviz.ingest.direct.views.direct_ingest_view_query_builder import (
+    DirectIngestViewIdentityServiceExportTableDependency,
     DirectIngestViewQueryBuilder,
 )
 from recidiviz.tests.ingest.direct import fake_regions as fake_regions_module
@@ -324,4 +328,143 @@ class ResolveRawDataUpperBoundDatetimeTest(unittest.TestCase):
             ).resolve_raw_data_datetime_upper_bound(
                 characteristic="basic", test_raw_data_datetime_upper_bound=None
             ),
+        )
+
+
+class GetSeededTablesWithExportReferencesTest(unittest.TestCase):
+    """Tests that get_seeded_tables() seeds identity service export fixtures
+    alongside raw data fixtures for a view with export references."""
+
+    def setUp(self) -> None:
+        self.temp_dir = self.enterContext(
+            tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+        )
+        self.enterContext(
+            patch(
+                "recidiviz.tests.ingest.direct.raw_data_fixture."
+                "fixture_path_for_raw_file_config",
+                side_effect=self._raw_fixture_path,
+            )
+        )
+        self.enterContext(
+            patch(
+                "recidiviz.tests.ingest.direct.identity_service_export_table_fixture."
+                "fixture_path_for_identity_service_export_table",
+                side_effect=self._export_fixture_path,
+            )
+        )
+        with open(
+            os.path.join(self.temp_dir, "tagBasicData_basic.csv"),
+            "w",
+            encoding="utf-8",
+        ) as f:
+            f.write(
+                "COL1,COL2,COL3,file_id,update_datetime,is_deleted\n"
+                "A100,Main St,Active,1,2025-01-15,False\n"
+            )
+        with open(
+            os.path.join(self.temp_dir, "identities_basic.csv"), "w", encoding="utf-8"
+        ) as f:
+            f.write(
+                "recidiviz_id,created_utc,last_updated_utc,person_type,status,"
+                "merged_into,legacy_person_id,legacy_staff_id\n"
+                "11111111-1111-1111-1111-111111111111,2026-01-01T00:00:00,"
+                "2026-01-02T00:00:00,PERSON,ACTIVE,,123,\n"
+            )
+
+    def _raw_fixture_path(
+        self,
+        _state_code: StateCode,
+        raw_file_config: DirectIngestRawFileConfig,
+        file_name: str,
+    ) -> str:
+        return os.path.join(
+            self.temp_dir, f"{raw_file_config.file_tag}_{file_name}.csv"
+        )
+
+    def _export_fixture_path(
+        self, _tenant: Tenant, export_table_id: str, file_name: str
+    ) -> str:
+        return os.path.join(self.temp_dir, f"{export_table_id}_{file_name}.csv")
+
+    @staticmethod
+    def _test_case_with_export_reference() -> type[StateIngestViewAndMappingTestCase]:
+        """Returns a test case class for a view with an export table reference,
+        with one test for characteristic 'basic'. Defined inside a function so
+        pytest does not collect it and run the emulator tests it inherits.
+        """
+        view_builder = DirectIngestViewQueryBuilder(
+            region="us_xx",
+            ingest_view_name="person_from_export",
+            view_query_template=(
+                "SELECT * FROM identities__identity_export_generated_view"
+            ),
+            region_module=fake_regions_module,
+            identity_export_table_dependency_configs=[
+                DirectIngestViewIdentityServiceExportTableDependency(
+                    export_table_id="identities"
+                )
+            ],
+        )
+
+        class _FakeExportIngestViewTest(StateIngestViewAndMappingTestCase):
+            __test__ = True
+
+            @classmethod
+            def state_code(cls) -> StateCode:
+                return StateCode.US_XX
+
+            @classmethod
+            def ingest_view_builder(cls) -> DirectIngestViewQueryBuilder:
+                return view_builder
+
+            def test_person_from_export__for__basic(self) -> None:
+                pass
+
+        return _FakeExportIngestViewTest
+
+    def test_export_fixtures_are_seeded_per_characteristic_and_empty(self) -> None:
+        """The export table is seeded with the test's fixture rows into the
+        characteristic's own export dataset, and empty into the dataset
+        test_validate_view_output_schema reads."""
+        test_case = self._test_case_with_export_reference()
+        seeded_tables_by_address = {
+            seeded_table.address: seeded_table
+            for seeded_table in test_case.get_seeded_tables()
+        }
+
+        basic_export_table = seeded_tables_by_address[
+            BigQueryAddress(
+                dataset_id="basic_us_xx_identity_service_export", table_id="identities"
+            )
+        ]
+        self.assertEqual(
+            [
+                {
+                    "recidiviz_id": "11111111-1111-1111-1111-111111111111",
+                    "created_utc": "2026-01-01T00:00:00",
+                    "last_updated_utc": "2026-01-02T00:00:00",
+                    "person_type": "PERSON",
+                    "status": "ACTIVE",
+                    "merged_into": None,
+                    "legacy_person_id": 123,
+                    "legacy_staff_id": None,
+                },
+            ],
+            basic_export_table.rows,
+        )
+
+        empty_export_table = seeded_tables_by_address[
+            BigQueryAddress(
+                dataset_id="empty_source_data_us_xx_identity_service_export",
+                table_id="identities",
+            )
+        ]
+        self.assertEqual([], empty_export_table.rows)
+
+    def test_export_dataset_id_for_prefix(self) -> None:
+        test_case = self._test_case_with_export_reference()
+        self.assertEqual(
+            "basic_us_xx_identity_service_export",
+            test_case.identity_service_export_dataset_id_for_prefix("basic"),
         )
