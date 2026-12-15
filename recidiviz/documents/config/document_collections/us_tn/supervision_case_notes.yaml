@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=./../../../store/yaml_schema/schema.json
+launch_env: PRODUCTION
+description: >
+  Case notes from US_TN supervision officers documenting interactions with
+  people on supervision, written in TOMIS (MiCase).
+
+document_descriptor:
+  singular: supervision case note
+  plural: supervision case notes
+
+root_entity_id_type: person_external_id
+
+document_metadata_columns:
+  - name: note_id
+    is_document_primary_key: true
+    field_type: STRING
+    description: The unique identifier for the case note (CASE_NOTE_ID)
+  - name: contact_note_types
+    field_type: STRING
+    description: Comma-separated list of contact note type codes (e.g., IOTH, FCON)
+
+document_generation_query: |
+  WITH
+  -- The newest version of every LOOKUPS row, including codes MiCase has since
+  -- dropped from its export, which older notes still point at. Copy of
+  -- US_TN_LOOKUPS_INCLUDING_REMOVED_CTE, which a YAML query can't import; keep in sync.
+  casenote_type_lookups AS (
+    SELECT LOOKUP_ID, CODE
+    FROM (
+      SELECT LOOKUP_ID, LOOKUP_CATEGORY, CODE
+      FROM `{project_id}.us_tn_raw_data_views.LOOKUPS_all`
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY LOOKUP_ID ORDER BY update_datetime DESC) = 1
+    )
+    WHERE LOOKUP_CATEGORY = 'CASENOTE_TYPE'
+  ),
+  notes AS (
+    SELECT
+      note.CASE_NOTE_ID,
+      LPAD(person.ADC_NUMBER, 8, '0') AS person_external_id,
+      -- XNOTE_TEXT holds the case note text; NOTE_TEXT holds short untyped entries.
+      note.XNOTE_TEXT AS note_text,
+      -- Notes migrated from TOMIS 1.0 (created before the 2026-11-16 go-live) are
+      -- dated by ACTIVITY_OCCURRED, which matches the legacy ContactNoteDateTime;
+      -- MiCase leaves it empty on over half the notes it creates itself.
+      PARSE_DATETIME(
+        '%Y-%m-%d %H:%M:%S',
+        IF(
+          PARSE_DATETIME('%Y-%m-%d %H:%M:%S', COALESCE(note.CREATE_DTM, note.OWNER_DATE)) >= DATETIME '2026-11-16',
+          COALESCE(note.OWNER_DATE, note.CREATE_DTM),
+          COALESCE(note.ACTIVITY_OCCURRED, note.OWNER_DATE, note.CREATE_DTM)
+        )
+      ) AS note_datetime,
+      note.CREATE_USERID,
+      note.OWNER_USERNAME
+    FROM `{project_id}.us_tn_raw_data_up_to_date_views.IN_CASE_NOTE_latest` note
+    JOIN `{project_id}.us_tn_raw_data_up_to_date_views.PERSON_latest` person
+      ON note.PERSON_ID = person.PERSON_ID
+      AND person.ADC_NUMBER IS NOT NULL
+    -- Drops notes MiCase marks as entered in error or inactive. A NULL flag keeps the note.
+    WHERE (note.ENTERED_IN_ERROR IS NULL OR UPPER(note.ENTERED_IN_ERROR) NOT IN ('TRUE', 'Y'))
+      AND (note.ACTIVE IS NULL OR UPPER(note.ACTIVE) NOT IN ('FALSE', 'N'))
+  ),
+  -- MiCase leaves CREATE_USERID empty on some notes it creates. Every OWNER_USERNAME
+  -- login has a single CREATE_USERID on the notes where both are filled in.
+  login_user_ids AS (
+    SELECT OWNER_USERNAME, MIN(CREATE_USERID) AS login_create_userid
+    FROM notes
+    WHERE OWNER_USERNAME IS NOT NULL
+      AND CREATE_USERID IS NOT NULL
+    GROUP BY OWNER_USERNAME
+    HAVING COUNT(DISTINCT CREATE_USERID) = 1
+  ),
+  -- Notes whose author was assigned to a prison or jail on the note date. MiCase has
+  -- no equivalent of the TOMIS 1.0 ContactNoteComment.SupervisionType field, and the
+  -- author's location agrees with its facility (IN, JA) vs. supervision split on
+  -- 98.9% of notes migrated from TOMIS 1.0.
+  facility_authored_notes AS (
+    SELECT DISTINCT notes.CASE_NOTE_ID
+    FROM notes
+    LEFT JOIN login_user_ids
+      USING (OWNER_USERNAME)
+    JOIN `{project_id}.normalized_state.state_staff_external_id` staff_external_id
+      ON staff_external_id.state_code = 'US_TN'
+      AND staff_external_id.id_type = 'US_TN_STAFF_USERID'
+      AND staff_external_id.external_id = COALESCE(notes.CREATE_USERID, login_user_ids.login_create_userid)
+    JOIN `{project_id}.normalized_state.state_staff_location_period` location_period
+      ON location_period.state_code = 'US_TN'
+      AND location_period.staff_id = staff_external_id.staff_id
+      AND DATE(notes.note_datetime) >= location_period.start_date
+      AND (location_period.end_date IS NULL OR DATE(notes.note_datetime) < location_period.end_date)
+    JOIN `{project_id}.reference_views.location_metadata_materialized` location_metadata
+      ON location_metadata.state_code = 'US_TN'
+      AND location_metadata.location_external_id = location_period.location_external_id
+    WHERE location_metadata.location_type IN ('STATE_PRISON', 'COUNTY_JAIL')
+  ),
+  -- A note's types can be in IN_CASE_NOTE_TYPES (one row per type), in
+  -- IN_CASE_NOTE.NOTE_TYPE_ID, or both.
+  note_types AS (
+    SELECT
+      note_type.CASE_NOTE_ID,
+      STRING_AGG(DISTINCT casenote_type_lookups.CODE, ', ' ORDER BY casenote_type_lookups.CODE) AS contact_note_types
+    FROM (
+      SELECT CASE_NOTE_ID, NOTE_TYPE_ID
+      FROM `{project_id}.us_tn_raw_data_up_to_date_views.IN_CASE_NOTE_TYPES_latest`
+      UNION ALL
+      SELECT CASE_NOTE_ID, NOTE_TYPE_ID
+      FROM `{project_id}.us_tn_raw_data_up_to_date_views.IN_CASE_NOTE_latest`
+      WHERE NOTE_TYPE_ID IS NOT NULL
+    ) note_type
+    JOIN casenote_type_lookups
+      ON note_type.NOTE_TYPE_ID = casenote_type_lookups.LOOKUP_ID
+    GROUP BY note_type.CASE_NOTE_ID
+  )
+  SELECT
+    notes.person_external_id,
+    'US_TN_DOC' AS person_external_id_type,
+    notes.CASE_NOTE_ID AS note_id,
+    note_types.contact_note_types,
+    notes.note_text AS document_text,
+    TIMESTAMP(notes.note_datetime) AS document_update_datetime
+  FROM notes
+  LEFT JOIN note_types
+    USING (CASE_NOTE_ID)
+  LEFT JOIN facility_authored_notes
+    USING (CASE_NOTE_ID)
+  WHERE facility_authored_notes.CASE_NOTE_ID IS NULL
+    AND TRIM(notes.note_text) != ''

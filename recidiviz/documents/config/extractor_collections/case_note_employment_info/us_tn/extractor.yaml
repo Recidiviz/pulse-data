@@ -1,0 +1,32 @@
+extractor_collection_name: CASE_NOTE_EMPLOYMENT_INFO
+
+launch_env: LOCAL_ONLY
+
+input_document_collection_name: SUPERVISION_CASE_NOTES
+
+golden_eval:
+  first_order:
+    source_sheet_uri: "https://docs.google.com/spreadsheets/d/15mi5SxXBEQSPeu-62a3wuHhzmrpRQ3repcpgUGDwTzA/edit?gid=2069846316#gid=2069846316"
+    accuracy_thresholds:
+      unit: 1.0
+      sample: 1.0
+
+document_metadata_filter_query_template: |
+  SELECT DISTINCT document_contents_id
+  FROM `{input_document_collection_metadata_address}`
+  WHERE document_contents_id IS NOT NULL
+    AND DATE(document_update_datetime) >= DATE_SUB(CURRENT_DATE('US/Eastern'), INTERVAL 90 DAY)
+    -- Automated check-in logs with fixed coded fields and no officer narrative.
+    AND (
+      contact_note_types IS NULL
+      OR contact_note_types NOT IN (
+        'RCPC',  -- Inbound Call Received - Complete (system-generated)
+        'IOTI',  -- Interactive Offender Tracking inbound call, logged incomplete (system-generated)
+        'WCC'    -- Web Check-in - Complete (system-generated)
+      )
+    )
+
+prompt_vars:
+  state_agency_name: "Tennessee Department of Correction"
+  input_document_orientation: |
+    These are Tennessee TOMIS case notes written by supervision officers.
