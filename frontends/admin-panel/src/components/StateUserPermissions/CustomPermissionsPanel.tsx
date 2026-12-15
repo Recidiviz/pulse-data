@@ -30,6 +30,7 @@ import {
   PSI_PERMISSIONS_LABELS,
   ROUTES_PERMISSIONS_LABELS,
   SAR_PERMISSIONS_LABELS,
+  TIME_CALCULATION_PERMISSIONS_LABELS,
   VITALS_PERMISSIONS_LABELS,
   WORKFLOWS_PERMISSIONS_LABELS,
 } from "../constants";
@@ -251,6 +252,13 @@ export const CustomPermissionsPanel = ({
     <h4>Parole Board Pages:</h4>
     <RoutePermissionList
       labels={PAROLE_PERMISSIONS_LABELS}
+      hidePermissions={hidePermissions}
+      selectedUsers={selectedUsers}
+    />
+
+    <h4>Time Calculation Pages:</h4>
+    <RoutePermissionList
+      labels={TIME_CALCULATION_PERMISSIONS_LABELS}
       hidePermissions={hidePermissions}
       selectedUsers={selectedUsers}
     />

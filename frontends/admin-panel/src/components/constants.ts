@@ -83,6 +83,10 @@ export const PAROLE_PERMISSIONS_LABELS = {
   paroleBoardReportEditing: "Parole Board Report Editing",
 };
 
+export const TIME_CALCULATION_PERMISSIONS_LABELS = {
+  timeCalculation: "Time Calculation",
+};
+
 export const ROUTES_PERMISSIONS_LABELS = {
   ...WORKFLOWS_PERMISSIONS_LABELS,
   ...VITALS_PERMISSIONS_LABELS,
@@ -96,6 +100,7 @@ export const ROUTES_PERMISSIONS_LABELS = {
   ...DIRECTOR_DASHBOARD_PERMISSIONS_LABELS,
   ...LOOKER_EMBED_PERMISSIONS_LABELS,
   ...PAROLE_PERMISSIONS_LABELS,
+  ...TIME_CALCULATION_PERMISSIONS_LABELS,
 } satisfies Record<string, string>;
 
 export const ALLOWED_APPS_LABELS = {
