@@ -22,7 +22,13 @@ from recidiviz.ingest.direct.regions.us_az.ingest_views.view_state_sentence impo
 from recidiviz.ingest.direct.regions.us_mo.ingest_views.view_sentence import (
     VIEW_BUILDER as US_MO_SENTENCE_VIEW_BUILDER,
 )
+from recidiviz.ingest.direct.views.direct_ingest_view_query_builder import (
+    DirectIngestViewIdentityServiceExportTableDependency,
+    DirectIngestViewQueryBuilder,
+)
+from recidiviz.tests.ingest.direct import fake_regions
 from recidiviz.tools.ingest.testing.ingest_fixture_creation.pull_root_entity_filtered_raw_data_for_ingest_view import (
+    build_root_entity_filtered_export_table_queries,
     build_root_entity_filtered_raw_data_queries,
 )
 
@@ -105,5 +111,50 @@ def test_get_raw_data_dependency_subsets() -> None:
         ),
         "LOOKUPS": (
             "SELECT DISTINCT LOOKUPS.* FROM project.dataset.LOOKUPS AS LOOKUPS"
+        ),
+    }
+
+
+def test_get_export_table_dependency_subsets() -> None:
+    """Export table queries read the view's tenant's export dataset, filtered
+    to the recidiviz_ids holding the given external IDs."""
+    view_builder = DirectIngestViewQueryBuilder(
+        region="us_xx",
+        ingest_view_name="person_from_export",
+        view_query_template=(
+            "SELECT * FROM identities__identity_export_generated_view "
+            "JOIN external_ids__identity_export_generated_view "
+            "USING (recidiviz_id)"
+        ),
+        region_module=fake_regions,
+        identity_export_table_dependency_configs=[
+            DirectIngestViewIdentityServiceExportTableDependency(
+                export_table_id="identities"
+            ),
+            DirectIngestViewIdentityServiceExportTableDependency(
+                export_table_id="external_ids"
+            ),
+        ],
+    )
+    queries = build_root_entity_filtered_export_table_queries(
+        view_builder=view_builder,
+        external_id_type="US_XX_ID_TYPE",
+        external_id_values=["12", "345"],
+        project_id="project",
+    )
+    expected_recidiviz_ids_subquery = (
+        "SELECT recidiviz_id FROM project.us_xx_identity_service_export.external_ids "
+        'WHERE id_type = \'US_XX_ID_TYPE\' AND external_id IN ("12", "345")'
+    )
+    assert queries == {
+        "identities": (
+            "SELECT identities.* "
+            "FROM project.us_xx_identity_service_export.identities AS identities "
+            f"WHERE recidiviz_id IN ({expected_recidiviz_ids_subquery})"
+        ),
+        "external_ids": (
+            "SELECT external_ids.* "
+            "FROM project.us_xx_identity_service_export.external_ids AS external_ids "
+            f"WHERE recidiviz_id IN ({expected_recidiviz_ids_subquery})"
         ),
     }

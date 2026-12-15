@@ -31,15 +31,26 @@ from collections import namedtuple
 from queue import Queue
 
 from recidiviz.calculator.query.bq_utils import list_to_query_string
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.raw_data.raw_file_configs import DirectIngestRawFileConfig
 from recidiviz.ingest.direct.views.direct_ingest_view_query_builder import (
     DirectIngestViewQueryBuilder,
     DirectIngestViewRawFileDependency,
 )
+from recidiviz.persistence.database.schema.identity import schema as identity_schema
+from recidiviz.source_tables.identity_service_export_names import (
+    identity_service_export_dataset_for_tenant,
+)
+from recidiviz.utils.types import assert_type
 
 # Used to keep track of JOIN clauses when we search through
 # table relationships.
 TableJoin = namedtuple("TableJoin", ["config", "previous_join"])
+
+_EXTERNAL_ID_COLUMN = assert_type(identity_schema.ExternalId.external_id.name, str)
+_ID_TYPE_COLUMN = assert_type(identity_schema.ExternalId.id_type.name, str)
+_RECIDIVIZ_ID_COLUMN = assert_type(identity_schema.ExternalId.recidiviz_id.name, str)
+_EXTERNAL_IDS_TABLE_ID = assert_type(identity_schema.ExternalId.__tablename__, str)
 
 
 def throw_cant_find_id_msg(file_tag: str, external_id_type: str) -> str:
@@ -163,3 +174,39 @@ def build_root_entity_filtered_raw_data_queries(
                 )
             ).strip()
     return subset_queries
+
+
+def build_root_entity_filtered_export_table_queries(
+    *,
+    view_builder: DirectIngestViewQueryBuilder,
+    external_id_type: str,
+    external_id_values: list[str],
+    project_id: str,
+) -> dict[str, str]:
+    """
+    Returns a dictionary mapping identity service export table ids to queries.
+    Each query is for an export table dependency of the given ingest view,
+    reading the view's tenant's export dataset for rows belonging to the
+    identities that hold the given external IDs. Every export table carries
+    recidiviz_id, so the external_ids table maps the given IDs to recidiviz_ids
+    and each table filters on those.
+    """
+    export_dataset = identity_service_export_dataset_for_tenant(
+        Tenant.from_state_code(view_builder.state_code)
+    )
+    external_id_sql_arr = f"({list_to_query_string(external_id_values, quoted=True)})"
+    recidiviz_ids_subquery = (
+        f"SELECT {_RECIDIVIZ_ID_COLUMN} "
+        f"FROM {project_id}.{export_dataset}.{_EXTERNAL_IDS_TABLE_ID} "
+        f"WHERE {_ID_TYPE_COLUMN} = '{external_id_type}' "
+        f"AND {_EXTERNAL_ID_COLUMN} IN {external_id_sql_arr}"
+    )
+    return {
+        export_dependency.export_table_id: (
+            f"SELECT {export_dependency.export_table_id}.* "
+            f"FROM {project_id}.{export_dataset}."
+            f"{export_dependency.export_table_id} AS {export_dependency.export_table_id} "
+            f"WHERE {_RECIDIVIZ_ID_COLUMN} IN ({recidiviz_ids_subquery})"
+        )
+        for export_dependency in view_builder.identity_export_table_dependency_configs
+    }

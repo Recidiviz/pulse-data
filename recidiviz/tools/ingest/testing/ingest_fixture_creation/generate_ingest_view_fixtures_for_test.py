@@ -15,9 +15,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """
-This script downloads raw data for a given ingest view,
-randomizes or encrypts certain data, and then stores that
-data in CSV files for fixtures.
+This script downloads raw data - and, for ingest views that read them,
+identity service export table data - for a given ingest view, randomizes
+or encrypts certain data, and then stores that data in CSV files for
+fixtures.
 
 Usage:
 python -m recidiviz.tools.ingest.testing.ingest_fixture_creation.generate_ingest_view_fixtures_for_test \
@@ -52,6 +53,7 @@ from tabulate import tabulate
 
 from recidiviz.big_query.big_query_client import BigQueryClientImpl
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct import direct_ingest_regions
 from recidiviz.ingest.direct.dataset_config import raw_tables_dataset_for_region
 from recidiviz.ingest.direct.external_id_type_helpers import (
@@ -71,15 +73,23 @@ from recidiviz.ingest.direct.views.direct_ingest_view_query_builder_collector im
 from recidiviz.pipelines.ingest.ingest_pipeline_type_utils import (
     manifest_compiler_delegate_for_pipeline_type,
 )
-from recidiviz.tests.ingest.direct.fixture_util import fixture_path_for_raw_file_config
+from recidiviz.tests.ingest.direct.fixture_util import (
+    fixture_path_for_identity_service_export_table,
+    fixture_path_for_raw_file_config,
+)
+from recidiviz.tests.ingest.direct.identity_service_export_table_fixture import (
+    IdentityServiceExportTableFixture,
+)
 from recidiviz.tests.ingest.direct.raw_data_fixture import RawDataFixture
 from recidiviz.tools.ingest.testing.ingest_fixture_creation.fixture_pruning import (
     prune_fixture_data,
 )
 from recidiviz.tools.ingest.testing.ingest_fixture_creation.pull_root_entity_filtered_raw_data_for_ingest_view import (
+    build_root_entity_filtered_export_table_queries,
     build_root_entity_filtered_raw_data_queries,
 )
 from recidiviz.tools.ingest.testing.ingest_fixture_creation.randomize_fixture_data import (
+    randomize_export_table_fixture_data,
     randomize_fixture_data,
 )
 from recidiviz.tools.utils.script_helpers import prompt_for_confirmation
@@ -92,7 +102,8 @@ _EMPTY_FIXTURE_MESSAGE = "WRITING EMPTY FIXTURE FILE"
 def _parse_args() -> argparse.Namespace:
     """Reads in command line arguments and validates them."""
     parser = argparse.ArgumentParser(
-        description="Generate raw data fixtures for a given ingest view."
+        description="Generate raw data and identity service export fixtures "
+        "for a given ingest view."
     )
     parser.add_argument(
         "--project_id",
@@ -260,8 +271,9 @@ def _validate_and_preview_file_paths(
     skip_prompts: bool = False,
 ) -> dict[str, str]:
     """
-    Checks if any code files need to be overwritten/skipped and prompts the user to
-    confirm fixture file paths.
+    Checks if any code files need to be overwritten/skipped and prompts the user
+    to confirm the fixture file paths, for raw data and export table fixtures
+    alike.
 
     Returns any fixtures we will skip generating.
     """
@@ -276,10 +288,19 @@ def _validate_and_preview_file_paths(
             files_to_skip[file_tag] = _SKIP_CODE_FILE_MESSAGE
         else:
             file_paths_to_write[file_tag] = file_path
+    export_file_paths_to_write = {
+        export_dependency.export_table_id: fixture_path_for_identity_service_export_table(
+            Tenant.from_state_code(state_code),
+            export_dependency.export_table_id,
+            test_characteristic,
+        )
+        for export_dependency in view_builder.identity_export_table_dependency_configs
+    }
     _grid = tabulate(
         [
-            ["Raw Data Table", "File Path"],
+            ["Source Table", "File Path"],
             *file_paths_to_write.items(),
+            *export_file_paths_to_write.items(),
             *files_to_skip.items(),
         ],
         headers="firstrow",
@@ -327,8 +348,116 @@ def _validate_and_preview_queries(
     return queries
 
 
+def _validate_and_preview_export_table_queries(
+    view_builder: DirectIngestViewQueryBuilder,
+    external_id_type: str,
+    external_id_values: list[str],
+    project_id: str,
+    skip_prompts: bool = False,
+) -> dict[str, str]:
+    """Builds and previews the queries for the identity service export table
+    fixtures. Returns an empty dict without prompting for views with no export
+    table dependencies."""
+    if not view_builder.identity_export_table_dependency_configs:
+        return {}
+    queries = build_root_entity_filtered_export_table_queries(
+        view_builder=view_builder,
+        external_id_type=external_id_type,
+        external_id_values=external_id_values,
+        project_id=project_id,
+    )
+    _grid = tabulate(
+        [
+            ["Export Table", "Query"],
+            *[[table_id, query] for table_id, query in queries.items()],
+        ],
+        headers="firstrow",
+        tablefmt="heavy_grid",
+        maxcolwidths=[30, 100],
+    )
+    _ = prompt_for_confirmation(
+        f"\n\n{_grid}\n\nGenerate identity service export fixtures from these queries?\n",
+        skip_confirmation=skip_prompts,
+    )
+    return queries
+
+
+def _generate_raw_data_fixtures(
+    *,
+    bq_client: BigQueryClientImpl,
+    view_builder: DirectIngestViewQueryBuilder,
+    queries: dict[str, str],
+    test_characteristic: str,
+    skip_pruning: bool,
+    skip_prompts: bool,
+) -> None:
+    """Pulls, randomizes, prunes, and writes a fixture for each raw table
+    dependency of the view, from the already previewed queries."""
+    for (
+        file_tag,
+        dependency,
+    ) in view_builder.raw_table_dependency_configs_by_file_tag.items():
+        print("Processing file tag:", file_tag)
+        query = queries[file_tag]
+        if query == _SKIP_CODE_FILE_MESSAGE:
+            continue
+        fixture = RawDataFixture(dependency.raw_file_config)
+        if query == _EMPTY_FIXTURE_MESSAGE:
+            fixture.write_empty_fixture(test_characteristic)
+            continue
+        query_job = bq_client.run_query_async(
+            query_str=query,
+            use_query_cache=True,
+        )
+        df = query_job.result().to_dataframe()
+        df = randomize_fixture_data(df, dependency.raw_file_config)
+
+        pks = dependency.raw_file_config.primary_key_cols
+        if not pks:
+            if not dependency.is_code_file:
+                prompt_for_confirmation(
+                    f"\n\nThe raw data table {dependency.file_tag} does not have a primary key. "
+                    "This fixture will use ALL columns in the config to drop duplicate rows across file_ids. "
+                    "Are you sure you want to continue?",
+                    skip_confirmation=skip_prompts,
+                )
+            pks = [c.name for c in dependency.raw_file_config.current_columns]
+        if not skip_pruning:
+            df = prune_fixture_data(df, pks)
+        fixture.write_dataframe_into_fixture_file(
+            df,
+            test_characteristic,
+        )
+
+
+def _generate_export_table_fixtures(
+    *,
+    bq_client: BigQueryClientImpl,
+    view_builder: DirectIngestViewQueryBuilder,
+    state_code: StateCode,
+    queries: dict[str, str],
+    test_characteristic: str,
+) -> None:
+    """Pulls, randomizes, and writes a fixture for each export table dependency
+    of the view, from the already previewed queries. Does nothing for views
+    with no export table dependencies."""
+    for export_dependency in view_builder.identity_export_table_dependency_configs:
+        export_table_id = export_dependency.export_table_id
+        print("Processing export table:", export_table_id)
+        query_job = bq_client.run_query_async(
+            query_str=queries[export_table_id],
+            use_query_cache=True,
+        )
+        df = query_job.result().to_dataframe()
+        df = randomize_export_table_fixture_data(df, export_table_id)
+        IdentityServiceExportTableFixture(
+            Tenant.from_state_code(state_code), export_table_id
+        ).write_dataframe_into_fixture_file(df, test_characteristic)
+
+
 def main() -> None:
-    """Generates raw data fixtures from command line arguments."""
+    """Generates raw data and identity service export table fixtures from
+    command line arguments."""
     args = _parse_args()
     if args.files_to_make_empty is not None:
         _ = prompt_for_confirmation(
@@ -344,9 +473,6 @@ def main() -> None:
         ingest_pipeline_type=args.ingest_pipeline_type,
         skip_prompts=args.skip_prompts,
     )
-    dataset = raw_tables_dataset_for_region(
-        args.state_code, DirectIngestInstance.PRIMARY
-    )
     fixtures_to_skip_queries = _validate_and_preview_file_paths(
         args.state_code,
         view_builder,
@@ -357,51 +483,38 @@ def main() -> None:
     if args.files_to_make_empty is not None:
         for file_tag in args.files_to_make_empty:
             fixtures_to_skip_queries[file_tag] = _EMPTY_FIXTURE_MESSAGE
-    queries = _validate_and_preview_queries(
+    raw_queries = _validate_and_preview_queries(
         view_builder,
         args.external_id_type,
         args.external_id_values,
-        dataset,
+        raw_tables_dataset_for_region(args.state_code, DirectIngestInstance.PRIMARY),
         args.project_id,
         fixtures_to_skip_queries,
         skip_prompts=args.skip_prompts,
     )
+    export_queries = _validate_and_preview_export_table_queries(
+        view_builder,
+        args.external_id_type,
+        args.external_id_values,
+        args.project_id,
+        skip_prompts=args.skip_prompts,
+    )
     bq_client = BigQueryClientImpl(args.project_id)
-    for (
-        file_tag,
-        dependency,
-    ) in view_builder.raw_table_dependency_configs_by_file_tag.items():
-        print("Processing file tag:", file_tag)
-        query = queries[file_tag]
-        if query == _SKIP_CODE_FILE_MESSAGE:
-            continue
-        fixture = RawDataFixture(dependency.raw_file_config)
-        if query == _EMPTY_FIXTURE_MESSAGE:
-            fixture.write_empty_fixture(args.test_characteristic)
-        else:
-            query_job = bq_client.run_query_async(
-                query_str=query,
-                use_query_cache=True,
-            )
-            df = query_job.result().to_dataframe()
-            df = randomize_fixture_data(df, dependency.raw_file_config)
-
-            pks = dependency.raw_file_config.primary_key_cols
-            if not pks:
-                if not dependency.is_code_file:
-                    prompt_for_confirmation(
-                        f"\n\nThe raw data table {dependency.file_tag} does not have a primary key. "
-                        "This fixture will use ALL columns in the config to drop duplicate rows across file_ids. "
-                        "Are you sure you want to continue?",
-                        skip_confirmation=args.skip_prompts,
-                    )
-                pks = [c.name for c in dependency.raw_file_config.current_columns]
-            if not args.skip_pruning:
-                df = prune_fixture_data(df, pks)
-            fixture.write_dataframe_into_fixture_file(
-                df,
-                args.test_characteristic,
-            )
+    _generate_raw_data_fixtures(
+        bq_client=bq_client,
+        view_builder=view_builder,
+        queries=raw_queries,
+        test_characteristic=args.test_characteristic,
+        skip_pruning=args.skip_pruning,
+        skip_prompts=args.skip_prompts,
+    )
+    _generate_export_table_fixtures(
+        bq_client=bq_client,
+        view_builder=view_builder,
+        state_code=args.state_code,
+        queries=export_queries,
+        test_characteristic=args.test_characteristic,
+    )
     # TODO(#39686) No longer prompt when encrypted PII is in configs.
     _ = prompt_for_confirmation(
         "\n\nHave you recorded this information in our tracker here? ---> https://go/fixture-pii",

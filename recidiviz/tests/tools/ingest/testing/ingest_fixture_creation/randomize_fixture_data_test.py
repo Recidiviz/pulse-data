@@ -22,14 +22,21 @@ import pandas as pd
 import pytest
 
 from recidiviz.common.constants.states import StateCode
+from recidiviz.common.constants.tenants import Tenant
 from recidiviz.ingest.direct.raw_data.raw_file_configs import (
     DirectIngestRawFileConfig,
     RawTableColumnFieldType,
     RawTableColumnInfo,
 )
+from recidiviz.source_tables.identity_service_export_source_tables import (
+    build_identity_service_export_source_table_collection_for_tenant,
+)
 from recidiviz.tools.ingest.testing.ingest_fixture_creation.randomize_fixture_data import (
+    EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS,
+    ExportColumnRandomizationKind,
     NameType,
     RecidivizFixtureFaker,
+    randomize_export_table_fixture_data,
     randomize_fixture_data,
 )
 
@@ -216,3 +223,136 @@ def test_randomize_fixture_data() -> None:
     ]
     assert df.important.to_list() == ["yiti", "timh", "ieebwfgpo", "epknej", "nos"]
     assert df.numbers.to_list() == [1, 2, 3, 4, 5]
+
+
+def test_randomize_export_table_fixture_data() -> None:
+    """Tests that export table randomization changes exactly the PII columns,
+    deterministically, and leaves bookkeeping columns alone."""
+    # Intentionally prefixing GP / using very old dates so this test does not
+    # leak any real value's randomization.
+    df = pd.DataFrame(
+        {
+            "id": [1, 2],
+            "recidiviz_id": ["GP-1111", "GP-2222"],
+            "surname": ["GP Shellstrop", "GP Mendoza"],
+            "given_name": ["GP Elanor", "GP Jason"],
+            "middle_names": [[], ["GP Peleaz", "GP Tahani"]],
+            "name_suffix": [None, "JR"],
+            "use": ["OFFICIAL", "ALIAS"],
+            "source_type": ["STATE_DATA_SYSTEM", "STATE_DATA_SYSTEM"],
+            "source_product_app": [None, None],
+            "last_updated_utc": ["2026-01-01 00:00:00", "2026-01-01 00:00:00"],
+        }
+    )
+    results = [
+        randomize_export_table_fixture_data(df.copy(), "names") for _ in range(2)
+    ]
+    # Randomization is deterministic across runs.
+    pd.testing.assert_frame_equal(results[0], results[1])
+    result = results[0]
+    assert result.to_dict("list") == {
+        "id": [1, 2],
+        "recidiviz_id": ["EX-5229", "XO-1555"],
+        "surname": ["Knight", "Andrade"],
+        "given_name": ["Shannon", "Jeffrey"],
+        "middle_names": [[], ["Marcus", "Curtis"]],
+        "name_suffix": [None, "TW"],
+        "use": ["OFFICIAL", "ALIAS"],
+        "source_type": ["STATE_DATA_SYSTEM", "STATE_DATA_SYSTEM"],
+        "source_product_app": [None, None],
+        "last_updated_utc": ["2026-01-01 00:00:00", "2026-01-01 00:00:00"],
+    }
+
+    # recidiviz_id randomizes identically in every table, keeping joins intact.
+    dob_df = pd.DataFrame(
+        {
+            "id": [7],
+            "recidiviz_id": ["GP-1111"],
+            "date": ["1482-03-03"],
+            "canonical": [True],
+            "canonical_locked": [False],
+            "source_type": ["STATE_DATA_SYSTEM"],
+            "source_product_app": [None],
+            "last_updated_utc": ["2026-01-01 00:00:00"],
+        }
+    )
+    dob_result = randomize_export_table_fixture_data(dob_df, "dates_of_birth")
+    assert dob_result["recidiviz_id"][0] == result["recidiviz_id"][0] == "EX-5229"
+    assert dob_result["date"][0] == "1483-02-25"
+
+
+def test_randomize_export_table_fixture_data_unknown_table_raises() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"Export table \[not_a_table\] has no column randomization kinds defined",
+    ):
+        randomize_export_table_fixture_data(pd.DataFrame(), "not_a_table")
+
+
+def test_randomize_export_table_fixture_data_column_mismatch_raises() -> None:
+    """A frame whose columns have drifted from the spec must fail loudly rather
+    than silently skipping randomization for the drifted columns."""
+    with pytest.raises(
+        ValueError,
+        match=r"Columns pulled for export table \[emails\] do not match",
+    ):
+        randomize_export_table_fixture_data(
+            pd.DataFrame({"recidiviz_id": ["GP-1111"]}), "emails"
+        )
+
+
+def test_every_export_table_column_has_a_randomization_kind() -> None:
+    """Every column of every export table must be classified in
+    EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS, so a column added to the export
+    cannot flow into a committed fixture unrandomized."""
+    collection = build_identity_service_export_source_table_collection_for_tenant(
+        Tenant.US_XX
+    )
+    schema_columns_by_table_id = {
+        address.table_id: {field.name for field in config.schema_fields}
+        for address, config in collection.source_tables_by_address.items()
+    }
+    assert set(EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS) == set(
+        schema_columns_by_table_id
+    ), (
+        "EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS must have exactly one entry "
+        "per identity service export table."
+    )
+    for table_id, schema_columns in schema_columns_by_table_id.items():
+        spec_columns = set(EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS[table_id])
+        assert spec_columns == schema_columns, (
+            f"EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS must classify exactly the "
+            f"columns of export table [{table_id}]. Missing from the spec: "
+            f"{sorted(schema_columns - spec_columns)}. Not in the schema: "
+            f"{sorted(spec_columns - schema_columns)}."
+        )
+
+
+# Randomization kinds that operate on a whole array cell rather than a scalar.
+_ARRAY_RANDOMIZATION_KINDS = {ExportColumnRandomizationKind.FIRST_NAME_ARRAY}
+
+
+def test_repeated_columns_use_array_randomization_kinds() -> None:
+    """A REPEATED export column holds an array per cell. A scalar randomization
+    kind (including NOT_PII, which skips the column entirely) would stringify
+    the array on the way into the fixture CSV, and the written fixture would
+    fail to seed; array columns must use an array-aware kind, and scalar
+    columns must not."""
+    collection = build_identity_service_export_source_table_collection_for_tenant(
+        Tenant.US_XX
+    )
+    for address, config in collection.source_tables_by_address.items():
+        for field in config.schema_fields:
+            kind = EXPORT_TABLE_COLUMN_RANDOMIZATION_KINDS[address.table_id][field.name]
+            if field.mode == "REPEATED":
+                assert kind in _ARRAY_RANDOMIZATION_KINDS, (
+                    f"REPEATED column [{field.name}] of export table "
+                    f"[{address.table_id}] must use an array-aware "
+                    f"randomization kind, found [{kind}]."
+                )
+            else:
+                assert kind not in _ARRAY_RANDOMIZATION_KINDS, (
+                    f"Scalar column [{field.name}] of export table "
+                    f"[{address.table_id}] must not use the array randomization "
+                    f"kind [{kind}]."
+                )
