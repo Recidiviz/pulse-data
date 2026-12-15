@@ -60,6 +60,8 @@ bandit/**
 docs/**
 # Exclude research directory (which has analytical and ad hoc work)
 recidiviz/research/**
+# Prompt examples that quote case-note text, kept in sync with copy.bara.sky.
+recidiviz/NOT_FOR_PRODUCTION_USE/documents/extraction/config/collections/llm_prompt/case_note_release_address_info/**
 # TODO(CO-662): delete this block when the copy.bara.sky one goes -- these
 # lists are kept in sync. See mirror/copy.bara.sky for whether the eOMIS
 # writeback can be published.
