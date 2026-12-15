@@ -160,7 +160,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     priority    = "900"
     match {
       expr {
-        expression = "request.path.matches(\"/admin/workflows/[a-zA-Z0-9_]+/opportunities/[a-zA-Z0-9_]+/configurations\")"
+        expression = "request.path.matches(\"^/admin/workflows/[a-zA-Z0-9_]+/opportunities/[a-zA-Z0-9_]+/configurations(?:/.*)?$\")"
       }
     }
   }
@@ -171,7 +171,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     priority    = "901"
     match {
       expr {
-        expression = "request.path.matches(\"/admin/outliers/[a-zA-Z_]+/configurations\")"
+        expression = "request.path.matches(\"^/admin/outliers/[a-zA-Z_]+/configurations(?:/.*)?$\")"
       }
     }
   }
@@ -182,7 +182,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     priority    = "902"
     match {
       expr {
-        expression = "request.path.matches(\"/auth/users\")"
+        expression = "request.path.matches(\"^/auth/users(?:/.*)?$\")"
       }
     }
   }
@@ -193,7 +193,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     priority    = "903"
     match {
       expr {
-        expression = "request.path.matches(\"/workflows/webhook/mcp_us_ia_early_discharge_status\")"
+        expression = "request.path.matches(\"^/workflows/webhook/mcp_us_ia_early_discharge_status$\")"
       }
     }
   }
@@ -204,7 +204,7 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     priority    = "904"
     match {
       expr {
-        expression = "request.path.matches(\"workflows/external_request/US_(?:ID|TX)/email_user\") && (request.body.contains('(') || request.body.contains(')'))"
+        expression = "request.path.matches(\"^/workflows/external_request/US_(?:ID|TX)/email_user$\") && (request.body.contains('(') || request.body.contains(')'))"
       }
     }
   }
