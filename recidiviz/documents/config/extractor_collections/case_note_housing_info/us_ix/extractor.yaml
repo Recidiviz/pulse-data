@@ -20,4 +20,16 @@ document_metadata_filter_query_template: |
 prompt_vars:
   state_agency_name: "Idaho Department of Correction"
   input_document_orientation: |
-    These are Idaho ATLAS case notes written by supervision officers.
+    These are Idaho ATLAS case notes, mostly written by supervision officers.
+
+    Some notes are written by facility staff while the person is still
+    incarcerated. A note that starts "Home Plan Investigation sent from
+    <facility> to <district>", where the facility is a prison, work camp, or
+    Community Reentry Center, asks the district to check where the person plans
+    to live after release. The person is in custody at that facility now, so use
+    primary_status=in_custody. The request notes describe a planned residence,
+    not current housing. These rules don't apply when the note is sent from a
+    district office or from Interstate Compact, or when it says the person is
+    on ECRC (Expanded Community Reentry Center, also written XCRC, EXCRC, or
+    EXPCRC), a furlough in which they live at a community residence. In those
+    cases the person is already in the community.
