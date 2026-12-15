@@ -32,6 +32,9 @@ locals {
     # IdentityServiceExportEntrypoint calls the identity service behind IAP.
     "roles/iap.httpsResourceAccessor",
     "roles/monitoring.metricWriter",
+    # MetricExportTimelinessEntrypoint reads the export file age metric back to
+    # tell a newly added export from one whose file has gone missing.
+    "roles/monitoring.viewer",
     "roles/cloudtrace.agent",
     "roles/logging.logWriter",
     # The EOMIS writeback entrypoint lists Cloud Run job executions.
