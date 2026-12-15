@@ -17,12 +17,11 @@
 """Export timeliness monitoring"""
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Iterable, Optional
+from typing import Iterator, Optional
 
 # TODO(python/mypy#10360): Direct imports are used to workaround mypy issue
 import google.cloud.monitoring_v3 as monitoring_v3  # pylint: disable=consider-using-from-import
 from google.cloud.storage import Blob, Client
-from opentelemetry.metrics import CallbackOptions, Observation
 
 from recidiviz.big_query.export.export_query_config import (
     EXPORT_OUTPUT_FORMAT_TYPE_TO_EXTENSION,
@@ -34,7 +33,7 @@ from recidiviz.metrics.export.export_config import (
 )
 from recidiviz.metrics.export.products.product_configs import ProductConfigs
 from recidiviz.monitoring.instruments import get_monitoring_instrument
-from recidiviz.monitoring.keys import AttributeKey, ObservableGaugeInstrumentKey
+from recidiviz.monitoring.keys import AttributeKey, GaugeInstrumentKey
 from recidiviz.monitoring.providers import monitoring_metric_url
 from recidiviz.utils import metadata
 from recidiviz.utils.environment import gcp_only
@@ -71,7 +70,7 @@ def build_blob_recent_reading_query(
 ) -> str:
     return f"""
     fetch global
-      | metric "{monitoring_metric_url(ObservableGaugeInstrumentKey.EXPORT_FILE_AGE)}"
+      | metric "{monitoring_metric_url(GaugeInstrumentKey.EXPORT_FILE_AGE)}"
       | filter eq(resource.project_id, "{metadata.project_id()}")
       | filter metric.{AttributeKey.EXPORT_FILE} = "{blob_uri}"
       | filter val() != {MISSING_FILE_CREATION_TIMESTAMP}
@@ -120,11 +119,13 @@ def produce_export_timeliness_metrics(
     return metrics
 
 
-def get_export_timeliness_metrics(
-    callback_options: CallbackOptions,
-) -> Iterable[Observation]:
-    """Collects file age from the GCS buckets used in exports and creates measurements"""
-    logging.info("Getting export timeliness metrics with options: %s", callback_options)
+def get_export_timeliness_metrics() -> Iterator[tuple[int, dict[str, str]]]:
+    """Yields, for each file a metric export is expected to produce, the file's
+    creation time in seconds since the epoch and the attributes that identify
+    the file. A file that is expected but absent yields
+    MISSING_FILE_CREATION_TIMESTAMP, unless its export was added too recently to
+    have run.
+    """
     product_configs = ProductConfigs.from_file()
 
     storage_client = Client()
@@ -157,11 +158,14 @@ def get_export_timeliness_metrics(
             if region_code:
                 attributes.update({AttributeKey.REGION: region_code})
 
-            yield Observation(value=creation_timestamp, attributes=attributes)
+            yield creation_timestamp, attributes
 
 
 @gcp_only
 def report_export_timeliness_metrics() -> None:
-    """Collects file age from the GCS buckets used in exports and creates measurements"""
-    # Load the instrument
-    get_monitoring_instrument(ObservableGaugeInstrumentKey.EXPORT_FILE_AGE)
+    """Reports the creation time of every file the metric exports are expected
+    to produce. Raises if the files' creation times cannot be collected."""
+    gauge = get_monitoring_instrument(GaugeInstrumentKey.EXPORT_FILE_AGE)
+
+    for creation_timestamp, attributes in get_export_timeliness_metrics():
+        gauge.set(amount=creation_timestamp, attributes=attributes)

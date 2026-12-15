@@ -64,8 +64,6 @@ instruments:
 
   - instrument_key: metric_view_export_manager.export_file_age
     description: The creation timestamp of an exported file
-    callbacks:
-      - recidiviz.monitoring.export_timeliness.get_export_timeliness_metrics
     views:
       - attributes:
           - REGION

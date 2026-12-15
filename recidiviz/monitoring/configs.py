@@ -138,7 +138,7 @@ class ObservableGaugeInstrumentConfig(InstrumentConfig):
         In this case, "Observable" refers to the fact that we are not pushing data to OTL, instead, we register
         callbacks that are periodically called to yield our observations.
 
-    An example of a current use is exporting metric file creation times in `export_timeliness.py`
+    An example of a current use is reporting Composer environment ages in `airflow_monitoring.py`
 
     https://opentelemetry.io/docs/specs/otel/metrics/data-model/#gauge
     """

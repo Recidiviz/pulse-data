@@ -27,7 +27,6 @@ class ObservableGaugeInstrumentKey(InstrumentEnum):
     and use the `LastValueAggregation` by default
     See: https://opentelemetry-python.readthedocs.io/en/latest/sdk/metrics.view.html"""
 
-    EXPORT_FILE_AGE = "metric_view_export_manager.export_file_age"
     AIRFLOW_ENVIRONMENT_AGE = "airflow.environment_age"
 
 
@@ -37,6 +36,7 @@ class GaugeInstrumentKey(InstrumentEnum):
     Unlike ObservableGauge, Gauge is synchronous and does not require callbacks.
     See: https://opentelemetry-python.readthedocs.io/en/latest/sdk/metrics.view.html"""
 
+    EXPORT_FILE_AGE = "metric_view_export_manager.export_file_age"
     SFTP_INGEST_READY_FILE_AGE = "sftp.ingest_ready_files_hours_stale"
 
     # 1 while an ingest enum field currently has an unmapped raw text value, 0

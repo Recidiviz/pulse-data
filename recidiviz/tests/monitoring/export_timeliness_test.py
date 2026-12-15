@@ -21,7 +21,8 @@ from datetime import datetime, timezone
 from unittest.mock import PropertyMock, patch
 
 import mock
-from opentelemetry.metrics import CallbackOptions, Observation
+from google.api_core.exceptions import PermissionDenied
+from opentelemetry.sdk.metrics.export import Gauge
 
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.metrics.export.export_config import (
@@ -38,11 +39,13 @@ from recidiviz.monitoring.export_timeliness import (
     build_blob_recent_reading_query,
     generate_expected_file_uris,
     get_export_timeliness_metrics,
+    report_export_timeliness_metrics,
     seconds_since_epoch,
 )
-from recidiviz.monitoring.keys import AttributeKey
+from recidiviz.monitoring.keys import AttributeKey, GaugeInstrumentKey
 from recidiviz.tests.big_query.big_query_view_test_utils import MINIMAL_SCHEMA
 from recidiviz.tests.utils.monitoring_test_utils import OTLMock
+from recidiviz.utils.types import assert_type
 
 product_configs_fixture = ProductConfigs(
     products=[
@@ -121,6 +124,11 @@ class TestExportTimeliness(unittest.TestCase):
         self.project_id_patcher = patch("recidiviz.utils.metadata.project_id")
         self.project_id_patcher.start().return_value = "test-project"
 
+        self.in_gcp_patcher = patch(
+            "recidiviz.utils.environment.in_gcp", return_value=True
+        )
+        self.in_gcp_patcher.start()
+
         self.otl_mock = OTLMock()
         self.otl_mock.set_up()
 
@@ -151,6 +159,7 @@ class TestExportTimeliness(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.project_id_patcher.stop()
+        self.in_gcp_patcher.stop()
         self.client_patcher.stop()
         self.gcs_patcher.stop()
         self.products_patcher.stop()
@@ -173,24 +182,70 @@ class TestExportTimeliness(unittest.TestCase):
         self.assertEqual(seconds_since_epoch(UTC_EPOCH.replace(second=3)), 3)
 
     def test_get_export_timeliness_metrics(self) -> None:
-        results = list(get_export_timeliness_metrics(CallbackOptions()))
+        results = list(get_export_timeliness_metrics())
 
         self.assertCountEqual(
             results,
             [
-                Observation(
-                    value=86400,
-                    attributes={
+                (
+                    86400,
+                    {
                         AttributeKey.METRIC_VIEW_EXPORT_NAME: TEST_EXPORT_CONFIG.export_name,
                         AttributeKey.EXPORT_FILE: blob_uris["test_view"],
                     },
                 ),
-                Observation(
-                    value=MISSING_FILE_CREATION_TIMESTAMP,
-                    attributes={
+                (
+                    MISSING_FILE_CREATION_TIMESTAMP,
+                    {
                         AttributeKey.METRIC_VIEW_EXPORT_NAME: TEST_EXPORT_CONFIG.export_name,
                         AttributeKey.EXPORT_FILE: blob_uris["other_test_view"],
                     },
                 ),
             ],
         )
+
+    def test_report_export_timeliness_metrics_sets_gauge_for_each_file(self) -> None:
+        report_export_timeliness_metrics()
+
+        gauge_data = assert_type(
+            self.otl_mock.get_metric_data(GaugeInstrumentKey.EXPORT_FILE_AGE), Gauge
+        )
+        self.assertCountEqual(
+            [
+                (data_point.value, data_point.attributes)
+                for data_point in gauge_data.data_points
+            ],
+            [
+                (
+                    86400,
+                    {
+                        "metric_view_export_name": "TEST_EXPORT",
+                        "export_file": "gs://test-project-test-export/test_view.json",
+                    },
+                ),
+                (
+                    0,
+                    {
+                        "metric_view_export_name": "TEST_EXPORT",
+                        "export_file": "gs://test-project-test-export/other_test_view.json",
+                    },
+                ),
+            ],
+        )
+
+    def test_report_export_timeliness_metrics_raises_when_metric_read_is_denied(
+        self,
+    ) -> None:
+        """A failure to collect file ages must fail the entrypoint, so the
+        Airflow task fails instead of silently reporting only some files."""
+
+        def raise_permission_denied(request: mock.Mock) -> None:
+            raise PermissionDenied("Permission denied (or the resource may not exist).")
+
+        with patch("google.cloud.monitoring_v3.QueryServiceClient") as query_client_cls:
+            query_client_cls.return_value.query_time_series = raise_permission_denied
+            with self.assertRaisesRegex(
+                PermissionDenied,
+                r"^403 Permission denied \(or the resource may not exist\)\.$",
+            ):
+                report_export_timeliness_metrics()
