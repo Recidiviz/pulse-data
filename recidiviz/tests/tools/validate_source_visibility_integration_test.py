@@ -24,8 +24,10 @@ This is the inverse of how most code visibility enforcement works, where a modul
 would define what other modules can depend on it. In the future it may be useful to
 move to that model.
 
-Note, this currently only deals with recidiviz source, it does not check external
-package dependencies and whether they should be allowed. This could be a
+Every entrypoint that is not marked is_test_entrypoint is also checked for imports
+of external packages that the project's production dependencies do not install, since
+the deployed app image installs no extras. Apart from that, this does not check which
+external packages an entrypoint should be allowed to use. This could be a
 potential extension, but would be easiest if we used a dependency analysis tool
 that allowed us to limit to only the first layer of external packages, and omit
 any packages that those packages depend on.
@@ -163,6 +165,10 @@ def test_pipeline_dependencies() -> None:
         validate_dependencies_for_entrypoint(
             pipeline.__name__,
             valid_module_prefixes=make_module_matcher(valid_prefixes),
+            # Pipelines run in the image built from
+            # recidiviz/pipelines/Dockerfile.pipelines, which installs apache-beam
+            # itself.
+            allowed_non_production_packages={"apache-beam"},
         )
 
 
@@ -208,6 +214,9 @@ def test_calculation_dag_dependencies() -> None:
     validate_dependencies_for_entrypoint(
         "recidiviz.airflow.dags.calculation_dag",
         valid_module_prefixes=make_module_matcher(VALID_CALCULATION_DAG_PREFIXES),
+        # DAGs run in Cloud Composer, whose image ships apache-beam.
+        # recidiviz/airflow/pyproject.toml pins the version that image provides.
+        allowed_non_production_packages={"apache-beam"},
     )
 
 
@@ -228,6 +237,7 @@ def test_calculation_dag_test_dependencies() -> None:
                 *VALID_CALCULATION_DAG_PREFIXES,
             }
         ),
+        is_test_entrypoint=True,
     )
 
 
@@ -348,6 +358,7 @@ def test_raw_data_import_dag_test_dependencies() -> None:
                 *VALID_RAW_DATA_IMPORT_DAG_PREFIXES,
             }
         ),
+        is_test_entrypoint=True,
     )
 
 
@@ -467,6 +478,7 @@ def test_monitoring_dag_test_dependencies() -> None:
                 *VALID_MONITORING_DAG_PREFIXES,
             }
         ),
+        is_test_entrypoint=True,
     )
 
 
@@ -521,6 +533,7 @@ def test_sftp_dag_test_dependencies() -> None:
                 "recidiviz.tests.test_setup_utils",
             }
         ),
+        is_test_entrypoint=True,
     )
 
 
@@ -574,6 +587,9 @@ def test_cloud_function_ingest_filename_normalization_dependencies() -> None:
                 "recidiviz.ingest.direct.types.direct_ingest_instance",
             }
         ),
+        # Cloud functions install py7zr from
+        # recidiviz/cloud_functions/requirements.txt.
+        allowed_non_production_packages={"py7zr"},
     )
 
 
@@ -679,6 +695,9 @@ def test_justice_counts_server_dependencies() -> None:
                 "recidiviz.monitoring",
             }
         ),
+        # Only imported inside initialize_flask_server_debugger, which the server
+        # calls only when in_development().
+        allowed_non_production_packages={"debugpy"},
     )
 
 

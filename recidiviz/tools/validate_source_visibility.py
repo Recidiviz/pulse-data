@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Verifies that code only depends on modules that are visible to it.
+"""Verifies that code only depends on modules that are visible to it, and that
+production code does not import packages that production does not install.
 
 The per-entrypoint allowlists that use these helpers live in
 recidiviz/tests/tools/validate_source_visibility_integration_test.py:
@@ -31,8 +32,13 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 import attr
 import pygtrie
+from packaging.utils import canonicalize_name
 
 from recidiviz.tools.file_dependencies import Callsite, EntrypointDependencies
+from recidiviz.tools.production_package_dependencies import (
+    installed_package_names_for_module,
+    production_package_names,
+)
 
 
 def make_module_matcher(modules: Iterable[str]) -> pygtrie.PrefixSet:
@@ -71,10 +77,22 @@ class DependencyAnalysisResult:
     invalid_modules: Dict[str, List[Tuple[str, Callsite]]] = attr.ib()
     # Allowed prefixes that no actual dependency relied on.
     unused_valid_module_prefixes: Set[str] = attr.ib()
+    # Imported packages that the project's production dependencies do not install
+    # and that the entrypoint is not allowed to use, each mapped to a sample call
+    # chain showing how the entrypoint reaches it.
+    invalid_non_production_packages: dict[str, list[tuple[str, Callsite]]] = attr.ib()
+    # Packages the entrypoint is allowed to use that it does not import or that the
+    # project's production dependencies install.
+    unused_allowed_non_production_packages: set[str] = attr.ib()
 
     @property
     def is_valid(self) -> bool:
-        return not self.invalid_modules and not self.unused_valid_module_prefixes
+        return (
+            not self.invalid_modules
+            and not self.unused_valid_module_prefixes
+            and not self.invalid_non_production_packages
+            and not self.unused_allowed_non_production_packages
+        )
 
     def format_error_message(self) -> str:
         """Returns a description of every way this entrypoint failed validation, along
@@ -87,7 +105,7 @@ class DependencyAnalysisResult:
 
         sections = [
             f"Entrypoint [{self.entrypoint_module}] does not match the module "
-            f"prefixes it is allowed to depend on."
+            f"prefixes and packages it is allowed to depend on."
         ]
 
         if self.invalid_modules:
@@ -116,19 +134,93 @@ class DependencyAnalysisResult:
                 lines.append(f"\t{dependency}")
             sections.append("\n".join(lines))
 
+        if self.invalid_non_production_packages:
+            lines = [
+                f"Found [{len(self.invalid_non_production_packages)}] packages "
+                f"imported by [{self.entrypoint_module}] that the project's "
+                f"production dependencies do not install, so the import fails "
+                f"anywhere that installs no extras, such as the deployed app image. "
+                f"Either remove the import or add the package to the production "
+                f"dependencies in pyproject.toml and run `uv lock`. If this "
+                f"entrypoint deploys to an environment that installs the package "
+                f"some other way, or the import can never run in production, add "
+                f"the package to allowed_non_production_packages instead:"
+            ]
+            for package, call_chain in sorted(
+                self.invalid_non_production_packages.items()
+            ):
+                lines.append(f"\t{package}")
+                for caller, callsite in call_chain:
+                    lines.append(
+                        f"\t\t{caller} "
+                        f"({callsite.filepath}:{callsite.lineno}:{callsite.col_offset})"
+                    )
+            sections.append("\n".join(lines))
+
+        if self.unused_allowed_non_production_packages:
+            lines = [
+                f"Found [{len(self.unused_allowed_non_production_packages)}] "
+                f"packages allowed for [{self.entrypoint_module}] that it either "
+                f"does not import or that the project's production dependencies "
+                f"install. Remove them from allowed_non_production_packages:"
+            ]
+            for package in sorted(self.unused_allowed_non_production_packages):
+                lines.append(f"\t{package}")
+            sections.append("\n".join(lines))
+
         return "\n\n".join(sections)
+
+
+def _imported_non_production_packages(
+    dependencies: EntrypointDependencies, production_packages: frozenset[str]
+) -> dict[str, list[tuple[str, Callsite]]]:
+    """Returns the canonicalized name of every installed package that the given
+    dependencies import and that is not one of the given production packages, each
+    mapped to a sample call chain showing how the entrypoint reaches it."""
+    imported_non_production_packages: dict[str, list[tuple[str, Callsite]]] = {}
+    for package_module, callers in dependencies.package_modules.items():
+        providing_packages = installed_package_names_for_module(package_module)
+        # A module that no installed package provides is either in the standard
+        # library or installed only in the entrypoint's own environment (as airflow
+        # is for DAGs), so there is no package to check.
+        if not providing_packages:
+            continue
+        # A module that a production package also provides is importable in
+        # production.
+        if not providing_packages.isdisjoint(production_packages):
+            continue
+        caller, callsites = next(iter(callers.items()))
+        call_chain = [
+            (caller, callsites[0])
+        ] + dependencies.sample_call_chain_for_module(caller)
+        for providing_package in providing_packages:
+            imported_non_production_packages.setdefault(providing_package, call_chain)
+    return imported_non_production_packages
 
 
 def get_invalid_dependencies_for_entrypoint(
     entrypoint_module: str,
     valid_module_prefixes: pygtrie.PrefixSet,
     explicitly_invalid_package_dependencies: Optional[List[str]] = None,
+    *,
+    is_test_entrypoint: bool,
+    production_packages: frozenset[str],
+    allowed_non_production_packages: frozenset[str],
 ) -> DependencyAnalysisResult:
-    """Gets the transitive dependencies for the entrypoints and checks their validity.
+    """Gets the transitive dependencies for the entrypoint and checks their validity.
 
-    Returns two elements. The first is a dictionary of invalid dependency names to the
-    call chain that includes them. The second is a list of dependency prefixes that
-    were explicitly allowed but that no actual dependencies relied on.
+    Args:
+        entrypoint_module: The module whose transitive dependencies to check.
+        valid_module_prefixes: The recidiviz module prefixes the entrypoint may
+            depend on.
+        explicitly_invalid_package_dependencies: Import names of external packages
+            the entrypoint must not import.
+        is_test_entrypoint: Whether the entrypoint only ever runs where the dev
+            extra is installed, in which case it may import any package.
+        production_packages: Canonicalized names of the packages that the project's
+            production dependencies install.
+        allowed_non_production_packages: Canonicalized names of the packages outside
+            production_packages that the entrypoint may import anyway.
     """
     dependencies = EntrypointDependencies().add_dependencies_for_entrypoint(
         entrypoint_module
@@ -198,10 +290,24 @@ def get_invalid_dependencies_for_entrypoint(
 
     unused_valid = valid_module_prefixes - valid_dependencies
 
+    imported_non_production_packages = (
+        {}
+        if is_test_entrypoint
+        else _imported_non_production_packages(dependencies, production_packages)
+    )
+
     return DependencyAnalysisResult(
         entrypoint_module=entrypoint_module,
         invalid_modules=invalid_dependencies,
         unused_valid_module_prefixes={"".join(entry) for entry in unused_valid},
+        invalid_non_production_packages={
+            package: call_chain
+            for package, call_chain in imported_non_production_packages.items()
+            if package not in allowed_non_production_packages
+        },
+        unused_allowed_non_production_packages=set(
+            allowed_non_production_packages - imported_non_production_packages.keys()
+        ),
     )
 
 
@@ -216,11 +322,44 @@ def validate_dependencies_for_entrypoint(
     entrypoint_module: str,
     valid_module_prefixes: pygtrie.PrefixSet,
     explicitly_invalid_package_dependencies: Optional[List[str]] = None,
+    *,
+    is_test_entrypoint: bool = False,
+    allowed_non_production_packages: set[str] | None = None,
 ) -> None:
     """Analyzes the transitive dependencies of the given entrypoint, raising an
     InvalidSourceVisibilityError describing every failure if they do not exactly match
-    the set of modules the entrypoint is allowed to depend on.
+    the set of modules and packages the entrypoint is allowed to depend on.
+
+    Args:
+        entrypoint_module: The module whose transitive dependencies to check.
+        valid_module_prefixes: The recidiviz module prefixes the entrypoint may
+            depend on.
+        explicitly_invalid_package_dependencies: Import names of external packages
+            the entrypoint must not import.
+        is_test_entrypoint: Whether the entrypoint only ever runs where the dev extra
+            is installed. A test entrypoint may import any package; every other
+            entrypoint may only import packages that the project's production
+            dependencies install.
+        allowed_non_production_packages: Canonicalized names (e.g. apache-beam, not
+            apache_beam) of packages outside the project's production dependencies
+            that a production entrypoint may import anyway, because its deployment
+            environment installs them some other way or because the import never
+            runs in production.
     """
+    if is_test_entrypoint and allowed_non_production_packages:
+        raise ValueError(
+            f"Invalid configuration: test entrypoint [{entrypoint_module}] may "
+            f"import any package, so it cannot set allowed_non_production_packages "
+            f"{sorted(allowed_non_production_packages)}."
+        )
+    for package in sorted(allowed_non_production_packages or ()):
+        if package != canonicalize_name(package):
+            raise ValueError(
+                f"Invalid configuration: allowed_non_production_packages entry "
+                f"[{package}] for [{entrypoint_module}] must be the canonical "
+                f"package name [{canonicalize_name(package)}], not an import name."
+            )
+
     # Check if any of the valid_module_prefixes match disallowed modules
     for disallowed_prefix in DISALLOWED_MODULE_PREFIXES:
         if any(
@@ -236,6 +375,11 @@ def validate_dependencies_for_entrypoint(
         entrypoint_module,
         valid_module_prefixes=valid_module_prefixes,
         explicitly_invalid_package_dependencies=explicitly_invalid_package_dependencies,
+        is_test_entrypoint=is_test_entrypoint,
+        production_packages=production_package_names(),
+        allowed_non_production_packages=frozenset(
+            allowed_non_production_packages or ()
+        ),
     )
 
     if not dependency_result.is_valid:

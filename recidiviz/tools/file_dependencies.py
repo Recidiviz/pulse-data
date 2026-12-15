@@ -73,6 +73,10 @@ class EntrypointDependencies:
     # External packages relied upon by added entrypoints, and the set of direct callers
     # that import that module (edges of our graph) and where they import them.
     packages: Dict[str, Dict[str, List[Callsite]]] = attr.ib(factory=dict)
+    # Fully qualified names imported from external packages by added entrypoints (e.g.
+    # google.cloud.bigquery.Client, where packages records only google), and the set
+    # of direct callers that import that name and where they import it.
+    package_modules: dict[str, dict[str, list[Callsite]]] = attr.ib(factory=dict)
 
     def sample_call_chain_for_module(self, module: str) -> List[Tuple[str, Callsite]]:
         chain = []
@@ -90,6 +94,8 @@ class EntrypointDependencies:
     def add_dependencies_for_entrypoint(
         self, entrypoint: str
     ) -> "EntrypointDependencies":
+        """Adds the given entrypoint module and everything it transitively imports to
+        this dependency graph, then returns the graph."""
         if entrypoint in self.modules:
             return self
 
@@ -97,7 +103,11 @@ class EntrypointDependencies:
         to_visit = deque([entrypoint])
         while to_visit:
             module_to_visit = to_visit.pop()
-            module_deps, package_deps = _get_direct_dependencies(module_to_visit)
+            (
+                module_deps,
+                package_deps,
+                package_module_deps,
+            ) = _get_direct_dependencies(module_to_visit)
 
             for module_dep, callsites in module_deps.items():
                 if module_dep not in self.modules:
@@ -110,6 +120,10 @@ class EntrypointDependencies:
                     self.packages[package_dep] = {module_to_visit: callsites}
                 else:
                     self.packages[package_dep][module_to_visit] = callsites
+            for package_module_dep, callsites in package_module_deps.items():
+                self.package_modules.setdefault(package_module_dep, {})[
+                    module_to_visit
+                ] = callsites
 
         return self
 
@@ -214,15 +228,21 @@ def _collect_modules_for_dynamic_collection(
 
 def _get_direct_dependencies(
     module: str,
-) -> Tuple[Dict[str, List[Callsite]], Dict[str, List[Callsite]]]:
+) -> tuple[
+    dict[str, list[Callsite]], dict[str, list[Callsite]], dict[str, list[Callsite]]
+]:
     """
     Returns a set of all modules that the initial module depends on.
 
     Includes any module or package that is imported directly by this module, as well as
     the parent package of this module (if there is one).
+
+    The third element holds the fully qualified form of every name imported from an
+    external package, where the second holds only the package.
     """
     module_dependencies: DefaultDict[str, List[Callsite]] = defaultdict(list)
     package_dependencies: DefaultDict[str, List[Callsite]] = defaultdict(list)
+    package_module_dependencies: defaultdict[str, list[Callsite]] = defaultdict(list)
 
     filepath = convert_recidiviz_module_to_filepath(module)
 
@@ -278,6 +298,10 @@ def _get_direct_dependencies(
                     module_dependencies[node.module].append(callsite)
             else:
                 package_dependencies[node.module.split(".")[0]].append(callsite)
+                for name in node.names:
+                    package_module_dependencies[f"{node.module}.{name.name}"].append(
+                        callsite
+                    )
         if isinstance(node, ast.Import):
             callsite = Callsite(
                 filepath=filepath, lineno=node.lineno, col_offset=node.col_offset
@@ -288,13 +312,14 @@ def _get_direct_dependencies(
                     module_dependencies[name.name].append(callsite)
                 else:
                     package_dependencies[name.name].append(callsite)
+                    package_module_dependencies[name.name].append(callsite)
 
     if len(module_dependencies) != len(set(module_dependencies)):
         raise ValueError(f"Duplicate imports in '{module}': {module_dependencies}")
     if len(package_dependencies) != len(set(package_dependencies)):
         raise ValueError(f"Duplicate imports in '{module}': {package_dependencies}")
 
-    return module_dependencies, package_dependencies
+    return module_dependencies, package_dependencies, package_module_dependencies
 
 
 def parent_package(module: str) -> Optional[str]:
