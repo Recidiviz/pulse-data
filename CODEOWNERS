@@ -70,3 +70,8 @@ recidiviz/tools/deploy/** @Recidiviz/infra-review
 recidiviz/monitoring/** @Recidiviz/infra-review
 recidiviz/tests/tools/deploy/** @Recidiviz/infra-review
 recidiviz/tests/monitoring/** @Recidiviz/infra-review
+
+# Public mirror. Copybara decides which files reach the public pulse-data repo, so an exclude
+# that is dropped or narrowed can publish state data. Kept last so it overrides the .github rules above.
+/mirror/** @phenggeler @ohaibbq @BOGLE1 @colincadams @matthewroot @jessex
+/.github/workflows/copybara.yml @phenggeler @ohaibbq @BOGLE1 @colincadams @matthewroot @jessex
