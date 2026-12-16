@@ -45,7 +45,7 @@ from a second release, and the other period that starts 2026-07-15 keeps T impos
 """
 from recidiviz.calculator.query.bq_utils import nonnull_end_date_clause
 from recidiviz.calculator.query.state.views.analyst_data.us_tx.us_tx_special_condition_votes_preprocessed import (
-    ELECTRONIC_MONITORING_SPECIAL_CONDITION_CODE,
+    SPECIAL_CONDITION_T_CODE,
 )
 from recidiviz.common.constants.states import StateCode
 from recidiviz.ingest.views.dataset_config import NORMALIZED_STATE_DATASET
@@ -68,7 +68,7 @@ WITH supervision_periods AS (
         person_id,
         start_date,
         termination_date,
-        {us_tx_has_special_condition_clause(ELECTRONIC_MONITORING_SPECIAL_CONDITION_CODE)} AS has_electronic_monitoring_condition,
+        {us_tx_has_special_condition_clause(SPECIAL_CONDITION_T_CODE)} AS has_electronic_monitoring_condition,
     FROM `{{project_id}}.{{normalized_state_dataset}}.state_supervision_period`
     WHERE state_code = 'US_TX'
 ),

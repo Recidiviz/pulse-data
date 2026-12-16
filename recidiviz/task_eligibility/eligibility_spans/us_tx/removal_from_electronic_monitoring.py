@@ -73,7 +73,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         reasons_date_field="eligible_date",
         interval_length=30,
         interval_date_part=BigQueryDateInterval.DAY,
-        description="Within 30 days of having special condition T for 60 days",
+        description="Within 30 days of having special condition T for 60 uninterrupted days",
     ),
 )
 
