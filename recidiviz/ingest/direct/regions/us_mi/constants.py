@@ -57,10 +57,10 @@ COMS_MIGRATION_DATE = date(2023, 8, 14)
 # classifying residents under the 2026 policy. Keys are the COMS facility names, which
 # is what COMS_Housing.Facility and incarceration period facility hold.
 CLASSIFICATION_2026_PILOT_FACILITY_START_DATES: dict[str, date] = {
-    "CARSON CITY CORRECTIONAL FACILITY": date(2026, 12, 2),  # DRF
-    "IONIA CORRECTIONAL FACILITY": date(2026, 12, 2),  # ICF
-    "BELLAMY CREEK CORRECTIONAL FACILITY": date(2026, 12, 3),  # IBC
-    "LAKELAND CORRECTIONAL FACILITY": date(2026, 12, 3),  # LCF
+    "CARSON CITY CORRECTIONAL FACILITY": date(2026, 12, 16),  # DRF
+    "IONIA CORRECTIONAL FACILITY": date(2026, 12, 16),  # ICF
+    "BELLAMY CREEK CORRECTIONAL FACILITY": date(2026, 12, 16),  # IBC
+    "LAKELAND CORRECTIONAL FACILITY": date(2026, 12, 16),  # LCF
 }
 
 
@@ -69,8 +69,8 @@ def classification_2026_pilot_facility_start_dates_sql() -> str:
     columns facility and pilot_start_date. For example:
 
         facility                             pilot_start_date
-        CARSON CITY CORRECTIONAL FACILITY    2026-12-02
-        BELLAMY CREEK CORRECTIONAL FACILITY  2026-12-03
+        CARSON CITY CORRECTIONAL FACILITY    2026-12-16
+        BELLAMY CREEK CORRECTIONAL FACILITY  2026-12-16
     """
     rows = ", ".join(
         f"STRUCT('{facility}' AS facility, DATE '{start_date.isoformat()}' AS pilot_start_date)"
