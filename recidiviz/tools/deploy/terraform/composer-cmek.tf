@@ -15,10 +15,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 # Cloud Composer encrypts an environment with the key named in its
-# encryption_config; cloud-composer.tf names this key when staging moves to
-# Composer 3 (Recidiviz/zenhub-tasks#2607). Composer only accepts a key at
-# creation time and only from the environment's own region, so the key lives in
-# us-central1 beside orchestration-v2. Keyed by project id so every block below,
+# encryption_config; orchestration-v3 in cloud-composer.tf names this key
+# (Recidiviz/zenhub-tasks#2607). Composer only accepts a key at creation time
+# and only from the environment's own region, so the key lives in us-central1
+# beside the environment. Keyed by project id so every block below,
 # including the imports, is empty in production until it migrates into the CJIS
 # folder (Recidiviz/zenhub-tasks#2335).
 locals {

@@ -61,9 +61,10 @@ from recidiviz.utils.service_accounts import (
     get_default_compute_engine_service_account_email,
 )
 
-# The Composer 3 image the staging cutover targets. It runs the same Airflow as
+# The Composer 3 image orchestration-v3 runs, which must equal that
+# environment's image_version in cloud-composer.tf. It runs the same Airflow as
 # orchestration-v2 does on Composer 2 today.
-COMPOSER_3_IMAGE_VERSION = "composer-3-airflow-2.11.1-build.22"
+COMPOSER_3_IMAGE_VERSION = "composer-3-airflow-2.11.1-build.27"
 
 
 def experiment_appengine_image_name() -> str:

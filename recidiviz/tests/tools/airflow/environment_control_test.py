@@ -14,15 +14,30 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Tests for the experiment environment config in environment_control."""
+import os
+import re
 import unittest
 from unittest.mock import patch
 
 from google.cloud.orchestration.airflow.service_v1beta1 import types
 
+from recidiviz.tools import deploy
 from recidiviz.tools.airflow import environment_control
 from recidiviz.tools.airflow.environment_control import (
     COMPOSER_3_IMAGE_VERSION,
     experiment_environment_config,
+)
+from recidiviz.utils.types import assert_type
+
+_CLOUD_COMPOSER_TF_PATH = os.path.join(
+    os.path.dirname(deploy.__file__), "terraform", "cloud-composer.tf"
+)
+
+# Captures the image_version of the orchestration-v3 environment.
+_ORCHESTRATION_V3_IMAGE_VERSION_REGEX = re.compile(
+    r'resource "google_composer_environment" "default_v3" \{'
+    r'.*?image_version\s*=\s*"(?P<image_version>[^"]+)"',
+    re.S,
 )
 
 _COMPOSER_2_IMAGE = "composer-2.17.15-airflow-2.11.1"
@@ -100,3 +115,20 @@ class TestExperimentEnvironmentConfig(unittest.TestCase):
                 config.software_config.env_variables["RECIDIVIZ_APP_ENGINE_IMAGE"],
             )
             self.assertEqual({}, dict(config.software_config.pypi_packages))
+
+
+class TestComposer3ImageVersion(unittest.TestCase):
+    """Tests that Composer 3 experiment environments run the image
+    orchestration-v3 runs."""
+
+    def test_matches_orchestration_v3_image_version_in_terraform(self) -> None:
+        with open(_CLOUD_COMPOSER_TF_PATH, encoding="utf-8") as f:
+            match = _ORCHESTRATION_V3_IMAGE_VERSION_REGEX.search(f.read())
+
+        self.assertEqual(
+            COMPOSER_3_IMAGE_VERSION,
+            assert_type(match, re.Match).group("image_version"),
+            "Set COMPOSER_3_IMAGE_VERSION in environment_control.py to the "
+            "image_version of google_composer_environment.default_v3 in "
+            "cloud-composer.tf.",
+        )
