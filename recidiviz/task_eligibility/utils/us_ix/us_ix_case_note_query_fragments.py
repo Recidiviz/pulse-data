@@ -50,9 +50,13 @@ from recidiviz.task_eligibility.utils.us_ix.us_ix_dor_query_fragments import (
     us_ix_dors_query,
 )
 
-# This pattern should match text enclosed within angle brackets < >,
-#   curly braces { }, or the pattern &nbsp
-ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX = "[<{{]([^>}}]*)[>}}]|&nbsp"
+# This pattern should match text enclosed within angle brackets < > or
+#   curly braces { }
+ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX = "[<{{]([^>}}]*)[>}}]"
+
+# Atlas stores note text as HTML; a non-breaking space must become a space, or the
+# words on either side run together.
+NBSP_ENTITY_REGEX = "&nbsp;?"
 
 
 def ix_offender_alerts_case_notes(
@@ -76,7 +80,7 @@ def ix_offender_alerts_case_notes(
             OffenderId AS external_id,
             "Alerts" AS criteria,
             AlertDesc AS note_title,
-            REGEXP_REPLACE(Notes, r'{ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX}', '') AS note_body,
+            REGEXP_REPLACE(REGEXP_REPLACE(Notes, r'{ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX}', ''), r'{NBSP_ENTITY_REGEX}', ' ') AS note_body,
             start_date AS event_date,
         FROM (
             SELECT  
@@ -170,7 +174,7 @@ def ix_general_case_notes(
                 info.OffenderId AS external_id,
                 '{criteria_str}' AS criteria,
                 note_type_cm.ContactModeDesc AS note_title,
-                REGEXP_REPLACE(note.Details, r'{ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX}', '') AS note_body,
+                REGEXP_REPLACE(REGEXP_REPLACE(note.Details, r'{ESCAPE_CURLY_AND_ANGLE_BRACKETS_REGEX}', ''), r'{NBSP_ENTITY_REGEX}', ' ') AS note_body,
                 SAFE_CAST(LEFT(info.NoteDate, 10) AS DATE) AS event_date,{optional_columns_sql}
             FROM `{{project_id}}.{{us_ix_raw_data_up_to_date_dataset}}.ind_OffenderNote_latest_materialized` note
             LEFT JOIN `{{project_id}}.{{us_ix_raw_data_up_to_date_dataset}}.ind_OffenderNoteInfo_latest_materialized` info
