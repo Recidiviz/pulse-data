@@ -79,18 +79,12 @@ from recidiviz.validation.views.external_data.regions.us_tn.incarceration_popula
 from recidiviz.validation.views.external_data.regions.us_tn.supervision_population_person_level import (
     US_TN_SUPERVISION_POPULATION_PERSON_LEVEL_VIEW_BUILDER,
 )
-from recidiviz.validation.views.state.analyst_data_validation.us_tn.us_tn_loopback_wonky_tomis_data import (
-    US_TN_LOOPBACK_WONKY_TOMIS_DATA_VIEW_BUILDER,
-)
 
 # Map of each legacy TOMIS 1.0 BigQuery address to the deployed views that still
 # reference it directly, with a reason (generally a TO-DO for the migration work).
 US_TN_LEGACY_TOMIS_REFERENCE_EXEMPTIONS: dict[
     BigQueryAddress, dict[BigQueryAddress, str]
 ] = {
-    BigQueryAddress.from_str("us_tn_raw_data_up_to_date_views.CAFScore_latest"): {
-        US_TN_LOOPBACK_WONKY_TOMIS_DATA_VIEW_BUILDER.address: "TODO(TN-1973): Migrate this reference off of legacy TOMIS 1.0 raw data",
-    },
     BigQueryAddress.from_str(
         "us_tn_raw_data_up_to_date_views.ClassTerminationRequest_latest"
     ): {
