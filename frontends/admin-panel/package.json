@@ -20,7 +20,7 @@
     "d3-scale": "^4.0.3",
     "date-fns": "^3.6.0",
     "elkjs": "^0.12.1",
-    "google-protobuf": "^3.21.4",
+    "google-protobuf": "^4.0.3",
     "handlebars": "^4.7.10",
     "history": "^5.0.1",
     "http-status": "^1.8.1",
