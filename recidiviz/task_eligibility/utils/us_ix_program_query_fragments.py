@@ -14,16 +14,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""Helpers that build the criteria, completion events, and
-NEEDS_<program>_FROM_RULES eligibility spans for IDOC's program assignment rules.
-Each program's rule lives in its own eligibility spans file, such as
-needs_tfac_from_rules.py.
+"""Helpers that build the criteria, completion events, and eligibility spans for the
+IDOC core programs someone needs: NEEDS_<program>_FROM_RULES from IDOC's program
+assignment rules, and NEEDS_<program>_FROM_PROGRAM_PLAN from the programs RDU staff
+assigned in a Program Plan note. Each program's spans live in their own file, such as
+needs_tfac_from_rules.py and needs_tfac_from_program_plan.py.
 """
 
 import attr
 from google.cloud import bigquery
 
-from recidiviz.calculator.query.bq_utils import list_to_query_string
+from recidiviz.calculator.query.bq_utils import (
+    list_to_query_string,
+    nonnull_end_date_clause,
+)
+from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_program_plan_assignments import (
+    IS_ASSIGNED_COLUMN_NAME,
+    NOTE_DATE_COLUMN_NAME,
+    PROGRAM_COLUMN_NAME,
+    US_IX_PROGRAM_PLAN_ASSIGNMENTS_VIEW_BUILDER,
+)
 from recidiviz.calculator.query.state.views.reference.us_ix_core_program import (
     UsIxCoreProgram,
 )
@@ -57,6 +67,7 @@ from recidiviz.utils.string_formatting import fix_indent
 LSIR_SCORE_REASON_FIELD_NAME = "lsir_score"
 LSIR_ASSESSMENT_DATE_REASON_FIELD_NAME = "lsir_assessment_date"
 PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME = "program_completion_date"
+PROGRAM_PLAN_NOTE_DATE_REASON_FIELD_NAME = "program_plan_note_date"
 
 # The intake LSI-R is the one in effect this many days after admission, which leaves
 # time for an LSI-R given at RDU.
@@ -310,8 +321,10 @@ def us_ix_not_completed_program_this_incarceration_criteria_view_builder(
 ) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
     """Returns a criteria builder, named US_IX_NOT_COMPLETED_<program>_THIS_INCARCERATION,
     for programs IDOC assigns again each prison term. It's met until someone first
-    completes program during their current incarceration, and completions from earlier
-    incarcerations don't count.
+    completes program or one of its replaced courses during their current
+    incarceration, and completions from earlier incarcerations don't count. Once
+    met, it stays unmet until release, even if a later Program Plan assigns the
+    program again.
 
     For example, someone who completed the program in 2019 and is incarcerated again
     from 2025-01-10, completing it on 2025-08-04, doesn't meet the criterion from
@@ -320,27 +333,30 @@ def us_ix_not_completed_program_this_incarceration_criteria_view_builder(
         start_date,end_date,meets_criteria,program_completion_date
         2025-08-04,,False,2025-08-04
     """
-    completion_events = us_ix_completed_program_completion_event_view_builder(
-        program
-    ).table_for_query.format_address_for_query_template()
+    completion_dates_query = us_ix_program_completion_dates_query(
+        course_names=program.course_names + program.replaced_course_names
+    )
     query_template = f"""
-WITH {us_ix_incarcerations_cte()}
+WITH {us_ix_incarcerations_cte()},
+completions AS (
+{fix_indent(completion_dates_query, indent_level=4)}
+)
 SELECT
     incarcerations.state_code,
     incarcerations.person_id,
-    MIN(completions.completion_event_date) AS start_date,
+    MIN(completions.completion_date) AS start_date,
     incarcerations.end_date_exclusive AS end_date,
     FALSE AS meets_criteria,
     TO_JSON(STRUCT(
-        MIN(completions.completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
+        MIN(completions.completion_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME}
     )) AS reason,
-    MIN(completions.completion_event_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
+    MIN(completions.completion_date) AS {PROGRAM_COMPLETION_DATE_REASON_FIELD_NAME},
 FROM incarcerations
-JOIN `{completion_events}` completions
+JOIN completions
     ON completions.state_code = incarcerations.state_code
     AND completions.person_id = incarcerations.person_id
-    AND completions.completion_event_date >= incarcerations.start_date
-    AND completions.completion_event_date < IFNULL(incarcerations.end_date_exclusive, "9999-12-31")
+    AND completions.completion_date >= incarcerations.start_date
+    AND completions.completion_date < IFNULL(incarcerations.end_date_exclusive, "9999-12-31")
 GROUP BY
     incarcerations.state_code,
     incarcerations.person_id,
@@ -368,6 +384,109 @@ GROUP BY
                 ),
             ),
         ],
+    )
+
+
+def us_ix_assigned_in_program_plan_criteria_view_builder(
+    program: UsIxCoreProgram,
+) -> StateSpecificTaskCriteriaBigQueryViewBuilder:
+    """Returns a criteria builder, named US_IX_ASSIGNED_<program>_IN_PROGRAM_PLAN,
+    that is met while the latest Program Plan in someone's current incarceration
+    assigns program. Same-day plans count as one that assigns everything either
+    assigns.
+
+    For example, someone incarcerated from 2025-05-01 to 2026-02-01 whose plan on
+    2025-06-12 assigns TFAC and whose plan on 2025-09-03 doesn't:
+
+        start_date,end_date,meets_criteria,program_plan_note_date
+        2025-06-12,2025-09-03,True,2025-06-12
+        2025-09-03,2026-02-01,False,2025-09-03
+    """
+    program_plan_assignments = (
+        US_IX_PROGRAM_PLAN_ASSIGNMENTS_VIEW_BUILDER.table_for_query.format_address_for_query_template()
+    )
+    query_template = f"""
+WITH {us_ix_incarcerations_cte()},
+program_plans AS (
+    SELECT
+        incarcerations.state_code,
+        incarcerations.person_id,
+        incarcerations.start_date AS incarceration_start_date,
+        incarcerations.end_date_exclusive AS incarceration_end_date_exclusive,
+        program_plan_assignments.{NOTE_DATE_COLUMN_NAME},
+        LOGICAL_OR(program_plan_assignments.{IS_ASSIGNED_COLUMN_NAME}) AS {IS_ASSIGNED_COLUMN_NAME},
+    FROM incarcerations
+    JOIN `{program_plan_assignments}` program_plan_assignments
+        ON program_plan_assignments.state_code = incarcerations.state_code
+        AND program_plan_assignments.person_id = incarcerations.person_id
+        AND program_plan_assignments.{NOTE_DATE_COLUMN_NAME} >= incarcerations.start_date
+        AND program_plan_assignments.{NOTE_DATE_COLUMN_NAME} < {nonnull_end_date_clause("incarcerations.end_date_exclusive")}
+    WHERE program_plan_assignments.{PROGRAM_COLUMN_NAME} = '{program.value}'
+    GROUP BY
+        incarcerations.state_code,
+        incarcerations.person_id,
+        incarcerations.start_date,
+        incarcerations.end_date_exclusive,
+        program_plan_assignments.{NOTE_DATE_COLUMN_NAME}
+)
+SELECT
+    state_code,
+    person_id,
+    {NOTE_DATE_COLUMN_NAME} AS start_date,
+    IFNULL(
+        LEAD({NOTE_DATE_COLUMN_NAME}) OVER (
+            PARTITION BY state_code, person_id, incarceration_start_date
+            ORDER BY {NOTE_DATE_COLUMN_NAME}
+        ),
+        incarceration_end_date_exclusive
+    ) AS end_date,
+    {IS_ASSIGNED_COLUMN_NAME} AS meets_criteria,
+    TO_JSON(STRUCT(
+        {NOTE_DATE_COLUMN_NAME} AS {PROGRAM_PLAN_NOTE_DATE_REASON_FIELD_NAME}
+    )) AS reason,
+    {NOTE_DATE_COLUMN_NAME} AS {PROGRAM_PLAN_NOTE_DATE_REASON_FIELD_NAME},
+FROM program_plans
+"""
+    return StateSpecificTaskCriteriaBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        criteria_name=f"US_IX_ASSIGNED_{program.value}_IN_PROGRAM_PLAN",
+        criteria_spans_query_template=query_template,
+        description=(
+            f"Shows the spans of time when the latest RDU Program Plan in someone's "
+            f"current Idaho incarceration assigns {program.value}."
+        ),
+        meets_criteria_default=False,
+        reasons_fields=[
+            ReasonsField(
+                name=PROGRAM_PLAN_NOTE_DATE_REASON_FIELD_NAME,
+                type=bigquery.enums.StandardSqlTypeNames.DATE,
+                description="Date of the person's latest Program Plan note",
+            ),
+        ],
+    )
+
+
+def us_ix_needs_program_from_program_plan_eligibility_spans_view_builder(
+    *, program: UsIxCoreProgram, description: str
+) -> SingleTaskEligibilitySpansBigQueryViewBuilder:
+    """Returns the NEEDS_<program>_FROM_PROGRAM_PLAN eligibility spans. Only a
+    completion during the current incarceration ends the need, since RDU staff saw
+    earlier completions when writing the plan.
+    """
+    return SingleTaskEligibilitySpansBigQueryViewBuilder(
+        state_code=StateCode.US_IX,
+        task_name=f"NEEDS_{program.value}_FROM_PROGRAM_PLAN",
+        description=description,
+        candidate_population_view_builder=incarceration_population.VIEW_BUILDER,
+        criteria_spans_view_builders=[
+            us_ix_assigned_in_program_plan_criteria_view_builder(program),
+            us_ix_not_completed_program_this_incarceration_criteria_view_builder(
+                program
+            ),
+        ],
+        completion_event_builder=us_ix_completed_program_completion_event_view_builder(
+            program
+        ),
     )
 
 

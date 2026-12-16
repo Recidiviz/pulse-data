@@ -22,6 +22,9 @@ from datetime import date
 from google.cloud import bigquery
 
 from recidiviz.big_query.big_query_address import BigQueryAddress
+from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_program_plan_assignments import (
+    US_IX_PROGRAM_PLAN_ASSIGNMENTS_VIEW_BUILDER,
+)
 from recidiviz.calculator.query.state.views.reference.us_ix_core_program import (
     UsIxCoreProgram,
 )
@@ -35,17 +38,16 @@ from recidiviz.task_eligibility.task_completion_event_big_query_view_builder imp
     TaskCompletionEventType,
 )
 from recidiviz.task_eligibility.utils.us_ix_program_query_fragments import (
+    us_ix_assigned_in_program_plan_criteria_view_builder,
     us_ix_completed_program_completion_event_view_builder,
     us_ix_completion_event_type_for_program,
     us_ix_intake_lsir_score_at_least_criteria_view_builder,
+    us_ix_needs_program_from_program_plan_eligibility_spans_view_builder,
     us_ix_not_completed_program_criteria_view_builder,
     us_ix_not_completed_program_this_incarceration_criteria_view_builder,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
-)
-from recidiviz.tests.task_eligibility.task_eligibility_big_query_emulator_utils import (
-    load_data_for_task_completion_event_view,
 )
 
 _INTAKE_LSIR_SCORE_AT_LEAST_10_VIEW_BUILDER = (
@@ -1020,6 +1022,9 @@ class UsIxNotCompletedProgramThisIncarcerationCriteriaTest(BigQueryEmulatorTestC
                 bigquery.SchemaField("compartment_level_1", "STRING"),
             ],
         )
+        self.create_mock_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS, _STATE_PROGRAM_ASSIGNMENT_SCHEMA
+        )
 
     def _load_sessions(self, sessions: list[tuple[date, date | None, str]]) -> None:
         """Loads person 1's super sessions, each given as (start_date,
@@ -1039,18 +1044,16 @@ class UsIxNotCompletedProgramThisIncarcerationCriteriaTest(BigQueryEmulatorTestC
         )
 
     def _load_completions(self, completion_dates: list[date]) -> None:
-        load_data_for_task_completion_event_view(
-            emulator=self,
-            completion_event_view_builder=(
-                us_ix_completed_program_completion_event_view_builder(
-                    UsIxCoreProgram.AP
-                )
-            ),
-            task_completion_data=[
+        """Loads person 1's successful Advanced Practices discharges."""
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
                 {
                     "state_code": "US_IX",
                     "person_id": 1,
-                    "completion_event_date": completion_date,
+                    "program_id": "PROGRAMS: ADVANCED PRACTICES",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": completion_date,
                 }
                 for completion_date in completion_dates
             ],
@@ -1081,6 +1084,39 @@ class UsIxNotCompletedProgramThisIncarcerationCriteriaTest(BigQueryEmulatorTestC
                     "meets_criteria": False,
                     "reason": '{"program_completion_date":"2024-03-01"}',
                     "reason_v2": {"program_completion_date": "2024-03-01"},
+                },
+            ]
+        )
+
+    def test_replaced_course_completion_counts(self) -> None:
+        self.view_builder = (
+            us_ix_not_completed_program_this_incarceration_criteria_view_builder(
+                UsIxCoreProgram.CBISO
+            )
+        )
+        self._load_sessions([(date(2013, 11, 1), date(2016, 2, 1), "INCARCERATION")])
+        self.load_rows_into_table(
+            _STATE_PROGRAM_ASSIGNMENT_ADDRESS,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "program_id": "SOTP, SO SANE-M - LEGACY",
+                    "participation_status": "DISCHARGED_SUCCESSFUL",
+                    "discharge_date": date(2014, 9, 12),
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": date(2014, 9, 12),
+                    "end_date": date(2016, 2, 1),
+                    "meets_criteria": False,
+                    "reason": '{"program_completion_date":"2014-09-12"}',
+                    "reason_v2": {"program_completion_date": "2014-09-12"},
                 },
             ]
         )
@@ -1136,3 +1172,210 @@ class UsIxNotCompletedProgramThisIncarcerationCriteriaTest(BigQueryEmulatorTestC
         )
         self._load_completions([date(2023, 4, 12)])
         self._run_criterion_query_test(expected_result=[])
+
+
+class UsIxAssignedInProgramPlanCriteriaTest(BigQueryEmulatorTestCase):
+    """Tests for us_ix_assigned_in_program_plan_criteria_view_builder"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.view_builder = us_ix_assigned_in_program_plan_criteria_view_builder(
+            UsIxCoreProgram.TFAC
+        )
+        self.create_mock_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                bigquery.SchemaField("state_code", "STRING"),
+                bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("start_date", "DATE"),
+                bigquery.SchemaField("end_date_exclusive", "DATE"),
+                bigquery.SchemaField("compartment_level_1", "STRING"),
+            ],
+        )
+        self.create_mock_table(
+            US_IX_PROGRAM_PLAN_ASSIGNMENTS_VIEW_BUILDER.table_for_query,
+            [
+                bigquery.SchemaField("state_code", "STRING"),
+                bigquery.SchemaField("person_id", "INTEGER"),
+                bigquery.SchemaField("offender_note_id", "STRING"),
+                bigquery.SchemaField("note_date", "DATE"),
+                bigquery.SchemaField("program", "STRING"),
+                bigquery.SchemaField("is_assigned", "BOOLEAN"),
+            ],
+        )
+
+    def _load_sessions(self, sessions: list[tuple[date, date | None, str]]) -> None:
+        """Loads person 1's super sessions, each given as (start_date,
+        end_date_exclusive, compartment_level_1)."""
+        self.load_rows_into_table(
+            COMPARTMENT_LEVEL_1_SUPER_SESSIONS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": start_date,
+                    "end_date_exclusive": end_date_exclusive,
+                    "compartment_level_1": compartment_level_1,
+                }
+                for start_date, end_date_exclusive, compartment_level_1 in sessions
+            ],
+        )
+
+    def _load_program_plans(
+        self, program_plans: list[tuple[str, date, UsIxCoreProgram, bool]]
+    ) -> None:
+        """Loads person 1's Program Plan rows, each given as (offender_note_id,
+        note_date, program, is_assigned)."""
+        self.load_rows_into_table(
+            US_IX_PROGRAM_PLAN_ASSIGNMENTS_VIEW_BUILDER.table_for_query,
+            [
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "offender_note_id": offender_note_id,
+                    "note_date": note_date,
+                    "program": program.value,
+                    "is_assigned": is_assigned,
+                }
+                for offender_note_id, note_date, program, is_assigned in program_plans
+            ],
+        )
+
+    def _run_criterion_query_test(
+        self, expected_spans: list[tuple[date, date | None, bool, date]]
+    ) -> None:
+        """Checks person 1's spans, each given as (start_date, end_date,
+        meets_criteria, program_plan_note_date)."""
+        self.run_query_test(
+            f"""
+            SELECT * EXCEPT (reason), TO_JSON_STRING(reason) AS reason
+            FROM ({self.view_builder.build().view_query})
+            ORDER BY start_date
+            """,
+            expected_result=[
+                {
+                    "state_code": "US_IX",
+                    "person_id": 1,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "meets_criteria": meets_criteria,
+                    "reason": f'{{"program_plan_note_date":"{note_date.isoformat()}"}}',
+                    "reason_v2": {"program_plan_note_date": note_date.isoformat()},
+                }
+                for start_date, end_date, meets_criteria, note_date in expected_spans
+            ],
+        )
+
+    def test_span_runs_from_plan_note_to_incarceration_end(self) -> None:
+        self._load_sessions([(date(2025, 5, 1), date(2026, 2, 1), "INCARCERATION")])
+        self._load_program_plans(
+            [("701", date(2025, 6, 12), UsIxCoreProgram.TFAC, True)]
+        )
+        self._run_criterion_query_test(
+            [(date(2025, 6, 12), date(2026, 2, 1), True, date(2025, 6, 12))]
+        )
+
+    def test_span_stays_open_while_incarcerated(self) -> None:
+        self._load_sessions([(date(2025, 5, 1), None, "INCARCERATION")])
+        self._load_program_plans(
+            [("701", date(2025, 6, 12), UsIxCoreProgram.TFAC, True)]
+        )
+        self._run_criterion_query_test(
+            [(date(2025, 6, 12), None, True, date(2025, 6, 12))]
+        )
+
+    def test_later_plan_without_the_program_ends_the_need(self) -> None:
+        self._load_sessions([(date(2025, 5, 1), date(2026, 2, 1), "INCARCERATION")])
+        self._load_program_plans(
+            [
+                ("701", date(2025, 6, 12), UsIxCoreProgram.TFAC, True),
+                ("702", date(2025, 9, 3), UsIxCoreProgram.TFAC, False),
+            ]
+        )
+        self._run_criterion_query_test(
+            [
+                (date(2025, 6, 12), date(2025, 9, 3), True, date(2025, 6, 12)),
+                (date(2025, 9, 3), date(2026, 2, 1), False, date(2025, 9, 3)),
+            ]
+        )
+
+    def test_same_day_plans_assign_the_program_if_either_does(self) -> None:
+        self._load_sessions([(date(2025, 5, 1), date(2026, 2, 1), "INCARCERATION")])
+        self._load_program_plans(
+            [
+                ("701", date(2025, 6, 12), UsIxCoreProgram.TFAC, False),
+                ("702", date(2025, 6, 12), UsIxCoreProgram.TFAC, True),
+            ]
+        )
+        self._run_criterion_query_test(
+            [(date(2025, 6, 12), date(2026, 2, 1), True, date(2025, 6, 12))]
+        )
+
+    def test_plan_from_earlier_incarceration_does_not_carry_over(self) -> None:
+        self._load_sessions(
+            [
+                (date(2020, 6, 1), date(2022, 1, 1), "INCARCERATION"),
+                (date(2022, 1, 1), date(2025, 5, 1), "SUPERVISION"),
+                (date(2025, 5, 1), None, "INCARCERATION"),
+            ]
+        )
+        self._load_program_plans(
+            [
+                ("701", date(2020, 7, 15), UsIxCoreProgram.TFAC, True),
+                ("702", date(2025, 6, 12), UsIxCoreProgram.TFAC, False),
+            ]
+        )
+        self._run_criterion_query_test(
+            [
+                (date(2020, 7, 15), date(2022, 1, 1), True, date(2020, 7, 15)),
+                (date(2025, 6, 12), None, False, date(2025, 6, 12)),
+            ]
+        )
+
+    def test_plan_dated_outside_an_incarceration_is_ignored(self) -> None:
+        self._load_sessions(
+            [
+                (date(2024, 1, 1), date(2025, 5, 1), "SUPERVISION"),
+                (date(2025, 5, 1), None, "INCARCERATION"),
+            ]
+        )
+        self._load_program_plans(
+            [("701", date(2024, 11, 20), UsIxCoreProgram.TFAC, True)]
+        )
+        self._run_criterion_query_test([])
+
+    def test_other_programs_are_ignored(self) -> None:
+        self._load_sessions([(date(2025, 5, 1), None, "INCARCERATION")])
+        self._load_program_plans(
+            [
+                ("701", date(2025, 6, 12), UsIxCoreProgram.TFAC, True),
+                ("702", date(2025, 9, 3), UsIxCoreProgram.ART, True),
+            ]
+        )
+        self._run_criterion_query_test(
+            [(date(2025, 6, 12), None, True, date(2025, 6, 12))]
+        )
+
+
+class UsIxNeedsProgramFromProgramPlanEligibilitySpansTest(unittest.TestCase):
+    """Tests for us_ix_needs_program_from_program_plan_eligibility_spans_view_builder"""
+
+    def test_need_ends_at_a_later_plan_or_a_completion_this_incarceration(
+        self,
+    ) -> None:
+        view_builder = (
+            us_ix_needs_program_from_program_plan_eligibility_spans_view_builder(
+                program=UsIxCoreProgram.CBISO, description="CBISO test description"
+            )
+        )
+        self.assertEqual("NEEDS_CBISO_FROM_PROGRAM_PLAN", view_builder.task_name)
+        self.assertEqual(
+            [
+                "US_IX_ASSIGNED_CBISO_IN_PROGRAM_PLAN",
+                "US_IX_NOT_COMPLETED_CBISO_THIS_INCARCERATION",
+            ],
+            [
+                criteria_view_builder.criteria_name
+                for criteria_view_builder in view_builder.criteria_spans_view_builders
+            ],
+        )

@@ -24,6 +24,9 @@ from recidiviz.calculator.query.bq_utils import (
     today_between_start_date_and_nullable_end_date_exclusive_clause,
 )
 from recidiviz.calculator.query.state.dataset_config import ANALYST_VIEWS_DATASET
+from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_case_note_constants import (
+    US_IX_POSTED_NOTE_STATUS_ID,
+)
 from recidiviz.calculator.query.state.views.analyst_data.us_ix.us_ix_release_district_spans import (
     ADDRESS_RELEASE_DISTRICT_COLUMN_NAME,
     PHYSICAL_ADDRESS_COLUMN_NAME,
@@ -178,7 +181,7 @@ def ix_general_case_notes(
                 USING (OffenderNoteInfoId)
             LEFT JOIN `{{project_id}}.{{us_ix_raw_data_up_to_date_dataset}}.ind_ContactMode_latest_materialized` note_type_cm
                 USING (ContactModeId)
-            WHERE OffenderNoteStatusId = '2' -- Posted
+            WHERE OffenderNoteStatusId = '{US_IX_POSTED_NOTE_STATUS_ID}'
                 {where_clause_addition}
             GROUP BY {group_by_columns}
         )
