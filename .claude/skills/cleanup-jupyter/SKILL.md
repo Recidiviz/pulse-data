@@ -121,6 +121,28 @@ Restructure cells into the layout below, preserving all dependencies and the ord
 - If status is ambiguous: do NOT move it. Instead, insert a visible Markdown note tagged `⚠️ AMBIGUOUS:` describing why you think it may be dead code.
 - Never delete any code.
 
+### Constant Naming Rule
+
+Rename hand-entered constants to `UPPER_SNAKE_CASE`, following PEP 8. A constant
+is a top-level name assigned exactly once from a literal value that the analyst
+typed in, such as `cdf_fill = 1000`, `current_date = np.datetime64("2025-11-01")`,
+a hard-coded capacity `pd.Series`, a lookup dict, or a list of column names. A
+name derived from other data or from an import (`male_cutoffs = [DO_SCORE_CUTOFFS[...] ...]`,
+`lags = tuple(range(1, N_LAGS + 1))`) or one that is reassigned later is not a
+constant, so keep it lowercase.
+
+- List each proposed rename in the audit plan.
+- Rename every reference: code, comments, f-string placeholders, and Markdown
+  prose (including the documentation header).
+- Do not rename attribute access or string literals that share the name, such as
+  a dataframe column `c0.end_date` or `"end_date"` in a column list. Match with a
+  regex that excludes a preceding `.` and surrounding quotes, for example
+  `(?<![.\w"'])name(?![\w"'])`.
+- After renaming, `ast.parse` each code cell (skipping `%`/`!` magic lines) and
+  grep for leftover lowercase references.
+
+This is the one exception to the rule against editing code cells.
+
 ### Step 1: Audit the Notebook
 
 Read the entire notebook (using `jq` slices for large files) and produce a plan. For notebooks with 100+ cells, do not list every cell — instead:
@@ -154,4 +176,4 @@ Do not engage with git at any point during this skill.
 - Always read the full notebook before making changes.
 - Prefer using `NotebookEdit` over rewriting the entire notebook file.
 - When in doubt about whether a cell is dead, leave it in place and add an `⚠️ AMBIGUOUS:` note.
-- Never remove or edit existing code cells — only move them or add new Markdown cells.
+- Never remove or edit existing code cells — only move them or add new Markdown cells. The one exception is renaming hand-entered constants (see Constant Naming Rule).
