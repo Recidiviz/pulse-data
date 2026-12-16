@@ -61,11 +61,11 @@ The user asked for this layout, so it replaces the notebooks guide's "## 1. Buil
 dataset / ## 2. Findings" sections:
 
 - **Title cell.** A `#` title, a one- or two-line description, and the sources.
-- **`## 0. Setup`.** Markdown explaining anything about the outcome or blank scores the reader needs. Then one code cell with the imports, `QuestionViolenceRates`, `build_instrument_violence_rate_change_per_point`, `build_violence_per_point_df` and `PROJECT_ID`.
+- **`## 0. Setup`.** Markdown explaining anything about the outcome or blank scores the reader needs. Then one code cell with the imports, `QuestionViolenceRates`, `build_instrument_violence_rate_change_per_point`, `build_violence_per_point_df`, `plot_weight_vs_instrument_average` and `PROJECT_ID`.
 - **`### The instrument`.** A short markdown cell saying what the instrument cell holds, then the instrument cell from Step 2.
 - **The load cell.** It calls `INSTRUMENT.load_assessments(project_id=PROJECT_ID)` and prints the population and its violence rate.
 - **One `## N. Q<N> <title>` section per question**, numbered by question. Optional markdown describing the answers, then a cell building `qN_rates = QuestionViolenceRates.from_assessments(...)` and displaying `qN_rates.rates_df`, then a cell calling `qN_rates.plot()`.
-- **A final `## <N+1>. Points vs violence` section.** It computes `instrument_change_per_point = build_instrument_violence_rate_change_per_point(instrument=INSTRUMENT, assessments_df=assessments_df)`, prints it, and displays `build_violence_per_point_df(question_violence_rates_list=[...], instrument_violence_rate_change_per_point=instrument_change_per_point)` over every question's rates. Copy the section's markdown from the US_IX notebook.
+- **A final `## <N+1>. Points vs violence` section.** It computes `instrument_change_per_point = build_instrument_violence_rate_change_per_point(instrument=INSTRUMENT, assessments_df=assessments_df)`, prints it, and assigns and displays `violence_per_point_df = build_violence_per_point_df(question_violence_rates_list=[...], instrument_violence_rate_change_per_point=instrument_change_per_point)` over every question's rates. Copy the section's markdown from the US_IX notebook. The section ends with a markdown cell and a `plot_weight_vs_instrument_average(violence_per_point_df=violence_per_point_df, max_weight_shown=3)` cell, copied from the US_AZ notebook. The chart colors each question weight more (above 1.15x), good as is (0.85x to 1.15x), weight less (0x to 0.85x) or remove (0x or below). Raise `max_weight_shown` only if most bars would be cut off at 3x.
 
 Run the notebook end to end:
 
@@ -112,6 +112,7 @@ format:
 - **Each finding gets a table and its chart.** Generate the table with `qN_rates.to_html_table()`, which captions it with the population and period. The chart follows the table.
 - **The Summary names which questions separate violence and which don't, and which questions' points track violence and which don't.**
 - **The Summary always ends with the change-per-point table.** Build it from the notebook's `build_violence_per_point_df(...)` call, with three columns: the question (`question`), the change in violence rate per point (`violence_rate_change_per_point`) in percentage points to two decimals (e.g. 0.004681 becomes "0.47 pp"), and the weight against the instrument average (`weight_vs_instrument_average`) to one decimal with an "x" (e.g. "5.9x"). One row per question, in question order. Above it, state the instrument's change in violence rate per point of total score, and explain the goal in a sentence or two: every point should be worth about the same on every question, so 1x means a question's points are about the right size, above 1x it should get more points, and below 1x fewer.
+- **The Summary closes with the weight chart.** After the change-per-point table, add a paragraph that names the four groups and their cutoffs, says which questions fall in each, and says which bars are cut off at `max_weight_shown`. Then show `weight_vs_instrument_average.png`. Build each group's list of questions from `PointWeightRecommendation.for_weight`, not by hand.
 - **The Background states the violence definition**, that categories are recomputed from our data rather than read off the submitted form, and how to read the chart's two axes.
 - **The Background links to the code.** End it with a link to the notebook's PR (`gh pr view --json url` on the notebook's branch). If the branch has no PR, link to the branch on GitHub instead (`https://github.com/Recidiviz/pulse-data/tree/<branch>`), and push it first if it isn't on the remote.
 - **Leave out claims from earlier analyses.** Every number comes from the page script.
@@ -119,7 +120,7 @@ format:
 - **An explanation names the code behind it, or comes out.** A sentence that says why a rate looks the way it does (e.g. "eligibility requires no countable DOR, so part of this gap is the Q5 signal") must come from code you read: the score component, criteria or incident filter that defines it. Name that file in a comment next to the sentence in the build script. If you can't point to the code, drop the sentence rather than guess.
 
 **Charts.** Export the charts with `export_chart_pngs(notebook_path=..., output_dir=...,
-file_names=[f"q{n}_violence_by_category.png" for n in ...])` into a folder in the
+file_names=[f"q{n}_violence_by_category.png" for n in ...] + ["weight_vs_instrument_average.png"])` into a folder in the
 scratchpad, never in the repo. The commit hook clears notebook outputs, so rerun the
 notebook first if it has none. Publish them with the page through the `Artifact` tool's
 `files` input and reference them by that relative path in `<img>` tags.
