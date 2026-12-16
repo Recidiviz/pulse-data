@@ -73,6 +73,7 @@ MEETINGS_STAGING_AUTH0_CLIENT_ID = "fV9epPZp8uLyMnJuPSVmLqYPvMYQ3dH4"
 MEETINGS_PRODUCTION_AUTH0_CLIENT_ID = "C8Yr3k0AX3jPCfXmk8wSiLTTIfCXRS3Q"
 
 INSERT_CONTACT_NOTE_ENDPOINT = "workflows.insert_contact_note"
+GET_CONTACT_NOTE_STATUS_ENDPOINT = "workflows.get_contact_note_status"
 
 proxy_endpoint = "workflows.proxy"
 
@@ -217,16 +218,19 @@ def _get_meetings_auth0_client_id() -> str:
 
 
 def _is_allowed_contact_note_request_without_origin() -> bool:
-    """Returns whether insert_contact_note may accept this request without an
-    Origin header, which is true for the route's own Cloud Tasks redeliveries and
-    for tokens issued to the Meetings app. React Native's HTTP clients never send
-    Origin."""
-    if request.endpoint != INSERT_CONTACT_NOTE_ENDPOINT:
+    """Returns whether insert_contact_note or get_contact_note_status may accept
+    this request without an Origin header, which is true for insert_contact_note's
+    own Cloud Tasks redeliveries and for tokens issued to the Meetings app. React
+    Native's HTTP clients never send Origin."""
+    if request.endpoint not in (
+        INSERT_CONTACT_NOTE_ENDPOINT,
+        GET_CONTACT_NOTE_STATUS_ENDPOINT,
+    ):
         return False
     # Only browsers send CORS preflights, and browsers always include Origin.
     if request.method == "OPTIONS":
         return False
-    if g.is_cloud_task_request:
+    if request.endpoint == INSERT_CONTACT_NOTE_ENDPOINT and g.is_cloud_task_request:
         return True
     return g.authorized_party == _get_meetings_auth0_client_id()
 

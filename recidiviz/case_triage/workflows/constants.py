@@ -15,16 +15,11 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Contains Workflows constants"""
-from enum import Enum
 
 from recidiviz.common.constants.states import StateCode
-
-
-class ExternalSystemRequestStatus(Enum):
-    IN_PROGRESS = "IN_PROGRESS"
-    SUCCESS = "SUCCESS"
-    FAILURE = "FAILURE"
-
+from recidiviz.persistence.database.schema.workflows.schema import (  # pylint: disable=unused-import
+    ExternalSystemRequestStatus,
+)
 
 WORKFLOWS_SMS_ENABLED_STATES = {StateCode.US_CA.value}
 

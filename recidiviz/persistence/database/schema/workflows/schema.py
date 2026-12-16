@@ -34,6 +34,9 @@ from recidiviz.persistence.database.database_entity import DatabaseEntity
 # Key to pass to __table_args__["info"] to keep the table up-to-date with alembic migrations.
 RUN_MIGRATIONS = "run_migrations"
 
+# Values of recidiviz.workflows.types.WorkflowsSystemType
+WORKFLOWS_SYSTEM_TYPE_VALUES = ("INCARCERATION", "SUPERVISION")
+
 # Defines the base class for all table classes in the Outliers schema.
 WorkflowsBase: DeclarativeMeta = declarative_base(
     cls=DatabaseEntity, name="WorkflowsBase"
@@ -60,6 +63,48 @@ class Opportunity(WorkflowsBase):
 class OpportunityStatus(enum.Enum):
     ACTIVE = 1
     INACTIVE = 2
+
+
+class ExternalSystemRequestStatus(enum.Enum):
+    IN_PROGRESS = "IN_PROGRESS"
+    SUCCESS = "SUCCESS"
+    FAILURE = "FAILURE"
+
+
+class WritebackRequest(WorkflowsBase):
+    """The status of one write to a state's system, looked up by the idempotency
+    key the caller sent with it."""
+
+    __tablename__ = "writeback_request"
+
+    __table_args__ = {"info": {RUN_MIGRATIONS: True}}
+
+    # Caller-chosen key that identifies the write across retries, such as the
+    # meeting ID from the Meetings app
+    idempotency_key = Column(String, primary_key=True)
+
+    state_code = Column(String, nullable=False)
+
+    # The WorkflowsSystemType the write was sent under, which decides the
+    # permission a caller needs to read its status. Spelled out because
+    # recidiviz.workflows.types imports this module.
+    system_type = Column(
+        Enum(*WORKFLOWS_SYSTEM_TYPE_VALUES, name="workflowssystemtype"),
+        nullable=False,
+    )
+
+    # Staff ID the write was sent as. Only this staff member may read the status
+    # or retry a failed write.
+    staff_id = Column(String, nullable=False)
+
+    status = Column(Enum(ExternalSystemRequestStatus), nullable=False)
+
+    # When the current attempt began writing to the state's system, or null while
+    # it is still waiting in the queue. Only one delivery of an attempt can set it.
+    started_at = Column(DateTime(timezone=True), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
 
 
 class OpportunityConfiguration(WorkflowsBase):

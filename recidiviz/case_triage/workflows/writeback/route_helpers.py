@@ -16,6 +16,7 @@
 # =============================================================================
 """Shared route helper functions for writeback endpoints."""
 import logging
+from collections.abc import Sequence
 from http import HTTPStatus
 
 from flask import Response, jsonify, make_response, request
@@ -25,6 +26,7 @@ from recidiviz.case_triage.workflows.writeback.base import (
     RequestDataT,
     WritebackExecutorInterface,
     WritebackRejectedError,
+    WritebackStatusTracker,
 )
 from recidiviz.common.google_cloud.single_cloud_task_queue_manager import (
     CloudTaskQueueInfo,
@@ -35,15 +37,50 @@ from recidiviz.utils.flask import jsonify_response
 WORKFLOWS_EXTERNAL_SYSTEM_REQUESTS_QUEUE = "workflows-external-system-requests-queue"
 
 
+class _AllStatusTrackers(WritebackStatusTracker):
+    """Sets each status on every tracker in order. A tracker that raises doesn't
+    stop the trackers after it; the first error is raised once all have run."""
+
+    def __init__(self, status_trackers: list[WritebackStatusTracker]) -> None:
+        self.status_trackers = status_trackers
+
+    def set_status(self, status: ExternalSystemRequestStatus) -> None:
+        first_error: Exception | None = None
+        for status_tracker in self.status_trackers:
+            try:
+                status_tracker.set_status(status)
+            except Exception as e:
+                # Logs only the type: SQLAlchemy errors print their bound
+                # parameters, such as staff IDs, and Firestore errors can print
+                # document paths that contain a person's external ID.
+                logging.error(
+                    "[%s] failed to record status [%s]: [%s]",
+                    type(status_tracker).__name__,
+                    status.value,
+                    type(e).__name__,
+                )
+                if first_error is None:
+                    first_error = e
+        if first_error is not None:
+            raise first_error
+
+
 def handle_writeback(
     writeback_executor: WritebackExecutorInterface[RequestDataT],
+    *,
+    additional_status_trackers: Sequence[WritebackStatusTracker] = (),
 ) -> Response:
     """Writes directly to the external system.
 
     Args:
         writeback_executor: The executor to use to perform writeback.
+        additional_status_trackers: Trackers that record each status before the
+            executor's own tracker does, such as the Postgres tracker for a
+            contact note sent with an idempotency key.
     """
-    status_tracker = writeback_executor.create_status_tracker()
+    status_tracker = _AllStatusTrackers(
+        [*additional_status_trackers, writeback_executor.create_status_tracker()]
+    )
 
     status_tracker.set_status(ExternalSystemRequestStatus.IN_PROGRESS)
 
@@ -76,6 +113,8 @@ def handle_writeback_enqueue(
     base_url: str,
     handler_path: str,
     service_account_email: str,
+    *,
+    additional_status_trackers: Sequence[WritebackStatusTracker] = (),
 ) -> Response:
     """Enqueues a Cloud Task to perform the writeback separately.
 
@@ -85,8 +124,13 @@ def handle_writeback_enqueue(
         handler_path: Relative path to the Cloud Task handler endpoint.
         service_account_email: Service account Cloud Tasks uses to mint the OIDC
             token the handler endpoint authenticates against.
+        additional_status_trackers: Trackers that record each status before the
+            executor's own tracker does, such as the Postgres tracker for a
+            contact note sent with an idempotency key.
     """
-    status_tracker = writeback_executor.create_status_tracker()
+    status_tracker = _AllStatusTrackers(
+        [*additional_status_trackers, writeback_executor.create_status_tracker()]
+    )
 
     try:
         cloud_task_manager = SingleCloudTaskQueueManager(

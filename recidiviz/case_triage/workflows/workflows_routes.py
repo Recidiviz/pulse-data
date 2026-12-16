@@ -79,7 +79,13 @@ from recidiviz.case_triage.workflows.workflows_authorization import (
     require_workflows_or_meetings_system_type_permission,
     require_workflows_system_type_permission,
 )
+from recidiviz.case_triage.workflows.writeback.base import (
+    RequestDataT,
+    WritebackExecutorInterface,
+    WritebackStatusTracker,
+)
 from recidiviz.case_triage.workflows.writeback.contact_note import (
+    IDEMPOTENCY_KEY_REGEX,
     ContactNoteRequestData,
 )
 from recidiviz.case_triage.workflows.writeback.contact_note_request import (
@@ -120,6 +126,10 @@ from recidiviz.case_triage.workflows.writeback.us_tn_contact_note import (
     UsTnContactNoteRequestData,
     UsTnContactNoteWritebackExecutor,
     UsTnTEPEContactNoteRequestData,
+)
+from recidiviz.case_triage.workflows.writeback.writeback_request_store import (
+    WritebackRequestStatusTracker,
+    WritebackRequestStore,
 )
 from recidiviz.common.constants.states import StateCode
 from recidiviz.common.google_cloud.single_cloud_task_queue_manager import (
@@ -401,18 +411,75 @@ def create_workflows_api_blueprint() -> Blueprint:
                         HTTPStatus.UNAUTHORIZED,
                     )
 
-        writeback_or_enqueue_fn = (
-            (
-                lambda executor: handle_writeback_enqueue(
+        def dispatch_writeback(
+            executor: WritebackExecutorInterface[RequestDataT],
+            additional_status_trackers: list[WritebackStatusTracker],
+        ) -> Response:
+            if parsed_request_body.should_queue_task:
+                return handle_writeback_enqueue(
                     executor,
                     cloud_run_metadata.url,
                     f"/workflows/external_request/{parsed_request_body.state_code}/insert_contact_note",
                     cloud_run_metadata.service_account_email,
+                    additional_status_trackers=additional_status_trackers,
                 )
+            return handle_writeback(
+                executor, additional_status_trackers=additional_status_trackers
             )
-            if parsed_request_body.should_queue_task
-            else handle_writeback
-        )
+
+        def writeback_or_enqueue_fn(
+            executor: WritebackExecutorInterface[RequestDataT],
+        ) -> Response:
+            if (idempotency_key := parsed_request_body.idempotency_key) is None:
+                return dispatch_writeback(executor, [])
+
+            store = WritebackRequestStore(
+                state_code=StateCode(parsed_request_body.state_code)
+            )
+            # The Cloud Tasks redelivery continues the attempt the first call
+            # claimed, so only the first call claims the key.
+            if not g.is_cloud_task_request and not store.start_write(
+                idempotency_key=idempotency_key,
+                system_type=parsed_request_body.system_type,
+                staff_id=parsed_request_body.staff_id,
+            ):
+                return jsonify_response(
+                    "A contact note with this idempotency key is in progress "
+                    "or was already written",
+                    HTTPStatus.CONFLICT,
+                )
+            if not parsed_request_body.should_queue_task and not store.begin_write(
+                idempotency_key
+            ):
+                logging.info(
+                    "Skipped a [%s] contact note write that another delivery "
+                    "already began",
+                    parsed_request_body.state_code,
+                )
+                # Cloud Tasks retries a delivery that doesn't return 2xx.
+                return jsonify_response(
+                    "Another request is already writing this contact note",
+                    HTTPStatus.OK if g.is_cloud_task_request else HTTPStatus.CONFLICT,
+                )
+
+            try:
+                return dispatch_writeback(
+                    executor,
+                    [
+                        WritebackRequestStatusTracker(
+                            store=store, idempotency_key=idempotency_key
+                        )
+                    ],
+                )
+            except Exception:
+                # Only status trackers or the queue raise here, possibly before
+                # the note was sent, so a failure lets the caller retry now. A
+                # status already recorded as final stays.
+                store.finish_write(
+                    idempotency_key=idempotency_key,
+                    status=ExternalSystemRequestStatus.FAILURE,
+                )
+                raise
 
         # Every executor below writes to the state's supervision system.
         match parsed_request_body:
@@ -479,6 +546,45 @@ def create_workflows_api_blueprint() -> Blueprint:
                     f"[{parsed_request_body.state_code}]",
                     HTTPStatus.BAD_REQUEST,
                 )
+
+    @workflows_api.get(
+        "/external_request/<state>/contact_note_status/<idempotency_key>"
+    )
+    def get_contact_note_status(state: str, idempotency_key: str) -> Response:
+        """Returns the status of the contact note the caller sent with
+        idempotency_key. A caller who isn't a Recidiviz user can only see notes
+        written as their own staff ID; any other key returns 404, the same as a key
+        no one sent."""
+        if not IDEMPOTENCY_KEY_REGEX.fullmatch(idempotency_key):
+            return jsonify_response("Invalid idempotency key", HTTPStatus.BAD_REQUEST)
+
+        state_code = StateCode(state.upper())
+        writeback_status = WritebackRequestStore(state_code=state_code).get_status(
+            idempotency_key
+        )
+        not_found_response = jsonify_response(
+            "No contact note found for this idempotency key", HTTPStatus.NOT_FOUND
+        )
+        if writeback_status is None:
+            return not_found_response
+        if (
+            not g.is_recidiviz_user
+            and writeback_status.staff_id != g.authenticated_user_external_id
+        ):
+            return not_found_response
+
+        require_workflows_or_meetings_system_type_permission(
+            system_type=writeback_status.system_type, state_code=state_code
+        )
+        return make_response(
+            jsonify(
+                {
+                    "status": writeback_status.status.value,
+                    "updatedAt": writeback_status.updated_at.isoformat(),
+                }
+            ),
+            HTTPStatus.OK,
+        )
 
     @workflows_api.post("/external_request/<state>/enqueue_sms_request")
     @requires_api_schema(WorkflowsEnqueueSmsRequestSchema)

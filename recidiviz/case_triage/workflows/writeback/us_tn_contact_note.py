@@ -445,8 +445,8 @@ TOMIS_TRANSPORT_CONFIG = RestTransportConfig(
 )
 
 
-# TODO(#70781): Move status tracking to Postgres and create an API to get
-# writeback job status.
+# TODO(#70781): Record status in Postgres only, through
+# WritebackRequestStatusTracker, once the staff app sends idempotency keys.
 class UsTnContactNoteStatusTracker(WritebackStatusTracker):
     """Tracks writeback status for US_TN contact notes in Firestore."""
 

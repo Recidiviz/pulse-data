@@ -69,6 +69,9 @@ from recidiviz.case_triage.workflows.writeback.us_tn_contact_note import (
     UsTnContactNoteRequestData,
     UsTnContactTypeCode,
 )
+from recidiviz.case_triage.workflows.writeback.writeback_request_store import (
+    WritebackRequestStatus,
+)
 from recidiviz.common.common_utils import convert_nested_dictionary_keys
 from recidiviz.common.constants.state.external_id_types import (
     US_TN_DOC,
@@ -4524,3 +4527,492 @@ class TestOptimizeRoute(WorkflowsBlueprintTestCase):
             )
 
         self.assertEqual(response.status_code, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+
+MEETING_ID = "c3f1a9e2-7b4d-4e8a-9f21-0d6b5e3a8c47"
+
+
+@patch(
+    "recidiviz.case_triage.workflows.workflows_routes.WritebackRequestStore",
+    autospec=True,
+)
+class TestContactNoteWritebackStatus(WorkflowsBlueprintTestCase):
+    """Tests for the idempotency key on insert_contact_note and for
+    get_contact_note_status."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.environ_patcher = patch.dict(
+            os.environ, {"AUTH0_CLAIM_NAMESPACE": "https://recidiviz-test"}
+        )
+        self.environ_patcher.start()
+
+    def tearDown(self) -> None:
+        self.environ_patcher.stop()
+        super().tearDown()
+
+    def _post_us_co_contact_note(
+        self,
+        *,
+        idempotency_key: str | None,
+        should_queue_task: bool,
+        headers: dict[str, str],
+    ) -> TestResponse:
+        request_body = {
+            "stateCode": "US_CO",
+            "personExternalId": PERSON_EXTERNAL_ID,
+            "personExternalIdType": "US_CO_OFFENDERID",
+            "staffId": STAFF_ID,
+            "staffIdType": "US_CO_PARTYID",
+            "contactOffice": "100000001",
+            "contactNoteDateTime": "2023-01-01T01:23:45",
+            "contactLocation": "OV2",
+            "contactMethod": "2",
+            "contactDurationMinutes": 30,
+            "noteBody": "Test note body",
+            "shouldQueueTask": should_queue_task,
+        }
+        if idempotency_key is not None:
+            request_body["idempotencyKey"] = idempotency_key
+        with self.test_app.test_request_context():
+            return self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers=headers,
+                json=request_body,
+            )
+
+    def _get_us_co_contact_note_status(
+        self, *, idempotency_key: str, headers: dict[str, str]
+    ) -> TestResponse:
+        with self.test_app.test_request_context():
+            return self.test_client.get(
+                f"/workflows/external_request/US_CO/contact_note_status/{idempotency_key}",
+                headers=headers,
+            )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_with_idempotency_key_tracks_status(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = True
+        mock_store.return_value.begin_write.return_value = True
+
+        response = self._post_us_co_contact_note(
+            idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_store.assert_called_once_with(state_code=StateCode.US_CO)
+        mock_store.return_value.start_write.assert_called_once_with(
+            idempotency_key=MEETING_ID,
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id=STAFF_ID,
+        )
+        mock_store.return_value.begin_write.assert_called_once_with(MEETING_ID)
+        mock_interface.return_value.execute.assert_called_once()
+        mock_store.return_value.finish_write.assert_called_once_with(
+            idempotency_key=MEETING_ID, status=ExternalSystemRequestStatus.SUCCESS
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_with_started_idempotency_key_conflicts(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = False
+
+        response = self._post_us_co_contact_note(
+            idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.CONFLICT, response.status_code)
+        mock_interface.return_value.execute.assert_not_called()
+        mock_store.return_value.finish_write.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_without_idempotency_key_skips_store(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(
+            idempotency_key=None, should_queue_task=False, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_interface.return_value.execute.assert_called_once()
+        mock_store.assert_not_called()
+
+    def test_insert_contact_note_with_invalid_idempotency_key_rejected(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._post_us_co_contact_note(
+            idempotency_key="meeting/../1", should_queue_task=False, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.BAD_REQUEST, response.status_code)
+        mock_store.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.helpers._verify_cloud_task_oidc_token", return_value=True
+    )
+    @patch("recidiviz.case_triage.helpers.in_gcp", return_value=True)
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_cloud_task_redelivery_tracks_status_without_starting(
+        self,
+        mock_interface: MagicMock,
+        _mock_in_gcp: MagicMock,
+        _mock_verify_token: MagicMock,
+        mock_store: MagicMock,
+    ) -> None:
+        mock_store.return_value.begin_write.return_value = True
+
+        response = self._post_us_co_contact_note(
+            idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_interface.return_value.execute.assert_called_once()
+        mock_store.return_value.start_write.assert_not_called()
+        mock_store.return_value.begin_write.assert_called_once_with(MEETING_ID)
+        mock_store.return_value.finish_write.assert_called_once_with(
+            idempotency_key=MEETING_ID, status=ExternalSystemRequestStatus.SUCCESS
+        )
+
+    @patch(
+        "recidiviz.case_triage.helpers._verify_cloud_task_oidc_token", return_value=True
+    )
+    @patch("recidiviz.case_triage.helpers.in_gcp", return_value=True)
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_cloud_task_redelivery_skips_write_already_begun(
+        self,
+        mock_interface: MagicMock,
+        _mock_in_gcp: MagicMock,
+        _mock_verify_token: MagicMock,
+        mock_store: MagicMock,
+    ) -> None:
+        mock_store.return_value.begin_write.return_value = False
+
+        with self.assertLogs(level="INFO"):
+            response = self._post_us_co_contact_note(
+                idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_interface.return_value.execute.assert_not_called()
+        mock_store.return_value.finish_write.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_conflicts_when_another_delivery_began(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = True
+        mock_store.return_value.begin_write.return_value = False
+
+        with self.assertLogs(level="INFO"):
+            response = self._post_us_co_contact_note(
+                idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+            )
+
+        self.assertEqual(HTTPStatus.CONFLICT, response.status_code)
+        mock_interface.return_value.execute.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_records_failure_when_a_tracker_raises(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = True
+        mock_store.return_value.begin_write.return_value = True
+        mock_interface.return_value.create_status_tracker.return_value.set_status.side_effect = RuntimeError(
+            "Firestore unavailable"
+        )
+
+        with self.assertLogs(level="ERROR"):
+            response = self._post_us_co_contact_note(
+                idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+            )
+
+        self.assertEqual(HTTPStatus.INTERNAL_SERVER_ERROR, response.status_code)
+        mock_interface.return_value.execute.assert_not_called()
+        mock_store.return_value.finish_write.assert_called_once_with(
+            idempotency_key=MEETING_ID, status=ExternalSystemRequestStatus.FAILURE
+        )
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_insert_contact_note_queued_with_idempotency_key_starts_write(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+        mock_store: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = True
+
+        response = self._post_us_co_contact_note(
+            idempotency_key=MEETING_ID, should_queue_task=True, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_store.return_value.start_write.assert_called_once_with(
+            idempotency_key=MEETING_ID,
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id=STAFF_ID,
+        )
+        mock_task_manager.return_value.create_task.assert_called_once()
+        # The queued payload comes from this request data, so the redelivery
+        # carries the key.
+        self.assertEqual(MEETING_ID, mock_interface.call_args.args[0].idempotency_key)
+        mock_interface.return_value.execute.assert_not_called()
+        mock_store.return_value.begin_write.assert_not_called()
+        mock_store.return_value.finish_write.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    def test_insert_contact_note_with_idempotency_key_records_failure(
+        self, mock_interface: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.start_write.return_value = True
+        mock_store.return_value.begin_write.return_value = True
+        mock_interface.return_value.execute.side_effect = ConnectionError(
+            "connection reset"
+        )
+
+        with self.assertLogs(level="ERROR"):
+            response = self._post_us_co_contact_note(
+                idempotency_key=MEETING_ID, should_queue_task=False, headers={}
+            )
+
+        self.assertEqual(HTTPStatus.INTERNAL_SERVER_ERROR, response.status_code)
+        mock_store.return_value.finish_write.assert_called_once_with(
+            idempotency_key=MEETING_ID, status=ExternalSystemRequestStatus.FAILURE
+        )
+
+    def test_get_contact_note_status_for_own_note(self, mock_store: MagicMock) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.get_status.return_value = WritebackRequestStatus(
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id=STAFF_ID,
+            status=ExternalSystemRequestStatus.SUCCESS,
+            updated_at=datetime.datetime(
+                2023, 1, 1, 1, 23, 45, tzinfo=datetime.timezone.utc
+            ),
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        self.assertEqual(
+            {"status": "SUCCESS", "updatedAt": "2023-01-01T01:23:45+00:00"},
+            response.get_json(),
+        )
+        mock_store.assert_called_once_with(state_code=StateCode.US_CO)
+        mock_store.return_value.get_status.assert_called_once_with(MEETING_ID)
+
+    def test_get_contact_note_status_for_recidiviz_user(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "recidiviz", allowed_states=["US_CO"]
+        )
+        mock_store.return_value.get_status.return_value = WritebackRequestStatus(
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id=STAFF_ID,
+            status=ExternalSystemRequestStatus.IN_PROGRESS,
+            updated_at=datetime.datetime(
+                2023, 1, 1, 1, 23, 45, tzinfo=datetime.timezone.utc
+            ),
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={"Origin": "http://localhost:3000"}
+        )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        self.assertEqual(
+            {"status": "IN_PROGRESS", "updatedAt": "2023-01-01T01:23:45+00:00"},
+            response.get_json(),
+        )
+
+    def test_get_contact_note_status_for_other_staff_not_found(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.get_status.return_value = WritebackRequestStatus(
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id="789",
+            status=ExternalSystemRequestStatus.SUCCESS,
+            updated_at=datetime.datetime(
+                2023, 1, 1, 1, 23, 45, tzinfo=datetime.timezone.utc
+            ),
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.NOT_FOUND, response.status_code)
+
+    def test_get_contact_note_status_for_unknown_key_not_found(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+        mock_store.return_value.get_status.return_value = None
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.NOT_FOUND, response.status_code)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_authorization.get_workflows_enabled_states",
+        return_value=["US_CO"],
+    )
+    def test_get_contact_note_status_without_permission_denied(
+        self, _mock_enabled_states: MagicMock, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsFacilities": True},
+        )
+        mock_store.return_value.get_status.return_value = WritebackRequestStatus(
+            system_type=WorkflowsSystemType.SUPERVISION,
+            staff_id=STAFF_ID,
+            status=ExternalSystemRequestStatus.SUCCESS,
+            updated_at=datetime.datetime(
+                2023, 1, 1, 1, 23, 45, tzinfo=datetime.timezone.utc
+            ),
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={"Origin": "http://localhost:3000"}
+        )
+
+        self.assertEqual(HTTPStatus.UNAUTHORIZED, response.status_code)
+
+    def test_get_contact_note_status_with_invalid_key_rejected(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"meetingsSupervision": True},
+            authorized_party=MEETINGS_STAGING_AUTH0_CLIENT_ID,
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key="meeting.1", headers={}
+        )
+
+        self.assertEqual(HTTPStatus.BAD_REQUEST, response.status_code)
+        mock_store.assert_not_called()
+
+    def test_get_contact_note_status_other_client_without_origin_denied(
+        self, mock_store: MagicMock
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            authorized_party="some-other-client-id",
+        )
+
+        response = self._get_us_co_contact_note_status(
+            idempotency_key=MEETING_ID, headers={}
+        )
+
+        self.assertEqual(HTTPStatus.FORBIDDEN, response.status_code)
+        mock_store.assert_not_called()

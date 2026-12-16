@@ -243,7 +243,11 @@ class TestSchemaUtils(unittest.TestCase):
             "llm_extraction_job_document",
             "llm_extraction_cap_override",
         ]
-        workflows_table_names = ["opportunity", "opportunity_configuration"]
+        workflows_table_names = [
+            "opportunity",
+            "opportunity_configuration",
+            "writeback_request",
+        ]
         insights_table_names = [
             "metric_benchmarks",
             "supervision_client_events",

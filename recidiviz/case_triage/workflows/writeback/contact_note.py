@@ -17,6 +17,9 @@
 """Shared request data model and author line for contact note writebacks."""
 import re
 from datetime import datetime
+from typing import Annotated
+
+from pydantic import StringConstraints
 
 from recidiviz.case_triage.workflows.writeback.base import WritebackRequestData
 from recidiviz.workflows.types import WorkflowsSystemType
@@ -25,6 +28,11 @@ AUTHOR_LINE_PREFIX = "\n\nEntered via Recidiviz"
 # Characters reserved at the end of each note for the author line, e.g.
 # "\n\nEntered via Recidiviz by J. Smith".
 AUTHOR_LINE_MAX_LENGTH = 100
+
+# Allows UUIDs and the other URL-safe IDs callers use, since the status route takes
+# the key as a path segment.
+IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
+IDEMPOTENCY_KEY_REGEX = re.compile(IDEMPOTENCY_KEY_PATTERN)
 
 _NAME_WORD_START_REGEX = re.compile(r"\b\w")
 _MC_PREFIX_REGEX = re.compile(r"\bMc(\w)")
@@ -47,6 +55,13 @@ class ContactNoteRequestData(WritebackRequestData):
     # The system the person is in, which decides which executor writes the note
     # and whether the caller needs supervision or facilities access.
     system_type: WorkflowsSystemType = WorkflowsSystemType.SUPERVISION
+
+    # A key, such as the Meetings app's meeting ID, that the caller can use to poll
+    # the write's status. The route rejects a second write with the same key while
+    # the first is in progress or after it succeeds.
+    idempotency_key: Annotated[
+        str | None, StringConstraints(pattern=IDEMPOTENCY_KEY_PATTERN)
+    ] = None
 
 
 def name_in_title_case(name: str) -> str:

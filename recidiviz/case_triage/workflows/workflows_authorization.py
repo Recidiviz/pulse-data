@@ -28,7 +28,10 @@ from recidiviz.case_triage.authorization_utils import (
     get_active_feature_variants,
     on_successful_authorization_requested_state,
 )
-from recidiviz.case_triage.helpers import INSERT_CONTACT_NOTE_ENDPOINT
+from recidiviz.case_triage.helpers import (
+    GET_CONTACT_NOTE_STATUS_ENDPOINT,
+    INSERT_CONTACT_NOTE_ENDPOINT,
+)
 from recidiviz.case_triage.workflows.writeback.contact_note_request import (
     CONTACT_NOTE_WRITEBACK_STATE_CODES,
 )
@@ -109,9 +112,13 @@ def on_successful_authorization(claims: Dict[str, Any]) -> None:
 
 def _get_enabled_states_for_request() -> List[str]:
     """Returns the states the requested endpoint serves. The Meetings app also
-    calls insert_contact_note, so that route serves every state with a contact
-    note writeback executor, whether or not Workflows is enabled there."""
-    if request.endpoint == INSERT_CONTACT_NOTE_ENDPOINT:
+    calls insert_contact_note and get_contact_note_status, so those routes serve
+    every state with a contact note writeback executor, whether or not Workflows
+    is enabled there."""
+    if request.endpoint in (
+        INSERT_CONTACT_NOTE_ENDPOINT,
+        GET_CONTACT_NOTE_STATUS_ENDPOINT,
+    ):
         return [state_code.value for state_code in CONTACT_NOTE_WRITEBACK_STATE_CODES]
     return get_workflows_enabled_states()
 
