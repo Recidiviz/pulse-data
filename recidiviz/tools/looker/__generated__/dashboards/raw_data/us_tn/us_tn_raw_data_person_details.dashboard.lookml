@@ -965,7 +965,7 @@
       us_tn_PERSON.is_deleted]
     sorts: [us_tn_PERSON.DATE_OF_BIRTH__raw]
     note_display: hover
-    note_text: "Person master table in MiCase, holding primary name, date of birth, gender, and current housing/office location for both JII and staff records. Keyed on PERSON_ID. 5 of 29 columns have no comment in the MiCase data dictionary and are left undocumented here."
+    note_text: "Person master table in MiCase, holding primary name, date of birth, gender, and current housing/office location for both JII and staff records. Keyed on PERSON_ID. 4 of 29 columns have no comment in the MiCase data dictionary and are left undocumented here."
     listen: 
       View Type: us_tn_OffenderName.view_type
       US_TN_STAFF_USERID: us_tn_MEA_PROFILES.USERID

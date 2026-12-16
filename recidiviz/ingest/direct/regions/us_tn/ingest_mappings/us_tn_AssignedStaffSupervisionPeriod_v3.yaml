@@ -109,7 +109,11 @@ output:
                   - "PRDI|Revoked in Absentia"
                 StateSupervisionPeriodTerminationReason.PARDONED:
                   - "PADI|Pardon"
-                # These come from cs_oos_closure_dates, not CS_OMS_SUP_CL --
+                # From a latest DEAD movement on PM_INMATE_TRAFFIC_HISTORY, which
+                # closes CS and CC episodes MiCase left open.
+                StateSupervisionPeriodTerminationReason.DEATH:
+                  - "DEAD|Deceased"
+                # These come from cs_movement_closure_dates, not CS_OMS_SUP_CL --
                 # a movement code ending in "OJ" ("to Other Jurisdiction") on
                 # PM_INMATE_TRAFFIC_HISTORY, matching legacy's own single
                 # TRANSFER_TO_OTHER_JURISDICTION bucket for its equivalent
