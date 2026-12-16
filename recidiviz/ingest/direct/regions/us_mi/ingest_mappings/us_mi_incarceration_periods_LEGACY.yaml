@@ -12,6 +12,7 @@ input_columns:
   next_movement_reason_id: STRING
   reporting_station_name: STRING
   location_code: STRING
+  facility_name: STRING
   location_type_id: STRING
   county: STRING
   cell_type_id: STRING
@@ -43,7 +44,7 @@ output:
                   - "226" # SAI - Special Alternative Incarceration
                   - "14294" # Residential Reentry Program
           county_code: county
-          facility: location_code
+          facility: facility_name
           housing_unit:
             $concat:
               $values:

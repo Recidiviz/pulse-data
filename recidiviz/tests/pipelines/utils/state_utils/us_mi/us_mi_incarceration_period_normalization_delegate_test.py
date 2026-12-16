@@ -220,6 +220,190 @@ class TestUsMiIncarcerationNormalizationDelegate(unittest.TestCase):
 
         self.assertEqual(result, expected_periods)
 
+    def test_infer_additional_periods_omni_new_commitment_while_under_sentence(
+        self,
+    ) -> None:
+        """Someone out on a writ who returns with OMNI movement 10 (New Commitment -
+        While Under Sentence) stayed in custody, so the gap is filled."""
+        incarceration_period_1 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2022, 6, 1),
+            admission_reason=StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE,
+            admission_reason_raw_text="status change",
+            release_date=date(2022, 7, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE,
+            release_reason_raw_text="37",
+            external_id="ip-1",
+            custody_level=StateIncarcerationPeriodCustodyLevel.MEDIUM,
+            custody_level_raw_text="medium",
+            incarceration_type=StateIncarcerationType.STATE_PRISON,
+            incarceration_type_raw_text="state prison",
+            specialized_purpose_for_incarceration=StateSpecializedPurposeForIncarceration.GENERAL,
+            specialized_purpose_for_incarceration_raw_text="general",
+            county_code="COUNTY A",
+            custodial_authority=StateCustodialAuthority.STATE_PRISON,
+            custodial_authority_raw_text="state",
+        )
+
+        incarceration_period_2 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2022, 7, 22),
+            release_date=date(2022, 9, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.STATUS_CHANGE,
+            release_reason_raw_text="status change",
+            admission_reason=StateIncarcerationPeriodAdmissionReason.NEW_ADMISSION,
+            admission_reason_raw_text="10",
+            external_id="ip-2",
+        )
+
+        incarceration_periods = [incarceration_period_1, incarceration_period_2]
+
+        sp_index = default_normalized_sp_index_for_tests(supervision_periods=[])
+
+        result = self.delegate.infer_additional_periods(
+            incarceration_periods=incarceration_periods,
+            person_id=self.person_id,
+            supervision_period_index=sp_index,
+        )
+
+        expected_periods = [
+            incarceration_period_1,
+            incarceration_period_2,
+            StateIncarcerationPeriod.new_with_defaults(
+                incarceration_period_id=2600000000012312345,
+                external_id="ip-1-TEMPORARY_RELEASE",
+                state_code=_STATE_CODE,
+                admission_date=date(2022, 7, 1),
+                release_date=date(2022, 7, 22),
+                admission_reason=StateIncarcerationPeriodAdmissionReason.TEMPORARY_RELEASE,
+                release_reason=StateIncarcerationPeriodReleaseReason.RETURN_FROM_TEMPORARY_RELEASE,
+                county_code="COUNTY A",
+                custodial_authority=StateCustodialAuthority.STATE_PRISON,
+                custodial_authority_raw_text="state",
+                specialized_purpose_for_incarceration=StateSpecializedPurposeForIncarceration.GENERAL,
+                specialized_purpose_for_incarceration_raw_text="general",
+                incarceration_type=StateIncarcerationType.STATE_PRISON,
+                incarceration_type_raw_text="state prison",
+                custody_level=StateIncarcerationPeriodCustodyLevel.MEDIUM,
+                custody_level_raw_text="medium",
+            ),
+        ]
+
+        self.assertEqual(result, expected_periods)
+
+    def test_infer_additional_periods_coms_new_commitment_parole_violator_with_new_sentence(
+        self,
+    ) -> None:
+        incarceration_period_1 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2026, 6, 1),
+            admission_reason=StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE,
+            admission_reason_raw_text="status change",
+            release_date=date(2026, 7, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE,
+            release_reason_raw_text="RELEASED - TO COURT ON WRIT",
+            external_id="ip-1",
+            custody_level=StateIncarcerationPeriodCustodyLevel.MEDIUM,
+            custody_level_raw_text="medium",
+            incarceration_type=StateIncarcerationType.STATE_PRISON,
+            incarceration_type_raw_text="state prison",
+            specialized_purpose_for_incarceration=StateSpecializedPurposeForIncarceration.GENERAL,
+            specialized_purpose_for_incarceration_raw_text="general",
+            county_code="COUNTY A",
+            custodial_authority=StateCustodialAuthority.STATE_PRISON,
+            custodial_authority_raw_text="state",
+        )
+
+        incarceration_period_2 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2026, 7, 22),
+            release_date=date(2026, 9, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.STATUS_CHANGE,
+            release_reason_raw_text="status change",
+            admission_reason=StateIncarcerationPeriodAdmissionReason.REVOCATION,
+            admission_reason_raw_text="NEW COMMITMENT - PAROLE VIOL. W/ NEW SENTENCE",
+            external_id="ip-2",
+        )
+
+        incarceration_periods = [incarceration_period_1, incarceration_period_2]
+
+        sp_index = default_normalized_sp_index_for_tests(supervision_periods=[])
+
+        result = self.delegate.infer_additional_periods(
+            incarceration_periods=incarceration_periods,
+            person_id=self.person_id,
+            supervision_period_index=sp_index,
+        )
+
+        expected_periods = [
+            incarceration_period_1,
+            incarceration_period_2,
+            StateIncarcerationPeriod.new_with_defaults(
+                incarceration_period_id=2600000000012312345,
+                external_id="ip-1-TEMPORARY_RELEASE",
+                state_code=_STATE_CODE,
+                admission_date=date(2026, 7, 1),
+                release_date=date(2026, 7, 22),
+                admission_reason=StateIncarcerationPeriodAdmissionReason.TEMPORARY_RELEASE,
+                release_reason=StateIncarcerationPeriodReleaseReason.RETURN_FROM_TEMPORARY_RELEASE,
+                county_code="COUNTY A",
+                custodial_authority=StateCustodialAuthority.STATE_PRISON,
+                custodial_authority_raw_text="state",
+                specialized_purpose_for_incarceration=StateSpecializedPurposeForIncarceration.GENERAL,
+                specialized_purpose_for_incarceration_raw_text="general",
+                incarceration_type=StateIncarcerationType.STATE_PRISON,
+                incarceration_type_raw_text="state prison",
+                custody_level=StateIncarcerationPeriodCustodyLevel.MEDIUM,
+                custody_level_raw_text="medium",
+            ),
+        ]
+
+        self.assertEqual(result, expected_periods)
+
+    def test_infer_additional_periods_new_commitment_not_on_prison_status(
+        self,
+    ) -> None:
+        """OMNI movement 13 (New Commitment) usually follows a real release rather than
+        a return from a writ, so the gap is not filled."""
+        incarceration_period_1 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2022, 6, 1),
+            admission_reason=StateIncarcerationPeriodAdmissionReason.STATUS_CHANGE,
+            admission_reason_raw_text="status change",
+            release_date=date(2022, 7, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.TEMPORARY_RELEASE,
+            release_reason_raw_text="37",
+            external_id="ip-1",
+        )
+
+        incarceration_period_2 = StateIncarcerationPeriod.new_with_defaults(
+            state_code=_STATE_CODE,
+            admission_date=date(2022, 7, 22),
+            release_date=date(2022, 9, 1),
+            release_reason=StateIncarcerationPeriodReleaseReason.STATUS_CHANGE,
+            release_reason_raw_text="status change",
+            admission_reason=StateIncarcerationPeriodAdmissionReason.NEW_ADMISSION,
+            admission_reason_raw_text="13",
+            external_id="ip-2",
+        )
+
+        incarceration_periods = [incarceration_period_1, incarceration_period_2]
+
+        sp_index = default_normalized_sp_index_for_tests(supervision_periods=[])
+
+        result = self.delegate.infer_additional_periods(
+            incarceration_periods=incarceration_periods,
+            person_id=self.person_id,
+            supervision_period_index=sp_index,
+        )
+
+        expected_periods = [
+            incarceration_period_1,
+            incarceration_period_2,
+        ]
+
+        self.assertEqual(result, expected_periods)
+
     # Test case 2: test that new period does not get created if it's not a temporary release release reason
     def test_infer_additional_periods_not_release_release_reason(self) -> None:
         incarceration_period_1 = StateIncarcerationPeriod.new_with_defaults(

@@ -86,6 +86,25 @@ class UsMiIncarcerationNormalizationDelegate(
         "RETURNED - AS PAROLE TECHNICAL RULE VIOLATOR - VIOLATION SUSTAINED": StateSupervisionViolationType.TECHNICAL,
     }
 
+    # Admission reason raw text for new commitments of someone who was already on a
+    # prison status, such as someone out to court on a writ who comes back with a new
+    # sentence. Uppercased because ingest uppercases enum raw text. Other new commitment
+    # movements (OMNI 13-16, 158, 159) are left out because they usually follow a real
+    # release, often with a supervision period in between.
+    _NEW_COMMITMENT_WHILE_ON_PRISON_STATUS_RAW_TEXTS = frozenset(
+        {
+            # OMNI: New Commitment - While Under Sentence (Rec Ctr Only)
+            "10",
+            # OMNI: New Commitment - Escaper w/ New Sentence (Rec. Ctr. Only)
+            "11",
+            # OMNI: New Commitment - Parole Viol. w/ New Sentence (Rec Ctr Only)
+            "12",
+            "NEW COMMITMENT - WHILE UNDER SENTENCE",
+            "NEW COMMITMENT - ESCAPER W/ NEW SENTENCE",
+            "NEW COMMITMENT - PAROLE VIOL. W/ NEW SENTENCE",
+        }
+    )
+
     _MAX_INFERRENCE_GAP_LENGTH = 30
 
     def incarceration_admission_reason_override(
@@ -109,7 +128,8 @@ class UsMiIncarcerationNormalizationDelegate(
         """
 
         # Scenario 1: infer an incarceration period in gaps between IPs that end with release reason TEMPORARY RELEASE
-        #             and IPs that begin with admission reason RETURN_FROM_TEMPORARY_RELEASE or TEMPORARY_RELEASE
+        #             and IPs that begin with admission reason RETURN_FROM_TEMPORARY_RELEASE or TEMPORARY_RELEASE,
+        #             or with a new commitment of someone already on a prison status
         new_incarceration_periods = (
             self._us_mi_infer_additional_temporary_release_periods(
                 person_id=person_id,
@@ -184,16 +204,20 @@ class UsMiIncarcerationNormalizationDelegate(
             incarceration_periods
         )
 
-    @staticmethod
+    @classmethod
     def _us_mi_infer_additional_temporary_release_periods(
+        cls,
         person_id: int,
         incarceration_periods: List[StateIncarcerationPeriod],
     ) -> List[StateIncarcerationPeriod]:
         """
         Infer an additional IP for gaps between IPs that end because of a temporary release
         (such as a hospital trip or a court writ) and subsequent non-adjacent IPs that start
-        because of return from temporary release, or that start because of a temporary
-        release. The second case is someone still out on the temporary release, such as the
+        because of return from temporary release, because of a new commitment of someone
+        already on a prison status, or because of a temporary release. A new commitment
+        return is someone who went out to court on a writ and came back with a new
+        sentence; they stayed in custody, so the gap is filled the same as for a plain
+        return. The last case is someone still out on the temporary release, such as the
         COMS period at the 2026 cutover for someone who left before it and hadn't returned.
         """
 
@@ -248,6 +272,8 @@ class UsMiIncarcerationNormalizationDelegate(
                 for ip in ips_following_range
                 if ip.admission_reason
                 == StateIncarcerationPeriodAdmissionReason.RETURN_FROM_TEMPORARY_RELEASE
+                or ip.admission_reason_raw_text
+                in cls._NEW_COMMITMENT_WHILE_ON_PRISON_STATUS_RAW_TEXTS
             ]
             ips_still_on_temp_release = [
                 ip
