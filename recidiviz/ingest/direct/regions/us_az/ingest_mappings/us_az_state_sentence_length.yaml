@@ -1,17 +1,15 @@
 # yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
 manifest_language: 1.0.0
-# TODO(#34648) Understand and update community supervision dates.
-launch_env:
-  $env: is_local
 input_columns:
   OFFENSE_ID: STRING
   PERSON_ID: STRING
   UPDT_DTM: DATETIME
-  CommunitySupervisionBeginDate: STRING
-  EarnedReleaseCreditDate: STRING
-  SentenceExpirationDate: STRING
-  TransitionToAbsoluteDischargeDate: STRING
-  AbsoluteDischargeDate: STRING
+  min_term_years: INTEGER
+  min_term_months: INTEGER
+  min_term_days: INTEGER
+  max_term_years: INTEGER
+  max_term_months: INTEGER
+  max_term_days: INTEGER
 unused_columns: []
 output:
   StatePerson:
@@ -22,31 +20,14 @@ output:
     sentences:
       - StateSentence:
           external_id: OFFENSE_ID
+          # Projected release dates come from state_sentence_group instead, where
+          # ACIS calculates them for the whole episode.
           sentence_lengths:
             - StateSentenceLength:
                 length_update_datetime: UPDT_DTM
-                # TR to ADD date is the equivalent of CSBD when a person is being released
-                # to probation instead of community supervision. We want to include
-                # whichever of these dates a person has in this field.
-                parole_eligibility_date_external:
-                  $conditional:
-                    - $if:
-                        $is_null: CommunitySupervisionBeginDate
-                      $then: TransitionToAbsoluteDischargeDate
-                    - $else: CommunitySupervisionBeginDate
-                # ADD is the equivalent of ERCD when a person is being released
-                # to probation instead of community supervision. We want to include
-                # whichever of these dates a person has in this field.
-                projected_completion_date_min_external:
-                  $conditional:
-                    - $if:
-                        $is_null: EarnedReleaseCreditDate
-                      $then: AbsoluteDischargeDate
-                    - $else: EarnedReleaseCreditDate
-                # If a person is not eligible for community supervision, then the latest
-                # they can be released from prison is their Sentence Expiration Date (SED). If they
-                # are eligible for community supervision, then the latest they can be released
-                # from prison is their Community Supervision End Date, which is 115% of the SED.
-                # For the purpose of sentence calculations, we never want to key off of CSED,
-                # so we consider SED to be the maximum completion date.
-                projected_completion_date_max_external: SentenceExpirationDate
+                min_term_years: min_term_years
+                min_term_months: min_term_months
+                min_term_days: min_term_days
+                max_term_years: max_term_years
+                max_term_months: max_term_months
+                max_term_days: max_term_days
