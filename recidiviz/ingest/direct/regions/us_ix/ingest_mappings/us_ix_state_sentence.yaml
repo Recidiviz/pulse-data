@@ -14,7 +14,6 @@ input_columns:
   SentenceOrderEventTypeName: STRING
   parent_sentence_external_id_array: STRING
   SentenceDetailUpdateDate: STRING
-  SegmentEndDate: DATE
   SegmentPED: DATE
   SegmentMaxYears: STRING
   SegmentMaxMonths: STRING
@@ -73,8 +72,6 @@ output:
                       # One row per sentence, so this is the current length, not a series.
                       length_update_datetime: SentenceDetailUpdateDate
                       projected_completion_date_max_external: projected_completion_date_max
-                      # SegmentEndDate is the sentence start plus its minimum length.
-                      projected_completion_date_min_external: SegmentEndDate
                       parole_eligibility_date_external: SegmentPED
                       sentence_length_days_max:
                         $conditional:
