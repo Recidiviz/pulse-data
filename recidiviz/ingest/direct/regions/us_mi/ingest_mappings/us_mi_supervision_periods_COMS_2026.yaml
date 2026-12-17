@@ -158,6 +158,7 @@ output:
                         - "Discharged - Court Discharged with Time Served"
                         - "Released - To Court on Writ"
                         - "Discharged - On the Maximum"
+                        - "Discharged - From Prison Under HYTA Without Probation"
                         - "Discharged - From Parole"
                         - "Discharged - Early from Parole"
                         - "Released - Court Released on Bond"
@@ -237,6 +238,7 @@ output:
                         - "Discharged - Early from Parole"
                         - "Discharged - Early Discharge from Probation"
                         - "Discharged - Court Discharged with Time Served"
+                        - "Discharged - From Prison Under HYTA Without Probation"
                         - "Sentenced to Jail Only"
                         - "Sentenced to Monetary Only Sentence"
                       StateSupervisionPeriodTerminationReason.EXPIRATION:

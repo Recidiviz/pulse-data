@@ -177,6 +177,7 @@ output:
                         - "Discharged - From Parole"
                         - "Discharged - From Prison on Max - Transfer for Probation"
                         - "Discharged - From Prison Under HYTA & Continued on Probation"
+                        - "Discharged - From Prison Under HYTA Without Probation"
                         - "Discharged - From Probation"
                         - "Discharged - From Probation Without Improvement"
                         - "Discharged - On the Maximum"
@@ -311,6 +312,7 @@ output:
                               - "Discharged - From Prison Under HYTA & Continued on Probation"
                             StateIncarcerationPeriodReleaseReason.SENTENCE_SERVED:
                               - "Discharged - On the Maximum"
+                              - "Discharged - From Prison Under HYTA Without Probation"
                               - "Discharged - From Parole"
                               - "Discharged - Early from Parole"
                               - "Discharged - Court Discharged with Time Served"

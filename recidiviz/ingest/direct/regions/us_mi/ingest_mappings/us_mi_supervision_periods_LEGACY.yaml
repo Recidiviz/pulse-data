@@ -775,6 +775,7 @@ output:
                         - "39" # Death on Limited Furlough
                         - "40" # Death on Temporary Release
                         - "Death in Institution"
+                        - "Death on Parole"
                         - "Death on Probation"
                         - "Death on Temporary Release"
                       StateSupervisionPeriodTerminationReason.DISCHARGE:
