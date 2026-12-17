@@ -28,11 +28,11 @@ output:
                         - "SERVING"
                       StateSentenceStatus.COMPLETED:
                         - "COMPLETED"
+                      StateSentenceStatus.REVOKED:
+                        - "REVOKED"
                 sequence_num:
                   $conditional:
                     - $if:
                         $equal: [status, $literal("SERVING")]
                       $then: $literal("1")
-                    - $else_if:
-                        $equal: [status, $literal("COMPLETED")]
-                      $then: $literal("2")
+                    - $else: $literal("2")
