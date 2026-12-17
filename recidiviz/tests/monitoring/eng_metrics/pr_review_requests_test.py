@@ -94,6 +94,29 @@ def _requested(
     }
 
 
+def _removed(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    occurred_at: datetime,
+    actor_login: str | None,
+    requested_reviewer_login: str | None,
+    requested_team_slug: str | None,
+) -> dict:
+    """A ReviewRequestRemovedEvent row in timeline_items in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "item_type": "ReviewRequestRemovedEvent",
+        "occurred_at": occurred_at,
+        "actor_login": actor_login,
+        "requested_reviewer_login": requested_reviewer_login,
+        "requested_team_slug": requested_team_slug,
+    }
+
+
 # PR 1 by erin, read by crawl c1. Most tests put their events on it.
 _ERIN_PR_1 = _pull_request(
     pr_number=1,
@@ -102,6 +125,17 @@ _ERIN_PR_1 = _pull_request(
     author_login="erin",
     author_type="User",
 )
+
+# The columns the request source tests check.
+_SOURCE_COLUMNS = [
+    "request_index",
+    "requested_login",
+    "requested_team_slug",
+    "request_source",
+    "assigned_from_team_slug",
+    "auto_assigned",
+    "removed_at",
+]
 
 
 class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
@@ -158,6 +192,791 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
             expected_result=expected_result,
         )
 
+    def test_swap_three_people_same_second(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="bob",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="carol",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                # The swap removal is not a removal of the team request.
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 3,
+                    "requested_login": "bob",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 4,
+                    "requested_login": "carol",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_people_before_removal_still_routed(self) -> None:
+        """GitHub can record the person requests a second or two before it removes
+        the team request.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(2),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_person_request_second_before_team_request_is_routed(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(2),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_person_request_three_seconds_before_team_request_is_named(
+        self,
+    ) -> None:
+        """The request is within ROUTED_REQUEST_MAX_SECONDS_FROM_SWAP of the swap
+        removal, but GitHub never stamps a routed request that long before its team
+        request.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(3),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(4),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_late_removal_is_not_swap(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(30),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(30),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                # The removal came 30 seconds after the request, so GitHub did not
+                # swap the team.
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": False,
+                    "removed_at": _t(30),
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_hand_pick_after_swap_is_named(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(25),
+                        actor_login="erin",
+                        requested_reviewer_login="dave",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                # 24 seconds after the swap removal, so erin picked dave by hand.
+                {
+                    "request_index": 3,
+                    "requested_login": "dave",
+                    "requested_team_slug": None,
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_copilot_request_in_swap_second_is_named(self) -> None:
+        """GitHub never picks the Copilot review bot from a team."""
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="copilot-pull-request-reviewer",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 3,
+                    "requested_login": "copilot-pull-request-reviewer",
+                    "requested_team_slug": None,
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_deleted_account_request_in_swap_second_is_named(self) -> None:
+        """A request with neither a login nor a team is to a deleted account or a
+        deleted team, so it is never routed.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": None,
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 3,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_two_teams_swapped_same_second(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-b",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-b",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                # Requests in the same second are numbered by team slug.
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-b",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                # Both swaps are near alice's request, and team-a's request has the
+                # lower request_index.
+                {
+                    "request_index": 3,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_two_teams_swapped_at_different_seconds(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-b",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(2),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-b",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(2),
+                        actor_login="erin",
+                        requested_reviewer_login="bob",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-b",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": True,
+                    "removed_at": None,
+                },
+                # Both swaps are near each person's request. Each person goes to
+                # the team whose removal came in the same second as their request.
+                {
+                    "request_index": 3,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-a",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+                {
+                    "request_index": 4,
+                    "requested_login": "bob",
+                    "requested_team_slug": None,
+                    "request_source": "routed",
+                    "assigned_from_team_slug": "team-b",
+                    "auto_assigned": None,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_kept_team_request(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+            },
+            columns=_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "request_source": "team",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": False,
+                    "removed_at": None,
+                },
+            ],
+        )
+
+    def test_removal_after_rerequest_withdraws_only_the_rerequest(self) -> None:
+        """The removal comes after the second request to alice, so it withdraws
+        only that one. removed_at stops at the next request to the same person, so
+        the first request keeps a null removed_at.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(200),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(300),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "removed_at"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "removed_at": None},
+                {"request_index": 2, "requested_login": "alice", "removed_at": _t(300)},
+            ],
+        )
+
     def test_deleted_account_request(self) -> None:
         self._run_view_test(
             input_rows={
@@ -173,12 +992,18 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=["request_index", "requested_login", "requested_team_slug"],
+            columns=[
+                "request_index",
+                "requested_login",
+                "requested_team_slug",
+                "request_source",
+            ],
             expected_result=[
                 {
                     "request_index": 1,
                     "requested_login": None,
                     "requested_team_slug": None,
+                    "request_source": "named",
                 },
             ],
         )
@@ -243,6 +1068,10 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                 "pr_author_login",
                 "pr_author_kind",
                 "requested_at",
+                "request_source",
+                "assigned_from_team_slug",
+                "auto_assigned",
+                "removed_at",
             ],
             expected_result=[
                 {
@@ -256,6 +1085,10 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "pr_author_login": "erin",
                     "pr_author_kind": "human",
                     "requested_at": _t(10),
+                    "request_source": "named",
+                    "assigned_from_team_slug": None,
+                    "auto_assigned": None,
+                    "removed_at": None,
                 },
             ],
         )

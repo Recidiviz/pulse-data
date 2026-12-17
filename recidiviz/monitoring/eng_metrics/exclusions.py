@@ -54,6 +54,11 @@ EXCLUDED_FEEDBACK_LOGINS: list[str] = ["helperbot-recidiviz"]
 AGENT_AUTHOR_LOGINS: list[str] = ["claude", "copilot-swe-agent"]
 
 
+# Bot accounts that GitHub lets an author request as a reviewer. The crawl stores
+# no account type for a requested reviewer.
+NON_PERSON_REVIEWER_LOGINS: list[str] = ["copilot-pull-request-reviewer"]
+
+
 class PRAuthorKind(Enum):
     """The kind of account that authored a PR, as labeled by author_kind_sql.
     author_kind_sql checks the kinds in this order and takes the first that fits:
