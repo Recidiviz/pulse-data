@@ -26,7 +26,13 @@ from recidiviz.github.metrics.tables import (
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_review_requests import (
+    PR_REVIEW_REQUESTS_VIEW_BUILDER,
+)
 from recidiviz.monitoring.eng_metrics.pr_reviews import PR_REVIEWS_VIEW_BUILDER
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+)
 from recidiviz.source_tables.yaml_managed.collect_yaml_managed_source_table_configs import (
     build_source_table_repository_for_yaml_managed_tables,
 )
@@ -98,6 +104,29 @@ def _requested(
     }
 
 
+def _removed(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    occurred_at: datetime,
+    actor_login: str | None,
+    requested_reviewer_login: str | None,
+    requested_team_slug: str | None,
+) -> dict:
+    """A ReviewRequestRemovedEvent row in timeline_items in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "item_type": "ReviewRequestRemovedEvent",
+        "occurred_at": occurred_at,
+        "actor_login": actor_login,
+        "requested_reviewer_login": requested_reviewer_login,
+        "requested_team_slug": requested_team_slug,
+    }
+
+
 def _review(
     *,
     pr_number: int,
@@ -138,6 +167,16 @@ _ERIN_PR_1 = _pull_request(
 # The columns that say which round a review is in.
 _ROUND_COLUMNS = ["review_id", "reviewer_login", "review_round"]
 
+# The columns that say which round a review is in and how its reviewer was asked.
+_ROUND_AND_SOURCE_COLUMNS = [
+    "review_id",
+    "reviewer_login",
+    "review_round",
+    "request_source",
+    "via_team_slug",
+    "request_index",
+]
+
 
 class PrReviewsViewTest(BigQueryEmulatorTestCase):
     """Tests for PR_REVIEWS_VIEW_BUILDER."""
@@ -176,13 +215,15 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
         columns: list[str],
         expected_result: list[dict],
     ) -> None:
-        """Loads input_rows into their tables, builds pr_latest_crawl with its real
-        query, then checks the listed columns of every view row, ordered by
+        """Loads input_rows into their tables, builds the parent views with their
+        real queries, then checks the listed columns of every view row, ordered by
         review_id. A table not in input_rows is empty.
         """
         for address, rows in input_rows.items():
             self.load_rows_into_table(address=address, data=rows)
         self._materialize(PR_LATEST_CRAWL_VIEW_BUILDER)
+        self._materialize(PR_STATE_INTERVALS_VIEW_BUILDER)
+        self._materialize(PR_REVIEW_REQUESTS_VIEW_BUILDER)
         view_query = PR_REVIEWS_VIEW_BUILDER.build().view_query
         self.run_query_test(
             query_str=(
@@ -289,6 +330,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                 "comment_count",
                 "body_length",
                 "review_round",
+                "request_source",
+                "via_team_slug",
+                "request_index",
             ],
             expected_result=[
                 {
@@ -306,6 +350,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                     "comment_count": 2,
                     "body_length": 40,
                     "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
                 },
             ],
         )
@@ -390,8 +437,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
         )
 
     def test_deleted_accounts(self) -> None:
-        """A deleted reviewer and a deleted PR author both count as human, and a
-        deleted account's review is always its own round 1.
+        """A deleted reviewer and a deleted PR author both count as human. A
+        deleted account has a null login, so the request and the two reviews never
+        share a round. If they did, the reviews would be named.
         """
         self._run_view_test(
             input_rows={
@@ -402,6 +450,16 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                         crawled_at=datetime(2026, 10, 20, 2, tzinfo=timezone.utc),
                         author_login=None,
                         author_type=None,
+                    ),
+                ],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug=None,
                     ),
                 ],
                 REVIEWS_ADDRESS: [
@@ -433,6 +491,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                 "review_id",
                 "reviewer_login",
                 "review_round",
+                "request_source",
+                "via_team_slug",
+                "request_index",
                 "reviewer_kind",
                 "pr_author_kind",
             ],
@@ -441,6 +502,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                     "review_id": "r1",
                     "reviewer_login": None,
                     "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
                     "reviewer_kind": "human",
                     "pr_author_kind": "human",
                 },
@@ -448,6 +512,9 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
                     "review_id": "r2",
                     "reviewer_login": None,
                     "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
                     "reviewer_kind": "human",
                     "pr_author_kind": "human",
                 },
@@ -710,4 +777,648 @@ class PrReviewsViewTest(BigQueryEmulatorTestCase):
             },
             columns=_ROUND_COLUMNS,
             expected_result=[],
+        )
+
+    def test_routed_round_with_follow_up(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(100),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(200),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "routed",
+                    "via_team_slug": "team-a",
+                    "request_index": 2,
+                },
+                # The follow-up has no request of its own and copies the round's.
+                {
+                    "review_id": "r2",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "routed",
+                    "via_team_slug": "team-a",
+                    "request_index": 2,
+                },
+            ],
+        )
+
+    def test_rerequest_round_2_keeps_source(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(200),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(100),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(300),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "routed",
+                    "via_team_slug": "team-a",
+                    "request_index": 2,
+                },
+                {
+                    "review_id": "r2",
+                    "reviewer_login": "alice",
+                    "review_round": 2,
+                    "request_source": "named",
+                    "via_team_slug": None,
+                    "request_index": 3,
+                },
+            ],
+        )
+
+    def test_nudge_after_routed_stays_routed(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(50),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(100),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "routed",
+                    "via_team_slug": "team-a",
+                    "request_index": 2,
+                },
+            ],
+        )
+
+    def test_withdrawn_request_gives_no_source(self) -> None:
+        """GitHub routed alice from team-a, and her request was removed before her
+        review, so the round has no live request.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(1800),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(3600),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
+                },
+            ],
+        )
+
+    def test_request_removed_and_made_again_takes_live_request(self) -> None:
+        """erin toggled alice off and on in the sidebar. The first request was
+        withdrawn, so the round points at the second.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _removed(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(5),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(3600),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "alice",
+                    "review_round": 1,
+                    "request_source": "named",
+                    "via_team_slug": None,
+                    "request_index": 2,
+                },
+            ],
+        )
+
+    def test_team_queue_review(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="carol",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(13),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "carol",
+                    "review_round": 1,
+                    "request_source": "team",
+                    "via_team_slug": "team-a",
+                    "request_index": 1,
+                },
+            ],
+        )
+
+    def test_named_reviewer_does_not_take_team_queue(self) -> None:
+        """bob's first review answers team-a's request too, but bob had his own
+        request, so both his reviews, the later thread reply included, are named.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login="bob",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="bob",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(11),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login="bob",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(15),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                # bob's request sorts before team-a's in the same second.
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "bob",
+                    "review_round": 1,
+                    "request_source": "named",
+                    "via_team_slug": None,
+                    "request_index": 1,
+                },
+                {
+                    "review_id": "r2",
+                    "reviewer_login": "bob",
+                    "review_round": 1,
+                    "request_source": "named",
+                    "via_team_slug": None,
+                    "request_index": 1,
+                },
+            ],
+        )
+
+    def test_follow_up_after_unrequested_stays_unrequested(self) -> None:
+        """bob's review at 11:00 answers team-a's request, but it is a follow-up
+        in a round that bob's unrequested review at 09:00 started.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="bob",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(9),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login="bob",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(11),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "bob",
+                    "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
+                },
+                {
+                    "review_id": "r2",
+                    "reviewer_login": "bob",
+                    "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
+                },
+            ],
+        )
+
+    def test_second_reviewer_after_team_answered(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="carol",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(11),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login="dave",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_at(12),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=_ROUND_AND_SOURCE_COLUMNS,
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": "carol",
+                    "review_round": 1,
+                    "request_source": "team",
+                    "via_team_slug": "team-a",
+                    "request_index": 1,
+                },
+                # carol's review already answered team-a's request.
+                {
+                    "review_id": "r2",
+                    "reviewer_login": "dave",
+                    "review_round": 1,
+                    "request_source": "unrequested",
+                    "via_team_slug": None,
+                    "request_index": None,
+                },
+            ],
+        )
+
+    def test_deleted_account_review_takes_team_queue(self) -> None:
+        """A deleted account counts as human, so its review answers team-a's
+        request and takes the work from the team's queue.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_at(10),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug="team-a",
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=None,
+                        author_type=None,
+                        state="COMMENTED",
+                        submitted_at=_at(13),
+                        comment_count=2,
+                        body_length=40,
+                    ),
+                ],
+            },
+            columns=[
+                "review_id",
+                "reviewer_login",
+                "review_round",
+                "request_source",
+                "via_team_slug",
+                "request_index",
+                "reviewer_kind",
+            ],
+            expected_result=[
+                {
+                    "review_id": "r1",
+                    "reviewer_login": None,
+                    "review_round": 1,
+                    "request_source": "team",
+                    "via_team_slug": "team-a",
+                    "request_index": 1,
+                    "reviewer_kind": "human",
+                },
+            ],
         )
