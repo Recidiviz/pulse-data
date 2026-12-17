@@ -154,6 +154,133 @@ class BuildPseudonymizedFieldsForSchemaTest(TestCase):
         ]
         self.assertEqual({}, build_pseudonymized_fields_for_schema(schema))
 
+    def test_json_maps_to_nested_dict(self) -> None:
+        schema = [
+            Json(
+                name="person_details",
+                description="Details about the person",
+                mode="NULLABLE",
+                fields=[
+                    Date(
+                        name="birthdate",
+                        description="Date of birth",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.DATE_OF_BIRTH,
+                    ),
+                    String(
+                        name="gender",
+                        description="Gender",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.NOT_PII,
+                    ),
+                ],
+            ),
+        ]
+        self.assertEqual(
+            {"person_details": {"birthdate": "date_of_birth"}},
+            build_pseudonymized_fields_for_schema(schema),
+        )
+
+    def test_repeated_json_maps_to_list_holding_nested_dict(self) -> None:
+        schema = [
+            Json(
+                name="tasks",
+                description="Upcoming supervision tasks",
+                mode="REPEATED",
+                fields=[
+                    String(
+                        name="type",
+                        description="Task type",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.NOT_PII,
+                    ),
+                    String(
+                        name="note",
+                        description="Staff note about the task",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.FREE_TEXT,
+                    ),
+                ],
+            ),
+        ]
+        self.assertEqual(
+            {"tasks": [{"note": "paragraph"}]},
+            build_pseudonymized_fields_for_schema(schema),
+        )
+
+    def test_json_nested_in_json_maps_to_nested_dict(self) -> None:
+        schema = [
+            Json(
+                name="person_details",
+                description="Details about the person",
+                mode="NULLABLE",
+                fields=[
+                    Json(
+                        name="assessor",
+                        description="Assessor who last met with the person",
+                        mode="NULLABLE",
+                        fields=[
+                            String(
+                                name="assessor_id",
+                                description="Assessor ID",
+                                mode="NULLABLE",
+                                pii_category=ColumnPiiCategory.EXTERNAL_ID,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        ]
+        self.assertEqual(
+            {"person_details": {"assessor": {"assessor_id": "uuid4"}}},
+            build_pseudonymized_fields_for_schema(schema),
+        )
+
+    def test_json_with_no_pii_fields_is_omitted(self) -> None:
+        schema = [
+            Json(
+                name="current_sentences",
+                description="Current sentences",
+                mode="NULLABLE",
+                fields=[
+                    Integer(
+                        name="sentence_length_days",
+                        description="Sentence length in days",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.NOT_PII,
+                    ),
+                ],
+            ),
+        ]
+        self.assertEqual({}, build_pseudonymized_fields_for_schema(schema))
+
+    def test_json_with_no_fields_is_omitted(self) -> None:
+        schema = [
+            Record(
+                name="person_details",
+                description="Details about the person",
+                mode="NULLABLE",
+                fields=[
+                    String(
+                        name="birthday",
+                        description="Birthday of the person",
+                        mode="NULLABLE",
+                        pii_category=ColumnPiiCategory.DATE_OF_BIRTH,
+                    ),
+                    Json(
+                        name="assessor",
+                        description="Assessor who last met with the person",
+                        mode="NULLABLE",
+                        fields=[],
+                    ),
+                ],
+            ),
+        ]
+        self.assertEqual(
+            {"person_details": {"birthday": "date_of_birth"}},
+            build_pseudonymized_fields_for_schema(schema),
+        )
+
     def test_plain_column_is_omitted(self) -> None:
         schema = [
             big_query_view_column.String(
@@ -189,28 +316,6 @@ class BuildPseudonymizedFieldsForSchemaTest(TestCase):
         ]
         self.assertEqual({}, build_pseudonymized_fields_for_schema(schema))
 
-    def test_json_column_with_pii_is_logged_and_omitted(self) -> None:
-        schema = [
-            Json(
-                name="case_notes",
-                description="Case notes",
-                mode="NULLABLE",
-                pii_category=ColumnPiiCategory.FREE_TEXT,
-            ),
-        ]
-        with self.assertLogs(level="INFO") as logs:
-            self.assertEqual({}, build_pseudonymized_fields_for_schema(schema))
-        self.assertEqual(
-            [
-                "INFO:root:Unexpected field type: <class "
-                "'recidiviz.calculator.query.state.views.workflows.workflows_view_column.Json'> "
-                "marked as PII for column path: case_notes. Cannot mark a repeated "
-                "field or JSON object as PII since the entire object cannot be masked "
-                "with fake data. Create a record instead and mark each PII sub field."
-            ],
-            logs.output,
-        )
-
     def test_repeated_scalar_column_with_pii_is_logged_and_omitted(self) -> None:
         schema = [
             String(
@@ -227,9 +332,8 @@ class BuildPseudonymizedFieldsForSchemaTest(TestCase):
                 "INFO:root:Unexpected field type: <class "
                 "'recidiviz.calculator.query.state.views.workflows.workflows_view_column.String'> "
                 "marked as PII for column path: prior_state_ids. Cannot mark a "
-                "repeated field or JSON object as PII since the entire object cannot "
-                "be masked with fake data. Create a record instead and mark each PII "
-                "sub field."
+                "repeated field as PII since the entire object cannot be masked with "
+                "fake data. Create a record instead and mark each PII sub field."
             ],
             logs.output,
         )

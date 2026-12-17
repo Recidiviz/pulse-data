@@ -53,15 +53,24 @@ def build_pseudonymized_fields_for_schema(
 
     For example, a schema with these columns (types abridged):
 
-        assessor            STRING   PERSON_NAME
-        assessment_score    INTEGER  NOT_PII
+        assessor_id         STRING                             EXTERNAL_ID
+        assessment_score    INTEGER                            NOT_PII
         case_notes          REPEATED RECORD
-            note_title      STRING   NOT_PII
-            note_body       STRING   FREE_TEXT
+            note_title      STRING                             NOT_PII
+            note_body       STRING                             FREE_TEXT
+        person_details      JSON
+            birthdate       DATE                               DATE_OF_BIRTH
+        sentences           JSON
+            sentence_id     REPEATED STRING                    EXTERNAL_ID
 
     would return:
 
-        {"assessor": "name", "case_notes": [{"note_body": "paragraph"}]}
+        {
+            "assessor_id": "uuid4",
+            "case_notes": [{"note_body": "paragraph"}],
+            "person_details": {"birthdate": "date_of_birth"},
+            "sentences": [{"sentence_id": "uuid4"}],
+        }
     """
     return _build_pseudonymized_fields(
         columns=schema,
@@ -78,7 +87,7 @@ def _build_pseudonymized_fields(
     for column in columns:
         column_path = f"{parent_column_path}{column.name}"
 
-        if isinstance(column, Record):
+        if isinstance(column, (Json, Record)):
             subfield_spec = _build_pseudonymized_fields(
                 columns=column.fields,
                 parent_column_path=f"{column_path}.",
@@ -103,9 +112,8 @@ def _build_pseudonymized_fields(
         if isinstance(column, Json) or column.mode == "REPEATED":
             logging.info(
                 "Unexpected field type: %s marked as PII for column path: %s. Cannot "
-                "mark a repeated field or JSON object as PII since the entire object "
-                "cannot be masked with fake data. Create a record instead and mark "
-                "each PII sub field.",
+                "mark a repeated field as PII since the entire object cannot be masked "
+                "with fake data. Create a record instead and mark each PII sub field.",
                 type(column),
                 column_path,
             )

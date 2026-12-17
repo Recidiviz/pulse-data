@@ -248,9 +248,9 @@ class TestPseudonymizeRecord(TestCase):
             )
         self.assertEqual(
             [
-                "INFO:root:Failed to create the pseudonymized record. Expected a json "
-                "dictionary string or dictionary for field: address. Pseudonymized ID: "
-                "p_4f2a9c."
+                "INFO:root:Failed to create the pseudonymized record for "
+                "pseudonymized ID: p_4f2a9c. Expected a dict or a json object "
+                "string but received a <class 'str'>."
             ],
             logs.output,
         )
@@ -281,44 +281,6 @@ class TestPseudonymizeRecord(TestCase):
             logs.output,
         )
 
-    def test_replaces_fields_nested_in_json_string(self) -> None:
-        delegate = TestETLDelegateWithPseudonymizedFields(StateCode.US_XX, FILENAME)
-        record = {
-            "person_external_id": "A123456",
-            "person_name": '{"given_names": "Jane", "surname": "Realperson", '
-            '"name_suffix": "Jr"}',
-        }
-        self.assertEqual(
-            {
-                "person_external_id": "A123456",
-                "person_name": '{"given_names": "Sandra", "surname": "Hall", '
-                '"name_suffix": "Jr"}',
-            },
-            delegate.pseudonymize_record(record, seed=SEED),
-        )
-
-    def test_returns_none_when_json_string_field_is_not_expected_object(self) -> None:
-        delegate = TestETLDelegateWithPseudonymizedFields(StateCode.US_XX, FILENAME)
-        with self.assertLogs(level="INFO") as logs:
-            self.assertIsNone(
-                delegate.pseudonymize_record(
-                    record={
-                        "pseudonymized_id": "p_4f2a9c",
-                        "person_id": 1234,
-                        "person_name": '["Jane", "Realperson"]',
-                    },
-                    seed=SEED,
-                )
-            )
-        self.assertEqual(
-            [
-                "INFO:root:Failed to create the pseudonymized record. Expected a json "
-                "dictionary string or dictionary for field: person_name. Pseudonymized "
-                "ID: p_4f2a9c."
-            ],
-            logs.output,
-        )
-
     def test_returns_none_when_doubly_nested_field_does_not_match(self) -> None:
         class TestETLDelegateWithDoublyNestedPseudonymizedField(TestETLDelegate):
             STATIC_PSEUDONYMIZED_FIELDS = {
@@ -340,9 +302,9 @@ class TestPseudonymizeRecord(TestCase):
             )
         self.assertEqual(
             [
-                "INFO:root:Failed to create the pseudonymized record. Expected a json "
-                "dictionary string or dictionary for field: address. Pseudonymized ID: "
-                "p_4f2a9c."
+                "INFO:root:Failed to create the pseudonymized record for "
+                "pseudonymized ID: p_4f2a9c. Expected a dict or a json object "
+                "string but received a <class 'str'>."
             ],
             logs.output,
         )
@@ -391,6 +353,84 @@ class TestPseudonymizeRecord(TestCase):
             delegate.pseudonymize_record(record, seed=SEED),
         )
 
+    def test_replaces_fields_nested_in_json_string(self) -> None:
+        delegate = TestETLDelegateWithPseudonymizedFields(StateCode.US_XX, FILENAME)
+        record = {
+            "person_external_id": "A123456",
+            "person_name": '{"given_names": "Jane", "surname": "Realperson", '
+            '"name_suffix": "Jr"}',
+        }
+        self.assertEqual(
+            {
+                "person_external_id": "A123456",
+                "person_name": '{"given_names": "Sandra", "surname": "Hall", '
+                '"name_suffix": "Jr"}',
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_fields_in_each_element_of_json_array_string(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {"sentences": [{"sentence_id": "word"}]}
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        record = {
+            "sentences": '[{"sentence_id": "S-1042", "sentence_length_days": 365}, '
+            '{"sentence_id": "S-2210", "sentence_length_days": 90}]'
+        }
+        self.assertEqual(
+            {
+                "sentences": '[{"sentence_id": "will", "sentence_length_days": 365}, '
+                '{"sentence_id": "economy", "sentence_length_days": 90}]'
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_replaces_fields_in_each_json_string_element_of_list(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {"tasks": [{"note": "word"}]}
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        record = {
+            "tasks": [
+                '{"type": "contact", "note": "Jane moved."}',
+                '{"type": "home_visit", "note": "Jane got a job."}',
+            ]
+        }
+        self.assertEqual(
+            {
+                "tasks": [
+                    '{"type": "contact", "note": "will"}',
+                    '{"type": "home_visit", "note": "economy"}',
+                ]
+            },
+            delegate.pseudonymize_record(record, seed=SEED),
+        )
+
+    def test_returns_none_when_list_field_json_string_is_not_an_array(self) -> None:
+        class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
+            STATIC_PSEUDONYMIZED_FIELDS = {"sentences": [{"sentence_id": "word"}]}
+
+        delegate = TestETLDelegateWithListPseudonymizedField(StateCode.US_XX, FILENAME)
+        with self.assertLogs(level="INFO") as logs:
+            self.assertIsNone(
+                delegate.pseudonymize_record(
+                    record={
+                        "pseudonymized_id": "p_4f2a9c",
+                        "sentences": '{"sentence_id": "S-1042"}',
+                    },
+                    seed=SEED,
+                )
+            )
+        self.assertEqual(
+            [
+                "INFO:root:Failed to create the pseudonymized record. Expected a list "
+                "or json array string for field: sentences. Pseudonymized ID: "
+                "p_4f2a9c."
+            ],
+            logs.output,
+        )
+
     def test_returns_none_when_list_field_is_not_a_list_of_dicts(self) -> None:
         class TestETLDelegateWithListPseudonymizedField(TestETLDelegate):
             STATIC_PSEUDONYMIZED_FIELDS = {"case_notes": [{"note_body": "paragraph"}]}
@@ -408,8 +448,9 @@ class TestPseudonymizeRecord(TestCase):
             )
         self.assertEqual(
             [
-                "INFO:root:Failed to create the pseudonymized record. Expected a list "
-                "of dictionaries for field: case_notes. Pseudonymized ID: p_4f2a9c."
+                "INFO:root:Failed to create the pseudonymized record for "
+                "pseudonymized ID: p_4f2a9c. Expected a dict or a json object "
+                "string but received a <class 'str'>.",
             ],
             logs.output,
         )
@@ -508,9 +549,9 @@ class TestPseudonymizeRecord(TestCase):
             )
         self.assertEqual(
             [
-                "INFO:root:Failed to create the pseudonymized record. Expected a json "
-                "dictionary string or dictionary for field: address. Pseudonymized ID: "
-                "None."
+                "INFO:root:Failed to create the pseudonymized record for "
+                "pseudonymized ID: None. Expected a dict or a json object "
+                "string but received a <class 'str'>.",
             ],
             logs.output,
         )

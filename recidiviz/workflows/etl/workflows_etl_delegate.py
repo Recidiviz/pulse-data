@@ -63,6 +63,31 @@ PSEUDONYMIZED_ID = "pseudonymized_id"
 METADATA_FIELD = "metadata"
 
 
+def _parse_if_json_string(
+    value: Any,
+    is_json_string: bool,
+    pseudonymized_id: Any | None,
+) -> dict[str, Any] | None:
+    """Returns value parsed as JSON if it is a string and logs if the string is not a
+    json string or array."""
+    if not is_json_string:
+        return value
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError:
+        logging.info(
+            "Failed to create the pseudonymized record for pseudonymized ID: %s. "
+            "Expected a dict or a json object string but received a %s.",
+            pseudonymized_id,
+            type(value),
+        )
+        return None
+
+
+def _serialize_data(data: dict[str, Any], to_json: bool) -> dict[str, Any] | str:
+    return json.dumps(data) if to_json else data
+
+
 class WorkflowsETLDelegate(abc.ABC):
     """Abstract class containing the ETL logic for transforming and exporting Workflows records."""
 
@@ -159,24 +184,49 @@ class WorkflowsETLDelegate(abc.ABC):
             return None
 
         self._faker.seed_instance(seed)
-        result = copy.deepcopy(record)
-        return self._pseudonymize_fields_on_record(
-            record=result,
+        raw_record = copy.deepcopy(record)
+
+        result = self._pseudonymize_fields_on_record(
+            raw_record=raw_record,
             pseudonymized_fields=self.pseudonymized_fields,
             pseudonymized_id=record.get(PSEUDONYMIZED_ID),
         )
+        if isinstance(result, str):
+            return None
+        return result
+
+    def _fake_value(
+        self, field: str, faker_provider: str, pseudonymized_id: Any | None
+    ) -> Any:
+        """Returns the value that replaces field in a pseudonymized record. If the field
+        is an ID, the fake value will be the pseudonymized ID, so the masked record can
+        still be traced back for debugging; otherwise the fake value will come from the
+        Faker provider."""
+        if field in FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID and pseudonymized_id:
+            return pseudonymized_id
+        fake_value = getattr(self._faker, faker_provider)()
+        # Providers such as date_of_birth return date objects, but exported records
+        # hold dates as ISO strings and nested JSON fields must stay serializable.
+        if isinstance(fake_value, date):
+            return fake_value.isoformat()
+        return fake_value
 
     def _pseudonymize_fields_on_record(
         self,
-        record: dict[str, Any],
+        raw_record: dict[str, Any] | str,
         pseudonymized_fields: dict[str, Any],
         pseudonymized_id: Any | None,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any] | str | None:
         """
         Updates record in place with pseudonymized values for all fields in
         `pseudonymized_fields`. Returns None if `psuedonymized_fields` structure does
         not mirror `record`.
         """
+        is_json_string = isinstance(raw_record, str)
+        record = _parse_if_json_string(raw_record, is_json_string, pseudonymized_id)
+        if record is None:
+            return None
+
         for field, value in pseudonymized_fields.items():
             if field not in record or record[field] is None:
                 continue
@@ -192,51 +242,20 @@ class WorkflowsETLDelegate(abc.ABC):
                         pseudonymized_id,
                     )
                     return None
-                if field in FIELDS_TO_REPLACE_WITH_PSEUDONYMIZE_ID:
-                    # Use the pseudonymized ID so the masked record can still be traced
-                    # back for debugging without exposing the PII IDs.
-                    record[field] = (
-                        record.get(PSEUDONYMIZED_ID) or getattr(self._faker, value)()
-                    )
-                    continue
-                fake_value = getattr(self._faker, value)()
-                # Providers such as date_of_birth return date objects, but exported
-                # records hold dates as ISO strings and nested JSON fields must stay
-                # serializable.
-                if isinstance(fake_value, date):
-                    fake_value = fake_value.isoformat()
-                record[field] = fake_value
+                record[field] = self._fake_value(
+                    field=field,
+                    faker_provider=value,
+                    pseudonymized_id=record.get(PSEUDONYMIZED_ID),
+                )
             elif isinstance(value, dict):
-                # Nested fields such as person_name arrive as JSON strings. Parse them
-                # to reach their fields, then serialize them back so transform_row
-                # receives the same shape as it does for the original record.
-                is_nested_json_string = False
-                if isinstance(nested_record, str):
-                    try:
-                        nested_record = json.loads(nested_record)
-                        is_nested_json_string = True
-                    except json.JSONDecodeError:
-                        nested_record = None
-                if not isinstance(nested_record, dict):
-                    logging.info(
-                        "Failed to create the pseudonymized record. Expected a "
-                        "json dictionary string or dictionary for field: %s. "
-                        "Pseudonymized ID: %s.",
-                        field,
-                        pseudonymized_id,
-                    )
+                pseudonymized_element = self._pseudonymize_fields_on_record(
+                    raw_record=nested_record,
+                    pseudonymized_fields=value,
+                    pseudonymized_id=pseudonymized_id,
+                )
+                if pseudonymized_element is None:
                     return None
-                if (
-                    self._pseudonymize_fields_on_record(
-                        record=nested_record,
-                        pseudonymized_fields=value,
-                        pseudonymized_id=pseudonymized_id,
-                    )
-                    is None
-                ):
-                    return None
-                if is_nested_json_string:
-                    record[field] = json.dumps(nested_record)
+                record[field] = pseudonymized_element
             elif isinstance(value, list):
                 if len(value) != 1 or not isinstance(value[0], dict):
                     logging.info(
@@ -248,26 +267,33 @@ class WorkflowsETLDelegate(abc.ABC):
                         pseudonymized_id,
                     )
                     return None
-                if not isinstance(nested_record, list) or not all(
-                    isinstance(element, dict) for element in nested_record
-                ):
+                # A JSON column that holds an array of objects can arrive as a list or a
+                # JSON array string.
+                list_is_json_string = isinstance(nested_record, str)
+                parsed_record = _parse_if_json_string(
+                    value=nested_record,
+                    is_json_string=list_is_json_string,
+                    pseudonymized_id=pseudonymized_id,
+                )
+                if not isinstance(parsed_record, list):
                     logging.info(
-                        "Failed to create the pseudonymized record. Expected a list of "
-                        "dictionaries for field: %s. Pseudonymized ID: %s.",
+                        "Failed to create the pseudonymized record. Expected a list or "
+                        "json array string for field: %s. Pseudonymized ID: %s.",
                         field,
                         pseudonymized_id,
                     )
                     return None
-                for element in nested_record:
-                    if (
-                        self._pseudonymize_fields_on_record(
-                            record=element,
-                            pseudonymized_fields=value[0],
-                            pseudonymized_id=pseudonymized_id,
-                        )
-                        is None
-                    ):
+                pseudonymized_list = []
+                for element in parsed_record:
+                    pseudonymized_element = self._pseudonymize_fields_on_record(
+                        raw_record=element,
+                        pseudonymized_fields=value[0],
+                        pseudonymized_id=pseudonymized_id,
+                    )
+                    if pseudonymized_element is None:
                         return None
+                    pseudonymized_list.append(pseudonymized_element)
+                record[field] = _serialize_data(pseudonymized_list, list_is_json_string)
             else:
                 logging.info(
                     "Failed to create a pseudonymized record. Unexpected pseudonymized "
@@ -277,7 +303,7 @@ class WorkflowsETLDelegate(abc.ABC):
                     pseudonymized_id,
                 )
                 return None
-        return record
+        return _serialize_data(record, is_json_string)
 
 
 class WorkflowsFirestoreETLDelegate(WorkflowsETLDelegate):
