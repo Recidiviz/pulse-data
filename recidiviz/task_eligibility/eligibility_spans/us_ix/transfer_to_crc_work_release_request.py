@@ -39,6 +39,7 @@ from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
     no_sex_offender_alert,
     not_denied_for_crc,
     not_detainers_for_xcrc_and_crc,
+    not_in_classification_pilot,
     not_in_county_jail,
     not_male_with_d1_or_d2_release_note,
     not_serving_a_rider_sentence,
@@ -71,6 +72,7 @@ CRC_SHARED_NOT_TIME_BASED_EXCEPT_CRC_DENIAL: list[TaskCriteriaBigQueryViewBuilde
     no_sex_offender_alert.VIEW_BUILDER,
     not_serving_for_violent_offense.VIEW_BUILDER,
     not_serving_a_rider_sentence.VIEW_BUILDER,
+    not_in_classification_pilot.VIEW_BUILDER,
 ]
 
 CRC_WORK_RELEASE_NOT_TIME_BASED: list[TaskCriteriaBigQueryViewBuilder] = [

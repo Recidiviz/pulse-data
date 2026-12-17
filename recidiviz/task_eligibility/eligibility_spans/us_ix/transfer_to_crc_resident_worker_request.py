@@ -42,6 +42,7 @@ from recidiviz.task_eligibility.criteria.state_specific.us_ix import (
     no_sex_offender_alert,
     not_denied_for_crc,
     not_detainers_for_xcrc_and_crc,
+    not_in_classification_pilot,
     not_in_county_jail,
     not_in_reception_or_mental_health_unit,
     not_serving_a_rider_sentence,
@@ -101,6 +102,7 @@ VIEW_BUILDER = SingleTaskEligibilitySpansBigQueryViewBuilder(
         not_within_6_months_of_upcoming_eprd_or_has_upcoming_parole_hearing_before_eprd.VIEW_BUILDER,
         incarceration_not_past_projected_parole_release_date.VIEW_BUILDER,
         not_serving_a_rider_sentence.VIEW_BUILDER,
+        not_in_classification_pilot.VIEW_BUILDER,
         # Do not count someone eligible for resident worker status if they are
         # eligible for work release
         StateSpecificInvertedTaskCriteriaBigQueryViewBuilder(
