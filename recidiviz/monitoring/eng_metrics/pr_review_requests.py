@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """One row per review request on a pull request, to a person or to a team, with
-how the reviewer was asked.
+how the reviewer was asked and the request's review round.
 
 For example, if a PR by erin has these timeline_items rows in its latest crawl
 (columns abridged):
@@ -30,16 +30,17 @@ For example, if a PR by erin has these timeline_items rows in its latest crawl
 
 ...this view returns (columns abridged):
 
-    request_index  requested_login  requested_team_slug  request_source  assigned_from_team_slug  auto_assigned
-    1              NULL             team-a               team            NULL                     true
-    2              alice            NULL                 routed          team-a                   NULL
-    3              bob              NULL                 routed          team-a                   NULL
-    4              dave             NULL                 named           NULL                     NULL
-    5              NULL             team-b               team            NULL                     false
+    request_index  requested_login  requested_team_slug  request_source  assigned_from_team_slug  auto_assigned  review_round
+    1              NULL             team-a               team            NULL                     true           NULL
+    2              alice            NULL                 routed          team-a                   NULL           1
+    3              bob              NULL                 routed          team-a                   NULL           1
+    4              dave             NULL                 named           NULL                     NULL           1
+    5              NULL             team-b               team            NULL                     false          NULL
 
 GitHub removed team-a's request a second after it was made, so it swapped the team
 for alice and bob, and they are routed from team-a. Erin asked dave by name.
-team-b's request stayed on the team.
+team-b's request stayed on the team. review_round counts each reviewer's rounds of
+work on the PR (see review_rounds.py).
 """
 from enum import Enum
 
@@ -69,11 +70,15 @@ from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
 )
 from recidiviz.monitoring.eng_metrics.review_rounds import (
     ACTOR_LOGIN_COLUMN,
+    EVENT_KIND_COLUMN,
     OCCURRED_AT_COLUMN,
     REQUEST_INDEX_COLUMN,
     REQUESTED_REVIEWER_LOGIN_COLUMN,
     REQUESTED_TEAM_SLUG_COLUMN,
+    REVIEW_ROUND_COLUMN,
+    ReviewRoundEventKind,
     build_numbered_review_requests_query,
+    build_review_round_events_query,
 )
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
@@ -135,7 +140,9 @@ has auto_assigned true, and person requests within {ROUTED_REQUEST_MAX_SECONDS_F
 either side, and no more than {ROUTED_REQUEST_MAX_SECONDS_BEFORE_TEAM_REQUEST} second before the team request, are routed
 from that team. Every other person request is named.
 removed_at is set when someone withdrew the request before the next request to the
-same person or team.
+same person or team. review_round counts each reviewer's rounds of work on the PR:
+a request after the reviewer reviewed starts the next round, so filter to round 1
+to leave out re-requests.
 
 Known limits. A team that a person tags by hand and that auto-assigns gives routed
 requests. A person listed by name in CODEOWNERS gives named requests. A team
@@ -179,6 +186,17 @@ WITH prs AS (
 ),
 numbered_requests AS (
 {fix_indent(build_numbered_review_requests_query(), indent_level=4)}
+),
+request_rounds AS (
+    SELECT
+        repository_full_name,
+        pr_number,
+        {REQUEST_INDEX_COLUMN},
+        {REVIEW_ROUND_COLUMN}
+    FROM (
+{fix_indent(build_review_round_events_query(), indent_level=8)}
+    )
+    WHERE {EVENT_KIND_COLUMN} = '{ReviewRoundEventKind.REQUEST.value}'
 ),
 -- Each request with the time of the next request to the same person or team, which
 -- ends the window in which a removal withdraws it.
@@ -319,10 +337,13 @@ SELECT
         NULL,
         swapped_requests.{REQUEST_INDEX_COLUMN} IS NOT NULL
     ) AS {AUTO_ASSIGNED_COLUMN},
+    request_rounds.{REVIEW_ROUND_COLUMN},
     first_removals.{REMOVED_AT_COLUMN}
 FROM numbered_requests requests
 JOIN prs
 USING (repository_full_name, pr_number, crawl_id)
+LEFT JOIN request_rounds
+USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN routed_requests
 USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN swapped_requests
@@ -427,6 +448,18 @@ def _schema() -> list[BigQueryViewColumn]:
                 f"{SWAP_REMOVAL_MAX_SECONDS} seconds because it auto-assigned team "
                 "members instead, and false when it stayed on the team. Null for a "
                 "person request."
+            ),
+            mode="NULLABLE",
+        ),
+        Integer(
+            name=REVIEW_ROUND_COLUMN,
+            description=(
+                "For a person request, the requested reviewer's round of work on the "
+                "PR. Round 1 starts with the reviewer's first request or review. A "
+                "request after they reviewed in the current round starts the next "
+                "round, and a second request before any review stays in the same "
+                "round. Rounds of 2 or more are re-requests. A deleted account's "
+                "request is always round 1. Null for a team request."
             ),
             mode="NULLABLE",
         ),

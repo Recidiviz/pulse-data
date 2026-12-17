@@ -20,6 +20,7 @@ from recidiviz.big_query.big_query_address import BigQueryAddress
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.github.metrics.tables import (
     PULL_REQUESTS_ADDRESS,
+    REVIEWS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
@@ -117,6 +118,30 @@ def _removed(
     }
 
 
+def _review(
+    *,
+    pr_number: int,
+    crawl_id: str,
+    review_id: str,
+    author_login: str | None,
+    author_type: str | None,
+    state: str,
+    submitted_at: datetime | None,
+) -> dict:
+    """A reviews row in _REPO."""
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "review_id": review_id,
+        "author_login": author_login,
+        "author_type": author_type,
+        "state": state,
+        "submitted_at": submitted_at,
+    }
+
+
 # PR 1 by erin, read by crawl c1. Most tests put their events on it.
 _ERIN_PR_1 = _pull_request(
     pr_number=1,
@@ -146,7 +171,7 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
         repository = build_source_table_repository_for_yaml_managed_tables(
             project_id=None
         )
-        for address in [PULL_REQUESTS_ADDRESS, TIMELINE_ITEMS_ADDRESS]:
+        for address in [PULL_REQUESTS_ADDRESS, TIMELINE_ITEMS_ADDRESS, REVIEWS_ADDRESS]:
             self.create_mock_table(
                 address=address,
                 schema=repository.get_config(address).schema_fields,
@@ -921,7 +946,16 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     ),
                 ],
             },
-            columns=_SOURCE_COLUMNS,
+            columns=[
+                "request_index",
+                "requested_login",
+                "requested_team_slug",
+                "request_source",
+                "assigned_from_team_slug",
+                "auto_assigned",
+                "review_round",
+                "removed_at",
+            ],
             expected_result=[
                 {
                     "request_index": 1,
@@ -930,6 +964,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "request_source": "team",
                     "assigned_from_team_slug": None,
                     "auto_assigned": False,
+                    # A team request has no round; rounds belong to people.
+                    "review_round": None,
                     "removed_at": None,
                 },
             ],
@@ -1071,6 +1107,7 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                 "request_source",
                 "assigned_from_team_slug",
                 "auto_assigned",
+                "review_round",
                 "removed_at",
             ],
             expected_result=[
@@ -1088,6 +1125,7 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "request_source": "named",
                     "assigned_from_team_slug": None,
                     "auto_assigned": None,
+                    "review_round": 1,
                     "removed_at": None,
                 },
             ],
@@ -1294,5 +1332,259 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                 {"pr_number": 1, "request_index": 1, "requested_login": "alice"},
                 {"pr_number": 2, "request_index": 1, "requested_login": "alice"},
                 {"pr_number": 2, "request_index": 2, "requested_login": "bob"},
+            ],
+        )
+
+    def test_rerequest_after_review_is_round_2(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(200),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(100),
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "review_round": 1},
+                {"request_index": 2, "requested_login": "alice", "review_round": 2},
+            ],
+        )
+
+    def test_nudge_before_review_same_round(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(50),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "review_round": 1},
+                {"request_index": 2, "requested_login": "alice", "review_round": 1},
+            ],
+        )
+
+    def test_unrequested_review_then_request_is_round_2(self) -> None:
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(100),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(0),
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "review_round": 2},
+            ],
+        )
+
+    def test_review_and_request_same_second(self) -> None:
+        """The request sorts before a review in the same second, so the review
+        stays in the request's round.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(0),
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "review_round": 1},
+            ],
+        )
+
+    def test_each_reviewer_has_own_rounds(self) -> None:
+        """If alice and bob shared one stream of rounds, bob's second request,
+        after alice's review, would start round 2.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(0),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(10),
+                        actor_login="erin",
+                        requested_reviewer_login="bob",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(200),
+                        actor_login="erin",
+                        requested_reviewer_login="bob",
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(300),
+                        actor_login="erin",
+                        requested_reviewer_login="alice",
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login="alice",
+                        author_type="User",
+                        state="COMMENTED",
+                        submitted_at=_t(100),
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": "alice", "review_round": 1},
+                {"request_index": 2, "requested_login": "bob", "review_round": 1},
+                {"request_index": 3, "requested_login": "bob", "review_round": 1},
+                # alice reviewed before this request, so it starts her round 2.
+                {"request_index": 4, "requested_login": "alice", "review_round": 2},
+            ],
+        )
+
+    def test_deleted_account_rounds(self) -> None:
+        """A deleted account has a null login, so its requests and reviews never
+        share a round. If they did, the two requests would be rounds 2 and 3.
+        """
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: [_ERIN_PR_1],
+                TIMELINE_ITEMS_ADDRESS: [
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(100),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug=None,
+                    ),
+                    _requested(
+                        pr_number=1,
+                        crawl_id="c1",
+                        occurred_at=_t(200),
+                        actor_login="erin",
+                        requested_reviewer_login=None,
+                        requested_team_slug=None,
+                    ),
+                ],
+                REVIEWS_ADDRESS: [
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r1",
+                        author_login=None,
+                        author_type=None,
+                        state="COMMENTED",
+                        submitted_at=_t(0),
+                    ),
+                    _review(
+                        pr_number=1,
+                        crawl_id="c1",
+                        review_id="r2",
+                        author_login=None,
+                        author_type=None,
+                        state="COMMENTED",
+                        submitted_at=_t(150),
+                    ),
+                ],
+            },
+            columns=["request_index", "requested_login", "review_round"],
+            expected_result=[
+                {"request_index": 1, "requested_login": None, "review_round": 1},
+                {"request_index": 2, "requested_login": None, "review_round": 1},
             ],
         )
