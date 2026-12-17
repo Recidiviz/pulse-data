@@ -24,11 +24,6 @@ import requests
 import responses
 from requests import PreparedRequest
 
-from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
-    UsCoContactLocation,
-    UsCoContactMethod,
-    UsCoEmploymentStatus,
-)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteWritebackError,
 )
@@ -36,6 +31,11 @@ from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import
     UsCoEomisContactClient,
     UsCoSupervisionContactForm,
     format_contact_comments,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+    UsCoEmploymentStatus,
 )
 from recidiviz.tests.eomis.us_co.fake_eomis import (
     FAKE_CONTACT_UUID,

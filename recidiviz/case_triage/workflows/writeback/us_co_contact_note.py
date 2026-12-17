@@ -32,11 +32,6 @@ from recidiviz.case_triage.workflows.writeback.contact_note import (
     ContactNoteRequestData,
     author_line,
 )
-from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
-    UsCoContactLocation,
-    UsCoContactMethod,
-    UsCoEmploymentStatus,
-)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteFailureCategory,
     UsCoContactNoteWritebackError,
@@ -44,6 +39,11 @@ from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_erro
 from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import (
     UsCoEomisContactClient,
     UsCoSupervisionContactForm,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+    UsCoEmploymentStatus,
 )
 from recidiviz.cloud_storage.gcs_file_system import GCSFileSystem
 from recidiviz.cloud_storage.gcsfs_factory import GcsfsFactory

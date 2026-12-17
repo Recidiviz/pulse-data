@@ -22,11 +22,6 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
-from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
-    UsCoContactLocation,
-    UsCoContactMethod,
-    UsCoEmploymentStatus,
-)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
     UsCoContactNoteStatusTracker,
@@ -39,6 +34,11 @@ from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_erro
 )
 from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import (
     UsCoSupervisionContactForm,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+    UsCoEmploymentStatus,
 )
 from recidiviz.cloud_storage.gcsfs_path import GcsfsBucketPath
 from recidiviz.common.constants.states import StateCode

@@ -34,11 +34,9 @@ One write walks the same pages a person would, with no browser:
 Every POST sends the previous page's form the way a browser serializes it, with
 our values filled in, followed by the session uuid.
 """
-import html
 import logging
 import re
 import threading
-import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -49,15 +47,18 @@ import attr
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
-    UsCoContactLocation,
-    UsCoContactMethod,
-    UsCoEmploymentStatus,
-)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteFailureCategory,
     UsCoContactNoteStep,
     UsCoContactNoteWritebackError,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_eomis_text_formatting import (
+    format_rich_text,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactLocation,
+    UsCoContactMethod,
+    UsCoEmploymentStatus,
 )
 from recidiviz.common import attr_validators
 from recidiviz.eomis.client import EomisRunMustStop, EomisSessionExpired
@@ -171,69 +172,17 @@ _SAVED_FIELD_BY_POSTED_FIELD = {
 
 _NON_SUBMITTED_INPUT_TYPES = frozenset({"submit", "button", "image", "reset", "file"})
 
-_ASCII_REPLACEMENTS = str.maketrans(
-    {
-        "‐": "-",
-        "‑": "-",
-        "‒": "-",
-        "–": "-",
-        "—": "-",
-        "―": "-",
-        "−": "-",
-        "‘": "'",
-        "’": "'",
-        "‚": "'",
-        "‛": "'",
-        "′": "'",
-        "“": '"',
-        "”": '"',
-        "„": '"',
-        "‟": '"',
-        "″": '"',
-        " ": "\n",
-        " ": "\n",
-    }
-)
-_LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")
-# How the screen's editor posts a blank line.
-_BLANK_COMMENT_PARAGRAPH = "<p><br></p>"
-
 
 def format_contact_comments(*, note_body: str, author_line: str) -> str:
     """Returns the contactComments value for a note and the author line that
-    follows it, in the form the screen's own editor posts: ASCII only, &, < and >
-    HTML-escaped, each line its own <p> paragraph, and each blank line a
-    <p><br></p>.
+    follows it, formatted by format_rich_text.
 
-    For example, a note_body of "Paid 50% + fees & fines.\n\nCafé – next week" and
-    an author_line of "\n\nEntered via Recidiviz by J. Smith" give:
+    For example, a note_body of "Met at the office." and an author_line of
+    "\n\nEntered via Recidiviz by J. Smith" give:
 
-        <p>Paid 50% + fees &amp; fines.</p><p><br></p><p>Cafe - next week</p>
-        <p><br></p><p>Entered via Recidiviz by J. Smith</p>
-
-    with no line break between paragraphs. eOMIS stores the value exactly as
-    posted, and its contacts listing shows a line break inside one <p> as a
-    space. Characters with no ASCII equivalent (an emoji, say) become "?" rather
-    than vanishing.
+        <p>Met at the office.</p><p><br></p><p>Entered via Recidiviz by J. Smith</p>
     """
-    lines = _LINE_BREAK_RE.split(
-        _escape_comment_text(note_body.strip() + author_line).strip()
-    )
-    return "".join(
-        f"<p>{line}</p>" if line.strip() else _BLANK_COMMENT_PARAGRAPH for line in lines
-    )
-
-
-def _escape_comment_text(text: str) -> str:
-    """Returns text transliterated to ASCII, with &, < and > HTML-escaped."""
-    decomposed = unicodedata.normalize("NFKD", text.translate(_ASCII_REPLACEMENTS))
-    ascii_text = "".join(
-        character
-        if character.isascii()
-        else ("" if unicodedata.combining(character) else "?")
-        for character in decomposed
-    )
-    return html.escape(ascii_text, quote=False)
+    return format_rich_text(note_body.strip() + author_line)
 
 
 @attr.define(frozen=True, kw_only=True)

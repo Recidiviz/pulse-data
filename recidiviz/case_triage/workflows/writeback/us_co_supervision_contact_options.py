@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
-"""eOMIS codes for the US_CO Supervision Contact screen (PPSS034B).
+"""Options eOMIS offers on the US_CO Supervision Contact screen (PPSS034B), one
+enum per select.
 
 Each enum value is the code eOMIS posts for that option, and each label is the
 option text eOMIS shows. For example, an in-person meeting at the office is
@@ -154,4 +155,80 @@ _EMPLOYMENT_STATUS_LABELS: dict[UsCoEmploymentStatus, str] = {
     UsCoEmploymentStatus.UNEMPLOYED_NOT_SEEKING: "Unemployed - Not Seeking",
     UsCoEmploymentStatus.UNEMPLOYED_SEEKING: "Unemployed - Seeking",
     UsCoEmploymentStatus.UNKNOWN: "Unknown",
+}
+
+
+class UsCoContactCode(Enum):
+    """Contact Codes (CO_CONTACTCODE) Recidiviz can add to a Supervision Contact.
+    eOMIS offers more codes than these."""
+
+    DIRECTIVE_LAWFUL_ORDER = "035"
+    EMPLOYMENT_VERIFICATION = "043"
+    EQUIPMENT = "008"
+    MOTIVATIONAL_INTERVIEW = "301"
+    VERBAL_REVIEW_OF_RULES = "101"
+
+    @property
+    def label(self) -> str:
+        """Returns the option text eOMIS shows for this contact code."""
+        return _CONTACT_CODE_LABELS[self]
+
+
+_CONTACT_CODE_LABELS: dict[UsCoContactCode, str] = {
+    UsCoContactCode.DIRECTIVE_LAWFUL_ORDER: "035-DIRECTIVE/LAWFUL ORDER",
+    UsCoContactCode.EMPLOYMENT_VERIFICATION: "043-EMPLOYMENT VERIFICATION",
+    UsCoContactCode.EQUIPMENT: "008-EQUIPMENT",
+    UsCoContactCode.MOTIVATIONAL_INTERVIEW: "301-MOTIVATIONAL INTERVIEW",
+    UsCoContactCode.VERBAL_REVIEW_OF_RULES: "101-VERBAL REVIEW OF RULES",
+}
+
+
+class UsCoEmploymentVerificationType(Enum):
+    """Verification Type options for contact code 043 (Employment Verification).
+    The field is optional."""
+
+    CFTF_AT_JOB_SITE = "1"
+    CPC_WITH_EMPLOYER = "2"
+    OFTF_AT_JOB_SITE = "3"
+    PAY_CHECK_STUB = "4"
+    STILL_UNEMPLOYED = "5"
+    OTHER = "6"
+
+    @property
+    def label(self) -> str:
+        """Returns the option text eOMIS shows for this verification type."""
+        return _EMPLOYMENT_VERIFICATION_TYPE_LABELS[self]
+
+
+_EMPLOYMENT_VERIFICATION_TYPE_LABELS: dict[UsCoEmploymentVerificationType, str] = {
+    UsCoEmploymentVerificationType.CFTF_AT_JOB_SITE: "CFTF at Job Site",
+    UsCoEmploymentVerificationType.CPC_WITH_EMPLOYER: "CPC with Employer",
+    UsCoEmploymentVerificationType.OFTF_AT_JOB_SITE: "OFTF at Job Site",
+    UsCoEmploymentVerificationType.PAY_CHECK_STUB: "Pay Check Stub",
+    UsCoEmploymentVerificationType.STILL_UNEMPLOYED: "Still Unemployed",
+    UsCoEmploymentVerificationType.OTHER: "Other",
+}
+
+
+class UsCoEquipmentStatus(Enum):
+    """Status options for contact code 008 (Equipment). The field is mandatory."""
+
+    BOX_BAD = "001"
+    EQUIPMENT_CHECK_ALL_GOOD = "002"
+    EQUIPMENT_PICKUP = "003"
+    GPS_PACK_BAD = "004"
+    STRAP_BAD = "005"
+
+    @property
+    def label(self) -> str:
+        """Returns the option text eOMIS shows for this equipment status."""
+        return _EQUIPMENT_STATUS_LABELS[self]
+
+
+_EQUIPMENT_STATUS_LABELS: dict[UsCoEquipmentStatus, str] = {
+    UsCoEquipmentStatus.BOX_BAD: "Box Bad",
+    UsCoEquipmentStatus.EQUIPMENT_CHECK_ALL_GOOD: "Equipment Check - All Good",
+    UsCoEquipmentStatus.EQUIPMENT_PICKUP: "Equipment Pickup",
+    UsCoEquipmentStatus.GPS_PACK_BAD: "GPS Pack Bad",
+    UsCoEquipmentStatus.STRAP_BAD: "Strap Bad",
 }

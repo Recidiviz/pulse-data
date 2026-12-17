@@ -50,12 +50,12 @@ from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzContactCode,
     UsAzContactNoteRequestData,
 )
-from recidiviz.case_triage.workflows.writeback.us_co_contact_codes import (
-    UsCoContactLocation,
-    UsCoContactMethod,
-)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
+)
+from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactLocation,
+    UsCoContactMethod,
 )
 from recidiviz.case_triage.workflows.writeback.us_ia_early_discharge import (
     UsIaEarlyDischargeRequestData,
