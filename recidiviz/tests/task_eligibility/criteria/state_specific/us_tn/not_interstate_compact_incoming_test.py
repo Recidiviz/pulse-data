@@ -126,6 +126,67 @@ class NotInterstateCompactIncomingTest(BigQueryEmulatorTestCase):
             ]
         )
 
+    def test_tomis_2_0_interstate_compact_case_type_is_ineligible(self) -> None:
+        self.load_rows_into_table(
+            _SUPERVISION_PERIOD_ADDRESS,
+            [
+                {
+                    "state_code": "US_TN",
+                    "person_id": 1,
+                    "start_date": date(2026, 11, 20),
+                    "termination_date": None,
+                    "supervision_type_raw_text": "MEDIUM|PROBATION|PROB_IC",
+                },
+                {
+                    "state_code": "US_TN",
+                    "person_id": 2,
+                    "start_date": date(2026, 11, 20),
+                    "termination_date": date(2027, 2, 1),
+                    "supervision_type_raw_text": "LOW|PAROLE|PAROLE_IC",
+                },
+                {
+                    "state_code": "US_TN",
+                    "person_id": 3,
+                    "start_date": date(2026, 11, 20),
+                    "termination_date": None,
+                    "supervision_type_raw_text": "MEDIUM|PROBATION|PROB_FEL",
+                },
+                {
+                    "state_code": "US_TN",
+                    "person_id": 4,
+                    "start_date": date(2026, 11, 20),
+                    "termination_date": None,
+                    "supervision_type_raw_text": "INTAKE|PROBATION|NONE",
+                },
+            ],
+        )
+        self._run_criterion_query_test(
+            expected_result=[
+                {
+                    "state_code": "US_TN",
+                    "person_id": 1,
+                    "start_date": date(2026, 11, 20),
+                    "end_date": None,
+                    "meets_criteria": False,
+                    "reason": '{"supervision_type_raw_text":["MEDIUM|PROBATION|PROB_IC"]}',
+                    "reason_v2": {
+                        "supervision_type_raw_text": ["MEDIUM|PROBATION|PROB_IC"]
+                    },
+                },
+                {
+                    "state_code": "US_TN",
+                    "person_id": 2,
+                    "start_date": date(2026, 11, 20),
+                    "end_date": date(2027, 2, 1),
+                    "meets_criteria": False,
+                    "reason": '{"supervision_type_raw_text":["LOW|PAROLE|PAROLE_IC"]}',
+                    "reason_v2": {
+                        "supervision_type_raw_text": ["LOW|PAROLE|PAROLE_IC"]
+                    },
+                },
+            ]
+        )
+
     def test_serving_an_isc_sentence_is_ineligible(self) -> None:
         self.load_rows_into_table(
             _SENTENCES_AND_CHARGES_ADDRESS,

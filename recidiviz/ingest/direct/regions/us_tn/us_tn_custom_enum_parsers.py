@@ -46,6 +46,14 @@ from recidiviz.common.constants.state.state_supervision_period import (
     StateSupervisionPeriodSupervisionType,
 )
 
+# What a $concat with $include_nulls writes into raw text for a missing value.
+_NULL_RAW_TEXT_VALUE = "NONE"
+
+# Prefixes of the MiCase OMS_CS_SENTENCE_TYPE codes for probation (PROB_FEL,
+# PROB_MISD) and parole (PAROLE_DISC, PAROLE_IC) sentences.
+_PROBATION_CASE_TYPE_PREFIX = "PROB_"
+_PAROLE_CASE_TYPE_PREFIX = "PAROLE_"
+
 
 def supervision_type_from_fields(
     raw_text: str,
@@ -92,8 +100,12 @@ def supervision_type_from_fields_v3(
     SupervisionLevel description text (not a short TOMIS code), and there is
     no AssignmentType-equivalent column to disambiguate an ambiguous sup_type,
     so sup_type is used as-is once the sup_level overrides below don't apply.
+    The raw text reads "<level>|<release type>|<case type>". When the episode
+    has no release type, a probation or parole case type (PROB_FEL, PAROLE_DISC)
+    sets the supervision type instead.
     """
-    sup_level, sup_type = raw_text.split("|", 1)
+    level_and_type, case_type = raw_text.rsplit("|", 1)
+    sup_level, sup_type = level_and_type.split("|", 1)
     if sup_level == "Deported":
         return StateSupervisionPeriodSupervisionType.DEPORTED
     if sup_level in (
@@ -118,6 +130,14 @@ def supervision_type_from_fields_v3(
         return StateSupervisionPeriodSupervisionType.PAROLE
     if sup_type == "COMMUNITY_CONFINEMENT_CC_PLACEHOLDER":
         return StateSupervisionPeriodSupervisionType.COMMUNITY_CONFINEMENT
+    if sup_type == _NULL_RAW_TEXT_VALUE and case_type.startswith(
+        _PROBATION_CASE_TYPE_PREFIX
+    ):
+        return StateSupervisionPeriodSupervisionType.PROBATION
+    if sup_type == _NULL_RAW_TEXT_VALUE and case_type.startswith(
+        _PAROLE_CASE_TYPE_PREFIX
+    ):
+        return StateSupervisionPeriodSupervisionType.PAROLE
     return StateSupervisionPeriodSupervisionType.INTERNAL_UNKNOWN
 
 

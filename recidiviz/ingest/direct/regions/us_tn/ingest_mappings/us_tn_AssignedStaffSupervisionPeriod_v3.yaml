@@ -9,6 +9,7 @@ launch_env:
 input_columns:
   OffenderID: STRING
   SupervisionType: STRING
+  CaseType: STRING
   SupervisionOfficerID: STRING
   Site: STRING
   SupervisionLevel: STRING
@@ -147,6 +148,9 @@ output:
           # see that function's docstring for how the ranking was adapted to
           # this view's columns (no AssignmentType-equivalent source, "Warrant
           # on Bond" deliberately excluded from the WARRANT_STATUS override).
+          # CaseType rides along as the raw text's third part for readers of
+          # supervision_type_raw_text, as TOMIS 1.0's case type does; the parser
+          # reads it only when the release type is missing.
           supervision_type:
             $enum_mapping:
               $raw_text:
@@ -154,6 +158,7 @@ output:
                   $values:
                     - SupervisionLevel
                     - SupervisionType
+                    - CaseType
                   $separator: "|"
                   $include_nulls: true
               $custom_parser: us_tn_custom_enum_parsers.supervision_type_from_fields_v3
