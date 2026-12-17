@@ -341,6 +341,40 @@
     width: 24
     height: 6
 
+  - name: AZ_DOC_DNHW
+    title: AZ_DOC_DNHW
+    explore: us_az_raw_data
+    model: "@{model_name}"
+    type: looker_grid
+    fields: [us_az_AZ_DOC_DNHW.primary_key,
+      us_az_AZ_DOC_DNHW.DNHW_ID,
+      us_az_AZ_DOC_DNHW.ORIGINATING_PERSON_ID,
+      us_az_AZ_DOC_DNHW.ORIGINATING_REASON_ID,
+      us_az_AZ_DOC_DNHW.INVOLVED_PERSON_ID,
+      us_az_AZ_DOC_DNHW.INVOLVED_REASON_ID,
+      us_az_AZ_DOC_DNHW.DNHW_STATUS_ID,
+      us_az_AZ_DOC_DNHW.COMMENTS,
+      us_az_AZ_DOC_DNHW.CHANGE_ID,
+      us_az_AZ_DOC_DNHW.ACTIVE,
+      us_az_AZ_DOC_DNHW.CREATE_USERID,
+      us_az_AZ_DOC_DNHW.CREATE_DTM__raw,
+      us_az_AZ_DOC_DNHW.UPDT_USERID,
+      us_az_AZ_DOC_DNHW.UPDT_DTM__raw,
+      us_az_AZ_DOC_DNHW.ACTIVE_FLAG,
+      us_az_AZ_DOC_DNHW.REMOVAL_COMMENTS,
+      us_az_AZ_DOC_DNHW.file_id,
+      us_az_AZ_DOC_DNHW.is_deleted]
+    sorts: [us_az_AZ_DOC_DNHW.CREATE_DTM__raw]
+    note_display: hover
+    note_text: "Contains Do Not House With (DNHW) records, which identify pairs of people who should not be housed together. In ACIS, these appear under Population Management > Inmate DNHW List. A pair is usually recorded in one direction only, so check both person ID columns when looking for a person's DNHWs."
+    listen: 
+      View Type: us_az_PERSON.view_type
+      US_AZ_PERSON_ID: us_az_PERSON.PERSON_ID
+    row: 36
+    col: 0
+    width: 24
+    height: 6
+
   - name: AZ_DOC_GANG_AFFILIATION
     title: AZ_DOC_GANG_AFFILIATION
     explore: us_az_raw_data
@@ -381,7 +415,7 @@
     listen: 
       View Type: us_az_PERSON.view_type
       US_AZ_PERSON_ID: us_az_PERSON.PERSON_ID
-    row: 36
+    row: 42
     col: 0
     width: 24
     height: 6
@@ -417,7 +451,7 @@
     listen: 
       View Type: us_az_PERSON.view_type
       US_AZ_PERSON_ID: us_az_PERSON.PERSON_ID
-    row: 42
+    row: 48
     col: 0
     width: 24
     height: 6
@@ -442,7 +476,7 @@
     listen: 
       View Type: us_az_PERSON.view_type
       US_AZ_PERSON_ID: us_az_PERSON.PERSON_ID
-    row: 48
+    row: 54
     col: 0
     width: 24
     height: 6
@@ -465,7 +499,7 @@
     listen: 
       View Type: us_az_PERSON.view_type
       US_AZ_PERSON_ID: us_az_PERSON.PERSON_ID
-    row: 54
+    row: 60
     col: 0
     width: 24
     height: 6
