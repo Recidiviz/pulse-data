@@ -296,6 +296,7 @@ output:
                 StateSupervisionLevel.INTERNAL_UNKNOWN:
                   - "MISDEMEANOR OFFENDER (Legacy TOMIS 1)"
                   - "Post Violation" # new MiCase value, meaning unconfirmed -- TODO(TN-2078)
+                  - "N/A" # new MiCase value, first seen in the 12/15/2026 file, meaning unconfirmed -- TODO(TN-2078)
                   - "Intensive" # new MiCase value, no occurrences found as of this writing; matches "INTENSIVE PHASE n / ELECTRONIC n (Legacy TOMIS 1)" below
                   - "DETAINER STATUS OFFENDER (Legacy TOMIS 1)"
                   - "DISCHARGED (Legacy TOMIS 1)" # no legacy supervision_level precedent found -- TODO(TN-2078)

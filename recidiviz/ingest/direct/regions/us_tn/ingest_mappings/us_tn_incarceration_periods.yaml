@@ -996,6 +996,9 @@ output:
                   - FAFU-FUREN # MiCase emergency furlough (family death or illness), first seen in the 12/10/2026 file; no legacy rows
                   - FAFU-FUREN-T
                   - FAFU-FUREN-P
+                  - FAFU-FURHL # MiCase housing interview furlough, first seen in the 12/15/2026 file; no legacy rows
+                  - FAFU-FURHL-T
+                  - FAFU-FURHL-P
                   - FAFU-FURPA
                   - FAFU-FURPA-T
                   - FAFU-FURPA-P
