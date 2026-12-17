@@ -2,6 +2,7 @@
 manifest_language: 1.0.0
 input_columns:
   program_name: STRING
+  program_category: STRING
   CODE: STRING
   PERSON_ID: STRING
   DOC_ID: STRING
@@ -77,3 +78,4 @@ output:
               COMPLETION_FLAG: COMPLETION_PR_FLAG
               EXEMPTION: EXEMPTION
               EXEMPTION_REMOVED_DATE: EXEMPTION_REMOVED_DATE
+              CATEGORY: program_category
