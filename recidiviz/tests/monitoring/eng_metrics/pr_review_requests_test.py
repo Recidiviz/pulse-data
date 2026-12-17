@@ -29,6 +29,9 @@ from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
 from recidiviz.monitoring.eng_metrics.pr_review_requests import (
     PR_REVIEW_REQUESTS_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+)
 from recidiviz.source_tables.yaml_managed.collect_yaml_managed_source_table_configs import (
     build_source_table_repository_for_yaml_managed_tables,
 )
@@ -62,6 +65,8 @@ def _pull_request(
     crawled_at: datetime,
     author_login: str | None,
     author_type: str | None,
+    created_at: datetime,
+    is_draft: bool,
 ) -> dict:
     """A pull_requests row in _REPO. pr_id is required by the table, and the view
     never reads it.
@@ -74,6 +79,8 @@ def _pull_request(
         "pr_id": f"PR_{pr_number}",
         "author_login": author_login,
         "author_type": author_type,
+        "created_at": created_at,
+        "is_draft": is_draft,
     }
 
 
@@ -147,13 +154,32 @@ def _review(
     }
 
 
-# PR 1 by erin, read by crawl c1. Most tests put their events on it.
+def _timeline_item(
+    *, pr_number: int, crawl_id: str, item_type: str, occurred_at: datetime
+) -> dict:
+    """A timeline_items row in _REPO that changes the PR's state, such as a
+    ReadyForReviewEvent or a ClosedEvent. The views never read actor_login on it.
+    """
+    return {
+        "repository_full_name": _REPO,
+        "pr_number": pr_number,
+        "crawl_id": crawl_id,
+        "crawled_at": _CHILD_CRAWLED_AT,
+        "item_type": item_type,
+        "occurred_at": occurred_at,
+    }
+
+
+# PR 1 by erin, created at 08:00 with is_draft false at crawl time, and read by
+# crawl c1. Most tests put their events on it.
 _ERIN_PR_1 = _pull_request(
     pr_number=1,
     crawl_id="c1",
     crawled_at=datetime(2026, 10, 20, 2, tzinfo=timezone.utc),
     author_login="erin",
     author_type="User",
+    created_at=_at(8),
+    is_draft=False,
 )
 
 # The columns the request source tests check.
@@ -176,6 +202,8 @@ _ANSWER_COLUMNS = [
     "answered_at",
     "answered_by_login",
     "answering_review_id",
+    "response_hours",
+    "response_business_hours",
 ]
 
 
@@ -216,14 +244,15 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
         columns: list[str],
         expected_result: list[dict],
     ) -> None:
-        """Loads input_rows into their tables, builds pr_latest_crawl from the
-        pull_requests rows with its real query, then checks the listed columns of
-        every view row, ordered by pr_number and request_index. A table not in
+        """Loads input_rows into their tables, builds pr_latest_crawl and
+        pr_state_intervals with their real queries, then checks the listed columns
+        of every view row, ordered by pr_number and request_index. A table not in
         input_rows is empty.
         """
         for address, rows in input_rows.items():
             self.load_rows_into_table(address=address, data=rows)
         self._materialize(PR_LATEST_CRAWL_VIEW_BUILDER)
+        self._materialize(PR_STATE_INTERVALS_VIEW_BUILDER)
         view_query = PR_REVIEW_REQUESTS_VIEW_BUILDER.build().view_query
         self.run_query_test(
             query_str=(
@@ -1070,6 +1099,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                         crawled_at=datetime(2026, 10, 19, 2, tzinfo=timezone.utc),
                         author_login="erin",
                         author_type="User",
+                        created_at=_at(8),
+                        is_draft=False,
                     ),
                     _pull_request(
                         pr_number=1,
@@ -1077,6 +1108,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                         crawled_at=datetime(2026, 10, 20, 2, tzinfo=timezone.utc),
                         author_login="erin",
                         author_type="User",
+                        created_at=_at(8),
+                        is_draft=False,
                     ),
                 ],
                 TIMELINE_ITEMS_ADDRESS: [
@@ -1280,6 +1313,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                         crawled_at=datetime(2026, 10, 20, 2, tzinfo=timezone.utc),
                         author_login="claude",
                         author_type="Bot",
+                        created_at=_at(8),
+                        is_draft=False,
                     ),
                 ],
                 TIMELINE_ITEMS_ADDRESS: [
@@ -1314,6 +1349,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                         crawled_at=datetime(2026, 10, 20, 2, tzinfo=timezone.utc),
                         author_login="erin",
                         author_type="User",
+                        created_at=_at(8),
+                        is_draft=False,
                     ),
                 ],
                 TIMELINE_ITEMS_ADDRESS: [
@@ -1657,6 +1694,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
                 },
             ],
         )
@@ -1702,6 +1741,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
                 },
                 {
                     "request_index": 2,
@@ -1711,6 +1752,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
             ],
         )
@@ -1757,6 +1800,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
@@ -1802,6 +1847,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(11),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
             ],
         )
@@ -1844,12 +1891,16 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
 
     def test_pending_request_unanswered(self) -> None:
-        """The request is still open at crawl time, so it has no answer."""
+        """The request is still open at crawl time, so it has no answer, and no
+        wait rather than a wait up to now.
+        """
         self._run_answer_test(
             pull_requests=[_ERIN_PR_1],
             timeline_items=[
@@ -1872,6 +1923,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
@@ -1920,6 +1973,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
@@ -1966,6 +2021,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(13),
                     "answered_by_login": "bob",
                     "answering_review_id": "r2",
+                    "response_hours": 3.0,
+                    "response_business_hours": 3.0,
                 },
             ],
         )
@@ -2020,6 +2077,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(11),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
                 {
                     "request_index": 2,
@@ -2029,6 +2088,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(11),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
             ],
         )
@@ -2066,6 +2127,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
@@ -2112,6 +2175,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(11),
                     "answered_by_login": "bob",
                     "answering_review_id": "r2",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
             ],
         )
@@ -2157,6 +2222,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "carol",
                     "answering_review_id": "r1",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
                 },
                 {
                     "request_index": 2,
@@ -2166,6 +2233,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "carol",
                     "answering_review_id": "r1",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
                 },
             ],
         )
@@ -2219,6 +2288,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(11),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
                 },
                 {
                     "request_index": 2,
@@ -2228,6 +2299,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": None,
                     "answered_by_login": None,
                     "answering_review_id": None,
+                    "response_hours": None,
+                    "response_business_hours": None,
                 },
             ],
         )
@@ -2274,6 +2347,8 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(12),
                     "answered_by_login": "bob",
                     "answering_review_id": "r2",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
                 },
             ],
         )
@@ -2311,6 +2386,223 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
                     "answered_at": _at(10),
                     "answered_by_login": "alice",
                     "answering_review_id": "r1",
+                    "response_hours": 0.0,
+                    "response_business_hours": 0.0,
+                },
+            ],
+        )
+
+    def test_wait_over_weekend(self) -> None:
+        """The weekend window runs from Friday 22:00 to Monday 01:00 Pacific, so 51
+        of the 55 hours are left out of business hours.
+        """
+        # Friday 2026-10-09 20:00 Pacific.
+        requested_at = datetime(2026, 10, 10, 3, tzinfo=timezone.utc)
+        # Monday 2026-10-12 03:00 Pacific.
+        submitted_at = datetime(2026, 10, 12, 10, tzinfo=timezone.utc)
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=requested_at,
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=submitted_at,
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": submitted_at,
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                    "response_hours": 55.0,
+                    "response_business_hours": 4.0,
+                },
+            ],
+        )
+
+    def test_request_while_draft_starts_at_ready(self) -> None:
+        """The PR's first draft event is a ReadyForReviewEvent, so it opened as a
+        draft and became ready at 12:00.
+        """
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _timeline_item(
+                    pr_number=1,
+                    crawl_id="c1",
+                    item_type="ReadyForReviewEvent",
+                    occurred_at=_at(12),
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(13),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(13),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
+                },
+            ],
+        )
+
+    def test_closed_and_reopened_pauses(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _timeline_item(
+                    pr_number=1,
+                    crawl_id="c1",
+                    item_type="ClosedEvent",
+                    occurred_at=_at(11),
+                ),
+                _timeline_item(
+                    pr_number=1,
+                    crawl_id="c1",
+                    item_type="ReopenedEvent",
+                    occurred_at=_at(14),
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(15),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(15),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                    "response_hours": 2.0,
+                    "response_business_hours": 2.0,
+                },
+            ],
+        )
+
+    def test_rerequest_wait(self) -> None:
+        """The second request is round 2 (see test_rerequest_after_review_is_round_2),
+        and its wait runs to the review after it.
+        """
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(12),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(16),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(11),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                    "response_hours": 1.0,
+                    "response_business_hours": 1.0,
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(16),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r2",
+                    "response_hours": 4.0,
+                    "response_business_hours": 4.0,
                 },
             ],
         )

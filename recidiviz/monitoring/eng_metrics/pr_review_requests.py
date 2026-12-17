@@ -18,8 +18,8 @@
 how the reviewer was asked, the request's review round, and the review that
 answered it.
 
-For example, if a PR by erin has these timeline_items rows in its latest crawl
-(columns abridged):
+For example, if a ready PR by erin has these timeline_items rows in its latest
+crawl (columns abridged):
 
     item_type                  occurred_at  requested_reviewer_login  requested_team_slug
     ReviewRequestedEvent       10:00:00     NULL                      team-a
@@ -41,12 +41,12 @@ abridged):
 
 ...with these answer columns (columns abridged):
 
-    request_index  answered_at  answered_by_login
-    1              NULL         NULL
-    2              11:00:01     alice
-    3              NULL         NULL
-    4              NULL         NULL
-    5              11:00:01     alice
+    request_index  answered_at  answered_by_login  response_hours
+    1              NULL         NULL               NULL
+    2              11:00:01     alice              1.0
+    3              NULL         NULL               NULL
+    4              NULL         NULL               NULL
+    5              11:00:01     alice              0.5
 
 GitHub removed team-a's request a second after it was made, so it swapped the team
 for alice and bob, and they are routed from team-a. Erin asked dave by name.
@@ -57,11 +57,13 @@ team-a's swapped request has no answer of its own, and bob and dave have not
 reviewed.
 """
 from enum import Enum
+from functools import partial
 
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.big_query.big_query_view_column import (
     BigQueryViewColumn,
     Bool,
+    Float,
     Integer,
     String,
     Timestamp,
@@ -85,6 +87,10 @@ from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_NUMBER_COLUMN,
     REPOSITORY_FULL_NAME_COLUMN,
 )
+from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
+    PR_STATE_INTERVALS_VIEW_BUILDER,
+    PR_STATE_READY,
+)
 from recidiviz.monitoring.eng_metrics.review_rounds import (
     ACTOR_LOGIN_COLUMN,
     EVENT_AT_COLUMN,
@@ -101,6 +107,7 @@ from recidiviz.monitoring.eng_metrics.review_rounds import (
     build_numbered_review_requests_query,
     build_review_round_events_query,
 )
+from recidiviz.monitoring.eng_metrics.state_interval_hours import interval_hours_sql
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 from recidiviz.utils.string_formatting import fix_indent
@@ -118,9 +125,13 @@ REMOVED_AT_COLUMN = "removed_at"
 ANSWERED_AT_COLUMN = "answered_at"
 ANSWERED_BY_LOGIN_COLUMN = "answered_by_login"
 ANSWERING_REVIEW_ID_COLUMN = "answering_review_id"
+RESPONSE_HOURS_COLUMN = "response_hours"
+RESPONSE_BUSINESS_HOURS_COLUMN = "response_business_hours"
 
-# The CTE whose rows are answered requests.
+# The CTE whose rows are answered requests, and the alias of their state
+# intervals, that interval_hours_sql reads.
 _ANSWERS_CTE = "answers"
+_INTERVALS_ALIAS = "state_intervals"
 # The time a review was submitted, in the answer_candidates CTE.
 _SUBMITTED_AT_COLUMN = "submitted_at"
 
@@ -177,8 +188,9 @@ answered_at is the earliest review at or after the request, and no later than
 removed_at, that answers it: the person's own review in the same round, or for a
 team request that stayed on the team, a human review by anyone but the PR author.
 A swapped team request has no answer, because its wait moved to the people.
-A request with no answer has null answer columns, whether it was ignored, made
-moot by another reviewer, or still pending at crawl time.
+response_hours counts only the time the PR was ready between the request and the
+answer. A request with no answer has null answer and wait columns, whether it was
+ignored, made moot by another reviewer, or still pending at crawl time.
 
 Known limits. A team that a person tags by hand and that auto-assigns gives routed
 requests. A person listed by name in CODEOWNERS gives named requests. A team
@@ -209,6 +221,14 @@ def _request_target_sql(alias: str) -> str:
 
 def _build_query_template() -> str:
     """Returns the view query template."""
+    response_hours_sql = partial(
+        interval_hours_sql,
+        stage_cte=_ANSWERS_CTE,
+        intervals_cte=_INTERVALS_ALIAS,
+        states=[PR_STATE_READY],
+        start_column=REQUESTED_AT_COLUMN,
+        end_column=ANSWERED_AT_COLUMN,
+    )
     query_template = f"""
 WITH prs AS (
     SELECT
@@ -412,6 +432,7 @@ answer_candidates AS (
         requests.repository_full_name,
         requests.pr_number,
         requests.{REQUEST_INDEX_COLUMN},
+        requests.{OCCURRED_AT_COLUMN} AS {REQUESTED_AT_COLUMN},
         answer_candidates.{_SUBMITTED_AT_COLUMN} AS {ANSWERED_AT_COLUMN},
         answer_candidates.{REVIEWER_LOGIN_COLUMN} AS {ANSWERED_BY_LOGIN_COLUMN},
         answer_candidates.{REVIEW_ID_COLUMN} AS {ANSWERING_REVIEW_ID_COLUMN}
@@ -429,6 +450,25 @@ answer_candidates AS (
         PARTITION BY requests.repository_full_name, requests.pr_number, requests.{REQUEST_INDEX_COLUMN}
         ORDER BY answer_candidates.{_SUBMITTED_AT_COLUMN}, answer_candidates.{REVIEW_ID_COLUMN}
     ) = 1
+),
+-- The requested_at and answered_at of each request have one value, so grouping
+-- by them keeps one row per request.
+response_times AS (
+    SELECT
+        repository_full_name,
+        pr_number,
+        {REQUEST_INDEX_COLUMN},
+{fix_indent(response_hours_sql(business=False), indent_level=8)} AS {RESPONSE_HOURS_COLUMN},
+{fix_indent(response_hours_sql(business=True), indent_level=8)} AS {RESPONSE_BUSINESS_HOURS_COLUMN}
+    FROM {_ANSWERS_CTE}
+    LEFT JOIN `{{project_id}}.{PR_STATE_INTERVALS_VIEW_BUILDER.table_for_query.to_str()}` {_INTERVALS_ALIAS}
+    USING (repository_full_name, pr_number)
+    GROUP BY
+        repository_full_name,
+        pr_number,
+        {REQUEST_INDEX_COLUMN},
+        {_ANSWERS_CTE}.{REQUESTED_AT_COLUMN},
+        {_ANSWERS_CTE}.{ANSWERED_AT_COLUMN}
 )
 SELECT
     requests.{REPOSITORY_FULL_NAME_COLUMN},
@@ -456,7 +496,9 @@ SELECT
     first_removals.{REMOVED_AT_COLUMN},
     {_ANSWERS_CTE}.{ANSWERED_AT_COLUMN},
     {_ANSWERS_CTE}.{ANSWERED_BY_LOGIN_COLUMN},
-    {_ANSWERS_CTE}.{ANSWERING_REVIEW_ID_COLUMN}
+    {_ANSWERS_CTE}.{ANSWERING_REVIEW_ID_COLUMN},
+    response_times.{RESPONSE_HOURS_COLUMN},
+    response_times.{RESPONSE_BUSINESS_HOURS_COLUMN}
 FROM numbered_requests requests
 JOIN prs
 USING (repository_full_name, pr_number, crawl_id)
@@ -469,6 +511,8 @@ USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN first_removals
 USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN {_ANSWERS_CTE}
+USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
+LEFT JOIN response_times
 USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 """
     return fix_indent(query_template, indent_level=0)
@@ -616,6 +660,23 @@ def _schema() -> list[BigQueryViewColumn]:
         String(
             name=ANSWERING_REVIEW_ID_COLUMN,
             description="review_id of the answering review.",
+            mode="NULLABLE",
+        ),
+        Float(
+            name=RESPONSE_HOURS_COLUMN,
+            description=(
+                "Hours from requested_at to answered_at while the PR was ready, "
+                "leaving out time in draft or closed (see pr_state_intervals). "
+                "Null when the request has no answer."
+            ),
+            mode="NULLABLE",
+        ),
+        Float(
+            name=RESPONSE_BUSINESS_HOURS_COLUMN,
+            description=(
+                "response_hours, leaving out the weekend window as well (see "
+                "business_hours.py)."
+            ),
             mode="NULLABLE",
         ),
     ]

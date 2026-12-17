@@ -44,6 +44,8 @@ so its coding columns are null. Every PR is a row whatever its author_kind, and 
 stage that has not finished has null columns. Each hours column has a
 "_business_hours" twin that leaves out the weekend window (see business_hours.py).
 """
+from functools import partial
+
 from recidiviz.big_query.big_query_view import SimpleBigQueryViewBuilder
 from recidiviz.big_query.big_query_view_column import (
     BigQueryViewColumn,
@@ -72,7 +74,6 @@ from recidiviz.monitoring.eng_metrics.exclusions import (
     PRAuthorKind,
     author_kind_sql,
     is_known_pr_author_sql,
-    sql_string_list,
 )
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
     PR_LATEST_CRAWL_VIEW_BUILDER,
@@ -88,6 +89,7 @@ from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
     PR_STATE_READY,
     READY_FOR_REVIEW_EVENT_TYPE,
 )
+from recidiviz.monitoring.eng_metrics.state_interval_hours import interval_hours_sql
 from recidiviz.utils.environment import GCP_PROJECT_STAGING
 from recidiviz.utils.metadata import local_project_id_override
 from recidiviz.utils.string_formatting import fix_indent
@@ -128,7 +130,7 @@ because their review carries the time, and counts feedback only while the PR is
 ready and open.
 """
 
-# Names shared by the query's parts: the CTEs that _interval_hours_sql reads, one
+# Names shared by the query's parts: the CTEs that interval_hours_sql reads, one
 # with the PR row and its stage timestamps and one with the PR's state intervals,
 # and the PR's alias in the final select.
 _PR_STAGES_CTE = "pr_stages"
@@ -143,48 +145,6 @@ _PR_ALIAS = "pr"
 _BRANCH_CREATE_DELIVERY_LAG_MINUTES = 5
 
 
-def _interval_hours_sql(
-    *, states: list[str], start_column: str, end_column: str, business: bool
-) -> str:
-    """Returns a FLOAT64 SQL aggregate expression for the hours of one stage of a
-    PR, counting only the PR's intervals whose state is in states. Each interval
-    is clipped to [start_column, end_column) and the clock is applied to each
-    clipped interval, so a paused interval that spans a weekend is never
-    subtracted twice. A NULL interval end is open-ended, so it is clipped to
-    end_column. The result is NULL when start_column or end_column is NULL, and 0.0
-    when no counted interval overlaps the stage.
-
-    The expression must run in a query that joins each _PR_STAGES_CTE row to its
-    _INTERVALS_CTE rows and groups by the PR, start_column and end_column. It
-    cannot be a correlated subquery, because BigQuery rejects the weekend clock
-    inside a correlated subquery that reads another table.
-
-    Args:
-        states: The pr_state values to count.
-        start_column: The _PR_STAGES_CTE column that holds the stage start.
-        end_column: The _PR_STAGES_CTE column that holds the stage end.
-        business: Whether to leave out the weekend window.
-    """
-    start = f"{_PR_STAGES_CTE}.{start_column}"
-    end = f"{_PR_STAGES_CTE}.{end_column}"
-    clipped_start = f"GREATEST({_INTERVALS_CTE}.{INTERVAL_START_COLUMN}, {start})"
-    clipped_end = (
-        f"LEAST(IFNULL({_INTERVALS_CTE}.{INTERVAL_END_EXCLUSIVE_COLUMN}, {end}), {end})"
-    )
-    hours_sql = (business_hours_between_sql if business else raw_hours_between_sql)(
-        clipped_start, clipped_end
-    )
-    return f"""IF(
-    {start} IS NULL OR {end} IS NULL,
-    NULL,
-    SUM(IF(
-        {_INTERVALS_CTE}.{PR_STATE_COLUMN} IN ({sql_string_list(states)}),
-{fix_indent(hours_sql, indent_level=8)},
-        0.0
-    ))
-)"""
-
-
 def _build_query_template() -> str:
     """Returns the view query template."""
     # Draft time and ready time both count toward every stage except pickup, and
@@ -192,6 +152,9 @@ def _build_query_template() -> str:
     open_states = [PR_STATE_READY, PR_STATE_DRAFT]
     # Pickup pauses draft time too: a PR in draft is not waiting on a reviewer.
     pickup_states = [PR_STATE_READY]
+    stage_hours_sql = partial(
+        interval_hours_sql, stage_cte=_PR_STAGES_CTE, intervals_cte=_INTERVALS_CTE
+    )
     query_template = f"""
 WITH prs AS (
     SELECT
@@ -403,16 +366,16 @@ stage_hours AS (
     SELECT
         repository_full_name,
         pr_number,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=False), indent_level=8)} AS draft_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours,
-{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=False), indent_level=8)} AS pickup_hours,
-{fix_indent(_interval_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=True), indent_level=8)} AS pickup_business_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=False), indent_level=8)} AS review_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=True), indent_level=8)} AS review_business_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=False), indent_level=8)} AS merge_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=True), indent_level=8)} AS merge_business_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=False), indent_level=8)} AS cycle_hours,
-{fix_indent(_interval_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=True), indent_level=8)} AS cycle_business_hours
+{fix_indent(stage_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=False), indent_level=8)} AS draft_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="created_at", end_column="ready_at", business=True), indent_level=8)} AS draft_business_hours,
+{fix_indent(stage_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=False), indent_level=8)} AS pickup_hours,
+{fix_indent(stage_hours_sql(states=pickup_states, start_column="ready_at", end_column="first_feedback_at", business=True), indent_level=8)} AS pickup_business_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=False), indent_level=8)} AS review_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="first_feedback_at", end_column="first_approval_at", business=True), indent_level=8)} AS review_business_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=False), indent_level=8)} AS merge_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="first_approval_at", end_column="merged_at", business=True), indent_level=8)} AS merge_business_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=False), indent_level=8)} AS cycle_hours,
+{fix_indent(stage_hours_sql(states=open_states, start_column="ready_at", end_column="merged_at", business=True), indent_level=8)} AS cycle_business_hours
     FROM {_PR_STAGES_CTE}
     LEFT JOIN {_INTERVALS_CTE}
     USING (repository_full_name, pr_number)
