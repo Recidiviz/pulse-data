@@ -26,13 +26,12 @@ output:
             - StateSentenceGroupLength:
                 sequence_num: sequence_num
                 group_update_datetime: update_datetime
-                # TODO(#71798): Hydrate parole_eligibility_date_external from
-                # ped_tent once the parole_possible mapping for WOP life
-                # sentences is resolved. Currently WOP sentences set
-                # parole_possible=False, which causes the pipeline validator
-                # to reject any group-level PED — even when CO's
-                # eomis_inmateprofile has a real date. For now PED is only
-                # in sentence_group_length_metadata.
+                # ped_tent is not hydrated into parole_eligibility_date_external.
+                # WOP life sentences set parole_possible=False, and the pipeline
+                # validator rejects any group-level PED when none of a group's
+                # sentences allow parole, even when CO's eomis_inmateprofile has
+                # a real date. PED is carried only in
+                # sentence_group_length_metadata.
                 # MRD tentative: mandatory release date (with credits) = full term release min
                 projected_full_term_release_date_min_external: mrd_tent
                 # SDD tentative: sentence discharge date (no credits) = full term release max
