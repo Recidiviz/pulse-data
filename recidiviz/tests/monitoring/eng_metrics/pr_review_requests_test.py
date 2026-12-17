@@ -50,6 +50,11 @@ def _t(seconds: int) -> datetime:
     return _BASE_TIME + timedelta(seconds=seconds)
 
 
+def _at(hour: int, minute: int = 0) -> datetime:
+    """Returns the time on Monday 2026-10-05 UTC, the day of _BASE_TIME."""
+    return datetime(2026, 10, 5, hour, minute, tzinfo=timezone.utc)
+
+
 def _pull_request(
     *,
     pr_number: int,
@@ -160,6 +165,17 @@ _SOURCE_COLUMNS = [
     "assigned_from_team_slug",
     "auto_assigned",
     "removed_at",
+]
+
+# The columns the answer tests check.
+_ANSWER_COLUMNS = [
+    "request_index",
+    "requested_login",
+    "requested_team_slug",
+    "removed_at",
+    "answered_at",
+    "answered_by_login",
+    "answering_review_id",
 ]
 
 
@@ -1586,5 +1602,715 @@ class PrReviewRequestsViewTest(BigQueryEmulatorTestCase):
             expected_result=[
                 {"request_index": 1, "requested_login": None, "review_round": 1},
                 {"request_index": 2, "requested_login": None, "review_round": 1},
+            ],
+        )
+
+    def _run_answer_test(
+        self,
+        *,
+        pull_requests: list[dict],
+        timeline_items: list[dict],
+        reviews: list[dict],
+        expected_result: list[dict],
+    ) -> None:
+        """Runs _run_view_test with these rows and checks _ANSWER_COLUMNS."""
+        self._run_view_test(
+            input_rows={
+                PULL_REQUESTS_ADDRESS: pull_requests,
+                TIMELINE_ITEMS_ADDRESS: timeline_items,
+                REVIEWS_ADDRESS: reviews,
+            },
+            columns=_ANSWER_COLUMNS,
+            expected_result=expected_result,
+        )
+
+    def test_person_request_answered(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+            ],
+        )
+
+    def test_one_review_answers_nudge_and_request(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(11),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+            ],
+        )
+
+    def test_removed_before_review_unanswered(self) -> None:
+        """A review after the request was withdrawn does not answer it."""
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _removed(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10, 30),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": _at(10, 30),
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_review_in_removal_second_answers(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+                _removed(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(11),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": _at(11),
+                    "answered_at": _at(11),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+            ],
+        )
+
+    def test_deleted_account_review_never_answers_deleted_account_request(
+        self,
+    ) -> None:
+        """The request and the review may be from two different deleted
+        accounts, so a null login never matches.
+        """
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login=None,
+                    author_type=None,
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_pending_request_unanswered(self) -> None:
+        """The request is still open at crawl time, so it has no answer."""
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_team_request_removed_before_review_unanswered(self) -> None:
+        """erin removed team-a's request by hand, 30 minutes after making it, so
+        bob's later review does not answer it.
+        """
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+                _removed(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10, 30),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": _at(10, 30),
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_team_request_answered_by_first_human(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="claude",
+                    author_type="Bot",
+                    state="COMMENTED",
+                    submitted_at=_at(10, 5),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(13),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": _at(13),
+                    "answered_by_login": "bob",
+                    "answering_review_id": "r2",
+                },
+            ],
+        )
+
+    def test_team_request_answered_by_named_reviewer(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(15),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(11),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": _at(11),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+            ],
+        )
+
+    def test_team_request_after_all_reviews_unanswered(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(9),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_follow_up_answers_team_request(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(9),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": _at(11),
+                    "answered_by_login": "bob",
+                    "answering_review_id": "r2",
+                },
+            ],
+        )
+
+    def test_one_review_answers_two_team_requests(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-b",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="carol",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "carol",
+                    "answering_review_id": "r1",
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-b",
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "carol",
+                    "answering_review_id": "r1",
+                },
+            ],
+        )
+
+    def test_swapped_team_request_has_no_answer(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+                _removed(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(11),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(11),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
+                {
+                    "request_index": 2,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": None,
+                    "answered_by_login": None,
+                    "answering_review_id": None,
+                },
+            ],
+        )
+
+    def test_author_review_never_answers(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login=None,
+                    requested_team_slug="team-a",
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="erin",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(10, 30),
+                ),
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r2",
+                    author_login="bob",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(12),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": None,
+                    "requested_team_slug": "team-a",
+                    "removed_at": None,
+                    "answered_at": _at(12),
+                    "answered_by_login": "bob",
+                    "answering_review_id": "r2",
+                },
+            ],
+        )
+
+    def test_same_second_review_answers(self) -> None:
+        self._run_answer_test(
+            pull_requests=[_ERIN_PR_1],
+            timeline_items=[
+                _requested(
+                    pr_number=1,
+                    crawl_id="c1",
+                    occurred_at=_at(10),
+                    actor_login="erin",
+                    requested_reviewer_login="alice",
+                    requested_team_slug=None,
+                ),
+            ],
+            reviews=[
+                _review(
+                    pr_number=1,
+                    crawl_id="c1",
+                    review_id="r1",
+                    author_login="alice",
+                    author_type="User",
+                    state="COMMENTED",
+                    submitted_at=_at(10),
+                ),
+            ],
+            expected_result=[
+                {
+                    "request_index": 1,
+                    "requested_login": "alice",
+                    "requested_team_slug": None,
+                    "removed_at": None,
+                    "answered_at": _at(10),
+                    "answered_by_login": "alice",
+                    "answering_review_id": "r1",
+                },
             ],
         )

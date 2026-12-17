@@ -15,7 +15,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """One row per review request on a pull request, to a person or to a team, with
-how the reviewer was asked and the request's review round.
+how the reviewer was asked, the request's review round, and the review that
+answered it.
 
 For example, if a PR by erin has these timeline_items rows in its latest crawl
 (columns abridged):
@@ -25,10 +26,11 @@ For example, if a PR by erin has these timeline_items rows in its latest crawl
     ReviewRequestRemovedEvent  10:00:01     NULL                      team-a
     ReviewRequestedEvent       10:00:01     alice                     NULL
     ReviewRequestedEvent       10:00:01     bob                       NULL
-    ReviewRequestedEvent       10:05:00     dave                      NULL
-    ReviewRequestedEvent       10:05:00     NULL                      team-b
+    ReviewRequestedEvent       10:30:01     dave                      NULL
+    ReviewRequestedEvent       10:30:01     NULL                      team-b
 
-...this view returns (columns abridged):
+...and alice submits the only review at 11:00:01, this view returns (columns
+abridged):
 
     request_index  requested_login  requested_team_slug  request_source  assigned_from_team_slug  auto_assigned  review_round
     1              NULL             team-a               team            NULL                     true           NULL
@@ -37,10 +39,22 @@ For example, if a PR by erin has these timeline_items rows in its latest crawl
     4              dave             NULL                 named           NULL                     NULL           1
     5              NULL             team-b               team            NULL                     false          NULL
 
+...with these answer columns (columns abridged):
+
+    request_index  answered_at  answered_by_login
+    1              NULL         NULL
+    2              11:00:01     alice
+    3              NULL         NULL
+    4              NULL         NULL
+    5              11:00:01     alice
+
 GitHub removed team-a's request a second after it was made, so it swapped the team
 for alice and bob, and they are routed from team-a. Erin asked dave by name.
 team-b's request stayed on the team. review_round counts each reviewer's rounds of
-work on the PR (see review_rounds.py).
+work on the PR (see review_rounds.py). Alice's review answers her own request and
+team-b's, since any human review answers a team request that stayed on the team.
+team-a's swapped request has no answer of its own, and bob and dave have not
+reviewed.
 """
 from enum import Enum
 
@@ -54,12 +68,15 @@ from recidiviz.big_query.big_query_view_column import (
 )
 from recidiviz.github.metrics.tables import (
     PULL_REQUESTS_ADDRESS,
+    REVIEWS_ADDRESS,
     TIMELINE_ITEMS_ADDRESS,
 )
 from recidiviz.monitoring.eng_metrics.dataset_config import ENG_METRICS_DATASET
 from recidiviz.monitoring.eng_metrics.exclusions import (
     NON_PERSON_REVIEWER_LOGINS,
+    PRAuthorKind,
     author_kind_sql,
+    is_known_pr_author_sql,
     sql_string_list,
 )
 from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
@@ -70,12 +87,16 @@ from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
 )
 from recidiviz.monitoring.eng_metrics.review_rounds import (
     ACTOR_LOGIN_COLUMN,
+    EVENT_AT_COLUMN,
     EVENT_KIND_COLUMN,
     OCCURRED_AT_COLUMN,
     REQUEST_INDEX_COLUMN,
     REQUESTED_REVIEWER_LOGIN_COLUMN,
     REQUESTED_TEAM_SLUG_COLUMN,
+    REVIEW_ID_COLUMN,
     REVIEW_ROUND_COLUMN,
+    REVIEWER_LOGIN_COLUMN,
+    ROUND_KEY_COLUMN,
     ReviewRoundEventKind,
     build_numbered_review_requests_query,
     build_review_round_events_query,
@@ -94,6 +115,14 @@ REQUEST_SOURCE_COLUMN = "request_source"
 ASSIGNED_FROM_TEAM_SLUG_COLUMN = "assigned_from_team_slug"
 AUTO_ASSIGNED_COLUMN = "auto_assigned"
 REMOVED_AT_COLUMN = "removed_at"
+ANSWERED_AT_COLUMN = "answered_at"
+ANSWERED_BY_LOGIN_COLUMN = "answered_by_login"
+ANSWERING_REVIEW_ID_COLUMN = "answering_review_id"
+
+# The CTE whose rows are answered requests.
+_ANSWERS_CTE = "answers"
+# The time a review was submitted, in the answer_candidates CTE.
+_SUBMITTED_AT_COLUMN = "submitted_at"
 
 # Value of timeline_items.item_type for the removal of a review request.
 REVIEW_REQUEST_REMOVED_EVENT_TYPE = "ReviewRequestRemovedEvent"
@@ -144,18 +173,26 @@ same person or team. review_round counts each reviewer's rounds of work on the P
 a request after the reviewer reviewed starts the next round, so filter to round 1
 to leave out re-requests.
 
+answered_at is the earliest review at or after the request, and no later than
+removed_at, that answers it: the person's own review in the same round, or for a
+team request that stayed on the team, a human review by anyone but the PR author.
+A swapped team request has no answer, because its wait moved to the people.
+A request with no answer has null answer columns, whether it was ignored, made
+moot by another reviewer, or still pending at crawl time.
+
 Known limits. A team that a person tags by hand and that auto-assigns gives routed
 requests. A person listed by name in CODEOWNERS gives named requests. A team
 request that stays on the team, with person requests in the same second, gives
 named requests, because the view cannot tell auto-assignment that keeps the team
 from people picked on the form that creates the PR. The mix of routed and named
 shifts as teams turn on auto-assignment, so a trend of named against routed
-partly shows team settings, not how authors choose reviewers. A request with
-neither a login nor a team is labeled named. Most of these, from 2024 to June 2026,
-look like requests to teams that were later deleted, not to deleted people.
-Requests to GitHub's Copilot review bot, from 2025 to July 2026, are labeled
-named, because the crawl does not store the account type of a requested
-reviewer.
+partly shows team settings, not how authors choose reviewers. Team membership is
+unknown, so the review that answers a team request can come from someone outside
+the team. A request with neither a login nor a team is labeled named and never
+has an answer. Most of these, from 2024 to June 2026, look like requests to teams
+that were later deleted, not to deleted people. Requests to GitHub's Copilot
+review bot, from 2025 to July 2026, are labeled named, and its bot review answers
+them, because the crawl does not store the account type of a requested reviewer.
 """
 
 
@@ -187,15 +224,16 @@ WITH prs AS (
 numbered_requests AS (
 {fix_indent(build_numbered_review_requests_query(), indent_level=4)}
 ),
+round_events AS (
+{fix_indent(build_review_round_events_query(), indent_level=4)}
+),
 request_rounds AS (
     SELECT
         repository_full_name,
         pr_number,
         {REQUEST_INDEX_COLUMN},
         {REVIEW_ROUND_COLUMN}
-    FROM (
-{fix_indent(build_review_round_events_query(), indent_level=8)}
-    )
+    FROM round_events
     WHERE {EVENT_KIND_COLUMN} = '{ReviewRoundEventKind.REQUEST.value}'
 ),
 -- Each request with the time of the next request to the same person or team, which
@@ -314,6 +352,83 @@ first_removals AS (
             OR non_swap_removals.{OCCURRED_AT_COLUMN} < requests.next_requested_at
         )
     GROUP BY requests.repository_full_name, requests.pr_number, requests.{REQUEST_INDEX_COLUMN}
+),
+human_reviews AS (
+    SELECT
+        reviews.repository_full_name,
+        reviews.pr_number,
+        reviews.review_id,
+        reviews.author_login,
+        reviews.submitted_at
+    FROM prs
+    JOIN `{{project_id}}.{REVIEWS_ADDRESS.to_str()}` reviews
+    USING (repository_full_name, pr_number, crawl_id)
+    -- A PENDING review has no submitted_at.
+    WHERE reviews.submitted_at IS NOT NULL
+        AND ({author_kind_sql("reviews.author_login", "reviews.author_type")}) = '{PRAuthorKind.HUMAN.value}'
+        AND NOT {is_known_pr_author_sql(login="reviews.author_login", pr_author_login="prs.author_login")}
+),
+-- Each request with every review that can answer it: for a person request, the
+-- person's reviews in the request's round, and for a team request that GitHub
+-- did not swap, every human review not by the PR author.
+answer_candidates AS (
+    SELECT
+        requests.repository_full_name,
+        requests.pr_number,
+        requests.{REQUEST_INDEX_COLUMN},
+        reviews.{REVIEW_ID_COLUMN},
+        reviews.{REVIEWER_LOGIN_COLUMN},
+        reviews.{EVENT_AT_COLUMN} AS {_SUBMITTED_AT_COLUMN}
+    FROM round_events requests
+    JOIN round_events reviews
+    ON reviews.repository_full_name = requests.repository_full_name
+        AND reviews.pr_number = requests.pr_number
+        AND reviews.{ROUND_KEY_COLUMN} = requests.{ROUND_KEY_COLUMN}
+        AND reviews.{REVIEW_ROUND_COLUMN} = requests.{REVIEW_ROUND_COLUMN}
+        AND reviews.{EVENT_KIND_COLUMN} = '{ReviewRoundEventKind.REVIEW.value}'
+    WHERE requests.{EVENT_KIND_COLUMN} = '{ReviewRoundEventKind.REQUEST.value}'
+
+    UNION ALL
+
+    SELECT
+        requests.repository_full_name,
+        requests.pr_number,
+        requests.{REQUEST_INDEX_COLUMN},
+        human_reviews.review_id AS {REVIEW_ID_COLUMN},
+        human_reviews.author_login AS {REVIEWER_LOGIN_COLUMN},
+        human_reviews.submitted_at AS {_SUBMITTED_AT_COLUMN}
+    FROM numbered_requests requests
+    LEFT JOIN swapped_requests
+    USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
+    JOIN human_reviews
+    USING (repository_full_name, pr_number)
+    WHERE requests.{REQUESTED_TEAM_SLUG_COLUMN} IS NOT NULL
+        AND swapped_requests.{REQUEST_INDEX_COLUMN} IS NULL
+),
+-- A request's answer is the earliest candidate review at or after the request,
+-- unless the request was withdrawn before it.
+{_ANSWERS_CTE} AS (
+    SELECT
+        requests.repository_full_name,
+        requests.pr_number,
+        requests.{REQUEST_INDEX_COLUMN},
+        answer_candidates.{_SUBMITTED_AT_COLUMN} AS {ANSWERED_AT_COLUMN},
+        answer_candidates.{REVIEWER_LOGIN_COLUMN} AS {ANSWERED_BY_LOGIN_COLUMN},
+        answer_candidates.{REVIEW_ID_COLUMN} AS {ANSWERING_REVIEW_ID_COLUMN}
+    FROM numbered_requests requests
+    JOIN answer_candidates
+    USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
+    LEFT JOIN first_removals
+    USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
+    WHERE answer_candidates.{_SUBMITTED_AT_COLUMN} >= requests.{OCCURRED_AT_COLUMN}
+        AND (
+            first_removals.{REMOVED_AT_COLUMN} IS NULL
+            OR answer_candidates.{_SUBMITTED_AT_COLUMN} <= first_removals.{REMOVED_AT_COLUMN}
+        )
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY requests.repository_full_name, requests.pr_number, requests.{REQUEST_INDEX_COLUMN}
+        ORDER BY answer_candidates.{_SUBMITTED_AT_COLUMN}, answer_candidates.{REVIEW_ID_COLUMN}
+    ) = 1
 )
 SELECT
     requests.{REPOSITORY_FULL_NAME_COLUMN},
@@ -338,7 +453,10 @@ SELECT
         swapped_requests.{REQUEST_INDEX_COLUMN} IS NOT NULL
     ) AS {AUTO_ASSIGNED_COLUMN},
     request_rounds.{REVIEW_ROUND_COLUMN},
-    first_removals.{REMOVED_AT_COLUMN}
+    first_removals.{REMOVED_AT_COLUMN},
+    {_ANSWERS_CTE}.{ANSWERED_AT_COLUMN},
+    {_ANSWERS_CTE}.{ANSWERED_BY_LOGIN_COLUMN},
+    {_ANSWERS_CTE}.{ANSWERING_REVIEW_ID_COLUMN}
 FROM numbered_requests requests
 JOIN prs
 USING (repository_full_name, pr_number, crawl_id)
@@ -349,6 +467,8 @@ USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN swapped_requests
 USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 LEFT JOIN first_removals
+USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
+LEFT JOIN {_ANSWERS_CTE}
 USING (repository_full_name, pr_number, {REQUEST_INDEX_COLUMN})
 """
     return fix_indent(query_template, indent_level=0)
@@ -472,6 +592,30 @@ def _schema() -> list[BigQueryViewColumn]:
                 "team request. GitHub records no removal when a person submits a "
                 "review. Null when there is none."
             ),
+            mode="NULLABLE",
+        ),
+        Timestamp(
+            name=ANSWERED_AT_COLUMN,
+            description=(
+                "When the request was answered: submitted_at of the earliest review "
+                "at or after requested_at, and no later than removed_at, that can "
+                "answer it. For a person request, that is the person's review in "
+                "the same review round. For a team request that GitHub did not "
+                "swap, it is a human review by anyone but the PR author, who may "
+                "not be on the team. Null for a swapped team request, for a request "
+                "with neither a login nor a team, and for a request with no such "
+                "review, such as one still pending when the PR was crawled."
+            ),
+            mode="NULLABLE",
+        ),
+        String(
+            name=ANSWERED_BY_LOGIN_COLUMN,
+            description="GitHub login of the author of the answering review.",
+            mode="NULLABLE",
+        ),
+        String(
+            name=ANSWERING_REVIEW_ID_COLUMN,
+            description="review_id of the answering review.",
             mode="NULLABLE",
         ),
     ]
