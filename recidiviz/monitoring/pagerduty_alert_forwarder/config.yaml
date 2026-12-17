@@ -64,6 +64,12 @@ rules:
     actions:
       severity: warning
 
+  - name: "JII Demo Reseed Failures"
+    match:
+      incident.resource.labels.job_name: "jii-data-seed"
+    actions:
+      severity: warning
+
   # GCP Billing budget notifications are not Cloud Monitoring incidents, so none of the
   # incident.* rules in this file match them. Their title, severity and dedup key are built
   # in budget_alert.py (which also drops routine updates that have not crossed a threshold),
