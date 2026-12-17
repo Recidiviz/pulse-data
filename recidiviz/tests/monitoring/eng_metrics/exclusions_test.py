@@ -18,6 +18,7 @@ from recidiviz.monitoring.eng_metrics.exclusions import (
     PRAuthorKind,
     author_kind_sql,
     is_known_pr_author_sql,
+    reviewer_kind_sql,
 )
 from recidiviz.tests.big_query.big_query_emulator_test_case import (
     BigQueryEmulatorTestCase,
@@ -35,6 +36,7 @@ FROM UNNEST([
     STRUCT('alice' AS login, 'User' AS author_type),
     STRUCT('claude', 'Bot'),
     STRUCT('claude', 'User'),
+    STRUCT('coderabbitai', 'Bot'),
     STRUCT('copilot-swe-agent', 'Bot'),
     STRUCT('dependabot', 'Bot'),
     STRUCT('helperbot-recidiviz', 'User'),
@@ -61,6 +63,12 @@ FROM UNNEST([
                     "login": "claude",
                     "author_type": "User",
                     "author_kind": PRAuthorKind.HUMAN.value,
+                },
+                # AI review bots are agents only as reviewers.
+                {
+                    "login": "coderabbitai",
+                    "author_type": "Bot",
+                    "author_kind": PRAuthorKind.AUTOMATION.value,
                 },
                 {
                     "login": "copilot-swe-agent",
@@ -101,6 +109,58 @@ FROM UNNEST([
                     "login": None,
                     "author_type": "User",
                     "author_kind": PRAuthorKind.HUMAN.value,
+                },
+            ],
+        )
+
+
+class ReviewerKindSqlTest(BigQueryEmulatorTestCase):
+    """Tests for reviewer_kind_sql."""
+
+    def test_reviewer_kind(self) -> None:
+        self.run_query_test(
+            query_str=f"""
+SELECT login, author_type, {reviewer_kind_sql("login", "author_type")} AS reviewer_kind
+FROM UNNEST([
+    STRUCT('alice' AS login, 'User' AS author_type),
+    STRUCT('claude', 'Bot'),
+    STRUCT('coderabbitai', 'Bot'),
+    STRUCT('coderabbitai', 'User'),
+    STRUCT('copilot-pull-request-reviewer', 'Bot'),
+    STRUCT('dependabot', 'Bot')
+])
+""",
+            expected_result=[
+                {
+                    "login": "alice",
+                    "author_type": "User",
+                    "reviewer_kind": PRAuthorKind.HUMAN.value,
+                },
+                {
+                    "login": "claude",
+                    "author_type": "Bot",
+                    "reviewer_kind": PRAuthorKind.AGENT.value,
+                },
+                {
+                    "login": "coderabbitai",
+                    "author_type": "Bot",
+                    "reviewer_kind": PRAuthorKind.AGENT.value,
+                },
+                # An agent login on an account GitHub types as User is a person.
+                {
+                    "login": "coderabbitai",
+                    "author_type": "User",
+                    "reviewer_kind": PRAuthorKind.HUMAN.value,
+                },
+                {
+                    "login": "copilot-pull-request-reviewer",
+                    "author_type": "Bot",
+                    "reviewer_kind": PRAuthorKind.AGENT.value,
+                },
+                {
+                    "login": "dependabot",
+                    "author_type": "Bot",
+                    "reviewer_kind": PRAuthorKind.AUTOMATION.value,
                 },
             ],
         )

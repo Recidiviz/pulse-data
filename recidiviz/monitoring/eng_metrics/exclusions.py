@@ -19,8 +19,9 @@
 The GitHub org webhook covers every repo in the org, including forks, prototypes,
 and the public mirrors, so the views only count repos listed here.
 
-Each PR author is labeled with a PRAuthorKind by author_kind_sql, and
-is_known_pr_author_sql tells the PR author apart from a reviewer or commenter.
+Each PR author is labeled with a PRAuthorKind by author_kind_sql, and each
+reviewer by reviewer_kind_sql. is_known_pr_author_sql tells the PR author apart
+from a reviewer or commenter.
 """
 
 from enum import Enum
@@ -53,6 +54,16 @@ EXCLUDED_FEEDBACK_LOGINS: list[str] = ["helperbot-recidiviz"]
 # copilot-swe-agent is GitHub's Copilot coding agent.
 AGENT_AUTHOR_LOGINS: list[str] = ["claude", "copilot-swe-agent"]
 
+# Bot accounts whose reviews reviewer_kind_sql labels "agent": the agents in
+# AGENT_AUTHOR_LOGINS and the AI review bots. author_kind_sql does not read this
+# list, so a PR opened by an AI review bot is labeled automation.
+# copilot-pull-request-reviewer is GitHub's Copilot code review, and coderabbitai
+# is CodeRabbit.
+AGENT_REVIEWER_LOGINS: list[str] = AGENT_AUTHOR_LOGINS + [
+    "copilot-pull-request-reviewer",
+    "coderabbitai",
+]
+
 
 # Bot accounts that GitHub lets an author request as a reviewer. The crawl stores
 # no account type for a requested reviewer.
@@ -60,9 +71,11 @@ NON_PERSON_REVIEWER_LOGINS: list[str] = ["copilot-pull-request-reviewer"]
 
 
 class PRAuthorKind(Enum):
-    """The kind of account that authored a PR, as labeled by author_kind_sql.
-    author_kind_sql checks the kinds in this order and takes the first that fits:
-      AGENT: an AI agent, a Bot account listed in AGENT_AUTHOR_LOGINS.
+    """The kind of account that authored a PR, as labeled by author_kind_sql,
+    or that reviewed one, as labeled by reviewer_kind_sql. Both check the kinds in
+    this order and take the first that fits:
+      AGENT: an AI agent, a Bot account listed in AGENT_AUTHOR_LOGINS, or for a
+        reviewer in AGENT_REVIEWER_LOGINS.
       HUMAN: a person. GitHub does not type the account Bot, and it is not in
         EXCLUDED_FEEDBACK_LOGINS.
       AUTOMATION: every other bot, including the one bot that GitHub types as a
@@ -100,9 +113,42 @@ def author_kind_sql(login_expr: str, type_expr: str) -> str:
         dependabot, Bot -> automation
         helperbot-recidiviz, User -> automation
     """
+    return _account_kind_sql(
+        login_expr=login_expr, type_expr=type_expr, agent_logins=AGENT_AUTHOR_LOGINS
+    )
+
+
+def reviewer_kind_sql(login_expr: str, type_expr: str) -> str:
+    """Returns a SQL CASE expression labeling a reviewer as human, agent or
+    automation. It labels like author_kind_sql, except that a Bot account in
+    AGENT_REVIEWER_LOGINS is an agent.
+
+    Args:
+        login_expr: SQL expression for the reviewer login.
+        type_expr: SQL expression for the GitHub account type, such as "User"
+            or "Bot".
+
+    For example, these (login, type) pairs give these labels:
+        alice, User -> human
+        claude, Bot -> agent
+        coderabbitai, Bot -> agent
+        copilot-pull-request-reviewer, Bot -> agent
+        dependabot, Bot -> automation
+    """
+    return _account_kind_sql(
+        login_expr=login_expr, type_expr=type_expr, agent_logins=AGENT_REVIEWER_LOGINS
+    )
+
+
+def _account_kind_sql(
+    *, login_expr: str, type_expr: str, agent_logins: list[str]
+) -> str:
+    """Returns a SQL CASE expression labeling an account as human, agent or
+    automation, where a Bot account in agent_logins is an agent.
+    """
     return f"""CASE
     WHEN {type_expr} = 'Bot'
-        AND {login_expr} IN ({sql_string_list(AGENT_AUTHOR_LOGINS)}) THEN '{PRAuthorKind.AGENT.value}'
+        AND {login_expr} IN ({sql_string_list(agent_logins)}) THEN '{PRAuthorKind.AGENT.value}'
     WHEN {type_expr} IS DISTINCT FROM 'Bot'
         AND IFNULL({login_expr}, '') NOT IN ({sql_string_list(EXCLUDED_FEEDBACK_LOGINS)}) THEN '{PRAuthorKind.HUMAN.value}'
     ELSE '{PRAuthorKind.AUTOMATION.value}'

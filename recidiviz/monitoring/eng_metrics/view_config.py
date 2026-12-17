@@ -25,6 +25,7 @@ from recidiviz.monitoring.eng_metrics.pr_latest_crawl import (
 from recidiviz.monitoring.eng_metrics.pr_review_requests import (
     PR_REVIEW_REQUESTS_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_reviews import PR_REVIEWS_VIEW_BUILDER
 from recidiviz.monitoring.eng_metrics.pr_stage_times import PR_STAGE_TIMES_VIEW_BUILDER
 from recidiviz.monitoring.eng_metrics.pr_state_intervals import (
     PR_STATE_INTERVALS_VIEW_BUILDER,
@@ -39,4 +40,5 @@ def get_eng_metrics_views_to_update() -> list[BigQueryViewBuilder]:
         PR_STAGE_TIMES_VIEW_BUILDER,
         PR_FIRST_FEEDBACK_VIEW_BUILDER,
         PR_REVIEW_REQUESTS_VIEW_BUILDER,
+        PR_REVIEWS_VIEW_BUILDER,
     ]

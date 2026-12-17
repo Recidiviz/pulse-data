@@ -142,6 +142,7 @@ from recidiviz.monitoring.eng_metrics.pr_first_feedback import (
 from recidiviz.monitoring.eng_metrics.pr_review_requests import (
     PR_REVIEW_REQUESTS_VIEW_BUILDER,
 )
+from recidiviz.monitoring.eng_metrics.pr_reviews import PR_REVIEWS_VIEW_BUILDER
 from recidiviz.monitoring.eng_metrics.pr_stage_times import PR_STAGE_TIMES_VIEW_BUILDER
 from recidiviz.monitoring.platform_kpis.dataset_config import PLATFORM_KPIS_DATASET
 from recidiviz.observations.dataset_config import dataset_for_observation_type_cls
@@ -218,6 +219,10 @@ TEMPORARY_UNREFERENCED_ADDRESSES_TO_KEEP: Dict[BigQueryAddress, str] = {
     ),
     PR_REVIEW_REQUESTS_VIEW_BUILDER.address: (
         "One row per review request, for the review load marts. Tracked in "
+        "TODO(OBT-55708). (Matthew Root, 2026-12-03)"
+    ),
+    PR_REVIEWS_VIEW_BUILDER.address: (
+        "One row per submitted review, for the review load marts. Tracked in "
         "TODO(OBT-55708). (Matthew Root, 2026-12-03)"
     ),
     **{
