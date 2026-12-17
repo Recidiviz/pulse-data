@@ -69,6 +69,7 @@ state_assessment_class_social = "SOCIAL"
 state_assessment_class_substance_abuse = "SUBSTANCE_ABUSE"
 state_assessment_class_medical = "MEDICAL"
 state_assessment_class_work = "WORK"
+state_assessment_class_custody_classification = "CUSTODY_CLASSIFICATION"
 
 state_assessment_type_caf = "CAF"
 state_assessment_type_rcaf = "RCAF"

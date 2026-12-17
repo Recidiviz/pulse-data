@@ -105,6 +105,7 @@ state_assessment_class = Enum(
     state_enum_strings.state_assessment_class_substance_abuse,
     state_enum_strings.state_assessment_class_medical,
     state_enum_strings.state_assessment_class_work,
+    state_enum_strings.state_assessment_class_custody_classification,
     state_enum_strings.internal_unknown,
     state_enum_strings.external_unknown,
     name="state_assessment_class",

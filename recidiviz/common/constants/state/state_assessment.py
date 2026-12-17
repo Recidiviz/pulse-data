@@ -35,6 +35,9 @@ class StateAssessmentClass(StateEntityEnum):
     SUBSTANCE_ABUSE = state_enum_strings.state_assessment_class_substance_abuse
     MEDICAL = state_enum_strings.state_assessment_class_medical
     WORK = state_enum_strings.state_assessment_class_work
+    CUSTODY_CLASSIFICATION = (
+        state_enum_strings.state_assessment_class_custody_classification
+    )
     INTERNAL_UNKNOWN = state_enum_strings.internal_unknown
     EXTERNAL_UNKNOWN = state_enum_strings.external_unknown
 
@@ -61,6 +64,9 @@ _STATE_ASSESSMENT_CLASS_VALUE_DESCRIPTIONS: Dict[StateEntityEnum, str] = {
     "degree of substance use by an individual.",
     StateAssessmentClass.MEDICAL: "Describes an assessment that evaluates the health and/or medical history of an individual.",
     StateAssessmentClass.WORK: "Describes an assessment that evaluates the work experience and/or potential to gain employment.",
+    StateAssessmentClass.CUSTODY_CLASSIFICATION: "Describes an assessment that is "
+    "used as an input to decide the custody or security level at which an "
+    "incarcerated individual is housed.",
 }
 
 
