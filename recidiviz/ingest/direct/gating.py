@@ -338,6 +338,7 @@ FILES_EXEMPT_FROM_MANUAL_RAW_DATA_PRUNING_BY_STATE: dict[
         "recidiviz_classification_forms": ManualRawDataPruningExemptionReason.AUTOMATICALLY_PRUNED,
     },
     StateCode.US_AR: {
+        "INMATEPROFILE": ManualRawDataPruningExemptionReason.USED_AS_ALL_DEPENDENCY,
         "INTERVENTSANCTION": ManualRawDataPruningExemptionReason.USED_AS_ALL_DEPENDENCY,
         "OFFENDERPROFILE": ManualRawDataPruningExemptionReason.USED_AS_ALL_DEPENDENCY,
     },
