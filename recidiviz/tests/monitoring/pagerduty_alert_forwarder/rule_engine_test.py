@@ -761,6 +761,33 @@ class TestRuleEngineIntegration(unittest.TestCase):
             "🚨 [PRODUCTION] Cloud Run Job Failure: eomis-writeback-us-co-edovo",
         )
 
+    def test_us_az_ingest_project_job_failure_routes_to_ie_on_call(self) -> None:
+        """Test a Cloud Run job failure in the US_AZ ingest project routes to IE on call."""
+        alert = {
+            "incident": {
+                "incident_id": "test-127",
+                "policy_name": "Cloud Run Job Failure",
+                "resource": {
+                    "labels": {
+                        "project_id": "recidiviz-ingest-us-az",
+                        "job_name": "us-az-export-ucci-assessments-to-gcs",
+                    }
+                },
+                "summary": "Job failed with exit code 1",
+            }
+        }
+
+        result = self.engine.process_alert(PagerDutyAlert(alert))
+
+        self.assertEqual(result["severity"], "error")
+        self.assertEqual(
+            result["pagerduty_service"], "[IE On Call] General Raw Data Alerting"
+        )
+        self.assertEqual(
+            result["title"],
+            "Cloud Run Job Failure: us-az-export-ucci-assessments-to-gcs",
+        )
+
     def test_eomis_writeback_job_not_started_routes_to_eomis_service(self) -> None:
         """The scheduler names the job by job_id, not job_name."""
         alert = {

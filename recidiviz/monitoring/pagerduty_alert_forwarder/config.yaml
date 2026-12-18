@@ -111,6 +111,13 @@ rules:
     actions:
       pagerduty_service: "EOMIS Writeback"
 
+  - name: "US_AZ Ingest Project Alerts"
+    match:
+      incident.resource.labels.project_id: "recidiviz-ingest-us-az"
+    actions:
+      severity: error
+      pagerduty_service: "[IE On Call] General Raw Data Alerting"
+
   - name: "Cloud Function Failure"
     match:
       incident.policy_name:
