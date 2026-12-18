@@ -359,15 +359,6 @@ KNOWN_UNDOCUMENTED_COLUMNS: dict[BigQueryAddress, list[str]] = {
         "source_table_name",
         "type",
     ],
-    BigQueryAddress.from_str("analyst_data.us_az_agreement_form_signatures"): [
-        "doc_id",
-        "end_date_exclusive",
-        "person_id",
-        "program",
-        "sig_status",
-        "start_date",
-        "state_code",
-    ],
     BigQueryAddress.from_str("analyst_data.us_az_dpr_case_note"): [
         "NOTE_DTM",
         "XNOTE_TEXT",
