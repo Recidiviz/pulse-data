@@ -15,7 +15,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for UsCoEomisContactClient and UsCoSupervisionContactForm."""
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import date, datetime, timezone
 from unittest import TestCase, mock
 from urllib.parse import parse_qs, parse_qsl, urlparse
 
@@ -24,24 +25,33 @@ import requests
 import responses
 from requests import PreparedRequest
 
+from recidiviz.case_triage.workflows.writeback.us_co_contact_code_subextension import (
+    UsCoContactCodeSubextension,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteWritebackError,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import (
+    UsCoContactSavePayload,
     UsCoEomisContactClient,
     UsCoSupervisionContactForm,
     format_contact_comments,
+    is_save_field_safe_to_print,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
     UsCoContactLocation,
     UsCoContactMethod,
     UsCoEmploymentStatus,
+    UsCoEmploymentVerificationType,
+    UsCoEquipmentStatus,
 )
 from recidiviz.tests.eomis.us_co.fake_eomis import (
     FAKE_CONTACT_UUID,
+    FakeContactCode,
     FakeContactRow,
     contact_detail_html,
     contact_form_html,
+    contact_form_refresh_answer_html,
     contact_listing_html,
     contact_save_response_html,
     fake_credentials,
@@ -109,6 +119,7 @@ FORM = UsCoSupervisionContactForm.build(
     contact_method=UsCoContactMethod.OFFENDER_FTF,
     contact_duration_minutes=30,
     employment_status=UsCoEmploymentStatus.FULL_TIME,
+    contact_codes=[],
     note_body=NOTE_BODY,
     author_line=AUTHOR_LINE,
 )
@@ -142,6 +153,7 @@ DETAIL_PAGE = contact_detail_html(
     contact_method="2",
     contact_duration="30",
     employment_status="A",
+    contact_codes=[],
     contact_comments=EXPECTED_CONTACT_COMMENTS,
 )
 
@@ -159,14 +171,22 @@ MAINTENANCE_PAGE = (
     "<h1>Scheduled Maintenance</h1></body></html>"
 )
 
+# A page, the pages for successive requests (the last repeating), or a function
+# of the request's form body that returns the page.
+_Pages = str | list[str] | Callable[[list[tuple[str, str]]], str]
+
 # Every page one contact note write reads, keyed by the option that requests it.
-# A list holds the pages for successive requests, the last repeating.
-PAGES_BY_OPTION: dict[str, str | list[str]] = {
+PAGES_BY_OPTION: dict[str, _Pages] = {
     "browse": contact_listing_html(
         LISTING_PAGE_ONE_ROWS, total_rows=6, is_entire_list=False
     ),
-    "prepareToAdd": contact_form_html(contact_type="", revision_number=None),
-    "contactTypeChosen": contact_form_html(contact_type="OV2", revision_number="2499"),
+    "prepareToAdd": contact_form_html(
+        contact_type="", revision_number=None, contact_codes=[]
+    ),
+    "contactTypeChosen": contact_form_html(
+        contact_type="OV2", revision_number="2499", contact_codes=[]
+    ),
+    "refreshSubextensions": contact_form_refresh_answer_html,
     "addAndPrepareToUpdate": SAVE_RESPONSE_PAGE,
     "detail": DETAIL_PAGE,
 }
@@ -187,7 +207,7 @@ class _FakeContactScreens:
         self,
         mock_responses: responses.RequestsMock,
         *,
-        pages_by_option: dict[str, str | list[str]],
+        pages_by_option: dict[str, _Pages],
         timed_out_options: frozenset[str],
         selected_offender_id: str,
         refuses_login: bool,
@@ -244,8 +264,10 @@ class _FakeContactScreens:
         pages = self._pages_by_option[option]
         if isinstance(pages, list):
             page = pages.pop(0) if len(pages) > 1 else pages[0]
-        else:
+        elif isinstance(pages, str):
             page = pages
+        else:
+            page = pages(body)
         return 200, {"Content-Type": "text/html"}, page
 
 
@@ -285,6 +307,7 @@ class TestUsCoSupervisionContactForm(TestCase):
             contact_method=UsCoContactMethod.OFFENDER_PHONE,
             contact_duration_minutes=15,
             employment_status=None,
+            contact_codes=[],
             note_body="Checked in by video.",
             author_line="\n\nEntered via Recidiviz",
         )
@@ -299,6 +322,7 @@ class TestUsCoSupervisionContactForm(TestCase):
             contact_method=UsCoContactMethod.OFFENDER_FTF,
             contact_duration_minutes=30,
             employment_status=None,
+            contact_codes=[],
             note_body="Late check-in.",
             author_line="\n\nEntered via Recidiviz",
         )
@@ -316,6 +340,7 @@ class TestUsCoSupervisionContactForm(TestCase):
             contact_method=UsCoContactMethod.OFFENDER_FTF,
             contact_duration_minutes=30,
             employment_status=None,
+            contact_codes=[],
             note_body="Routine check-in.",
             author_line="\n\nEntered via Recidiviz",
         )
@@ -332,6 +357,7 @@ class TestUsCoSupervisionContactForm(TestCase):
             contact_method=UsCoContactMethod.OFFENDER_FTF,
             contact_duration_minutes=30,
             employment_status=None,
+            contact_codes=[],
             note_body="Overnight check-in.",
             author_line="\n\nEntered via Recidiviz",
         )
@@ -352,6 +378,7 @@ class TestUsCoSupervisionContactForm(TestCase):
             contact_method=UsCoContactMethod.OFFENDER_FTF,
             contact_duration_minutes=30,
             employment_status=None,
+            contact_codes=[],
             note_body="Early check-in.",
             author_line="\n\nEntered via Recidiviz",
         )
@@ -374,6 +401,7 @@ class TestUsCoSupervisionContactForm(TestCase):
                 contact_method=UsCoContactMethod.OFFENDER_FTF,
                 contact_duration_minutes=30,
                 employment_status=None,
+                contact_codes=[],
                 note_body="Met at the office.",
                 author_line="\n\nEntered via Recidiviz",
             )
@@ -392,6 +420,7 @@ class TestUsCoSupervisionContactForm(TestCase):
                 contact_method=UsCoContactMethod.OFFENDER_FTF,
                 contact_duration_minutes=30,
                 employment_status=None,
+                contact_codes=[],
                 note_body="Met at the office.",
                 author_line="\n\nEntered via Recidiviz",
             )
@@ -433,8 +462,8 @@ class TestUsCoSupervisionContactForm(TestCase):
         )
 
 
-class TestUsCoEomisContactClient(TestCase):
-    """Tests for UsCoEomisContactClient against synthetic PPSS034 pages."""
+class _ContactClientTestCase(TestCase):
+    """Serves a UsCoEomisContactClient synthetic PPSS034 pages. Holds no tests."""
 
     def setUp(self) -> None:
         self.mock_responses = responses.RequestsMock(
@@ -453,7 +482,7 @@ class TestUsCoEomisContactClient(TestCase):
     def _serve(
         self,
         *,
-        pages_by_option: dict[str, str | list[str]],
+        pages_by_option: dict[str, _Pages],
         timed_out_options: frozenset[str] = frozenset(),
         selected_offender_id: str = OFFENDER_ID,
         refuses_login: bool = False,
@@ -479,6 +508,10 @@ class TestUsCoEomisContactClient(TestCase):
             ),
             screens.requests[-1],
         )
+
+
+class TestUsCoEomisContactClient(_ContactClientTestCase):
+    """Tests for UsCoEomisContactClient against synthetic PPSS034 pages."""
 
     def test_add_contact_full_sequence(self) -> None:
         screens = self._serve(pages_by_option=PAGES_BY_OPTION)
@@ -857,6 +890,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="30",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments="<p>Met at the office.</p>",
                 ),
             }
@@ -887,7 +921,9 @@ class TestUsCoEomisContactClient(TestCase):
                     missing_contact_time="14:05:19",
                     shows_success_message=False,
                 ),
-                "detail": contact_form_html(contact_type="OV2", revision_number="2499"),
+                "detail": contact_form_html(
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
+                ),
             }
         )
 
@@ -918,6 +954,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="30",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments=EXPECTED_CONTACT_COMMENTS,
                 ),
             }
@@ -947,6 +984,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="30",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments=(
                         "<p>Paid 50% + fees & fines &lt;on time&gt;.</p><p><br></p>"
                         "<p>Cafe - next visit in two weeks.</p><p><br></p>"
@@ -979,6 +1017,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="30",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments=EXPECTED_CONTACT_COMMENTS,
                 ),
             }
@@ -1006,6 +1045,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="45",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments=EXPECTED_CONTACT_COMMENTS,
                 ),
             }
@@ -1033,6 +1073,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="30",
                     employment_status="",
+                    contact_codes=[],
                     contact_comments=EXPECTED_CONTACT_COMMENTS,
                 ),
             }
@@ -1071,6 +1112,7 @@ class TestUsCoEomisContactClient(TestCase):
                     contact_method="2",
                     contact_duration="45",
                     employment_status="A",
+                    contact_codes=[],
                     contact_comments=EXPECTED_CONTACT_COMMENTS,
                 ),
             }
@@ -1090,7 +1132,7 @@ class TestUsCoEomisContactClient(TestCase):
                 **PAGES_BY_OPTION,
                 # The location's form leaves out Offender FTF, the method FORM posts.
                 "contactTypeChosen": contact_form_html(
-                    contact_type="OV2", revision_number="2499"
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
                 ).replace("<option value='2'>Offender FTF</option>", ""),
             }
         )
@@ -1119,7 +1161,7 @@ class TestUsCoEomisContactClient(TestCase):
                 **PAGES_BY_OPTION,
                 # The location's form leaves out the office FORM posts.
                 "contactTypeChosen": contact_form_html(
-                    contact_type="OV2", revision_number="2499"
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
                 ).replace(
                     "<option value='900000102'>Test Parole Office South</option>", ""
                 ),
@@ -1149,7 +1191,7 @@ class TestUsCoEomisContactClient(TestCase):
             pages_by_option={
                 **PAGES_BY_OPTION,
                 "contactTypeChosen": contact_form_html(
-                    contact_type="FC2", revision_number="2489"
+                    contact_type="FC2", revision_number="2489", contact_codes=[]
                 ),
             }
         )
@@ -1169,7 +1211,7 @@ class TestUsCoEomisContactClient(TestCase):
             pages_by_option={
                 **PAGES_BY_OPTION,
                 "contactTypeChosen": contact_form_html(
-                    contact_type="OV2", revision_number="2499"
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
                 ).replace(
                     "</form>",
                     "<input type='hidden' name='contactMethod' value='1'></form>",
@@ -1201,7 +1243,7 @@ class TestUsCoEomisContactClient(TestCase):
             pages_by_option={
                 **PAGES_BY_OPTION,
                 "contactTypeChosen": contact_form_html(
-                    contact_type="OV2", revision_number="2499"
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
                 ).replace(
                     "</form>",
                     "<input type='hidden' name='secondStaff' value='900000302'></form>",
@@ -1231,7 +1273,7 @@ class TestUsCoEomisContactClient(TestCase):
             pages_by_option={
                 **PAGES_BY_OPTION,
                 "contactTypeChosen": contact_form_html(
-                    contact_type="OV2", revision_number="2499"
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
                 ).replace(
                     "</form>",
                     "<input type='hidden' name='uuid' "
@@ -1312,3 +1354,1098 @@ class TestUsCoEomisContactClient(TestCase):
         self.assertIsNone(raised.exception.__cause__)
         self.assertIsNone(raised.exception.__context__)
         self._assert_logged_out_last(screens)
+
+
+EMPLOYMENT_VERIFICATION = UsCoContactCodeSubextension.employment_verification(
+    verification_type=UsCoEmploymentVerificationType.OTHER,
+    employer_name="Acme Diner",
+)
+MOTIVATIONAL_INTERVIEW = UsCoContactCodeSubextension.motivational_interview(
+    interview_notes="Discussed goals for the next month."
+)
+VERBAL_REVIEW_OF_RULES = UsCoContactCodeSubextension.verbal_review_of_rules(
+    brief_summary="Reviewed curfew & travel rules."
+)
+DIRECTIVE_LAWFUL_ORDER = UsCoContactCodeSubextension.directive_lawful_order(
+    date_served=date(2030, 3, 15), reason="Report to the office weekly."
+)
+EQUIPMENT = UsCoContactCodeSubextension.equipment(
+    status=UsCoEquipmentStatus.EQUIPMENT_CHECK_ALL_GOOD, location="Office"
+)
+
+# The fields FORM's add form posts ahead of option, for every option.
+FORM_FIELDS_BEFORE_OPTION = [
+    ("IO_NAME", "PPSS034B"),
+    ("task", "ClientSupervisionContactServlet"),
+]
+# The fields FORM's add form posts between option and its first contact code
+# select, once its contact location is chosen.
+FORM_FIELDS_BEFORE_CODES = [
+    ("dateLastUpdate", ""),
+    ("timeLastUpdate", ""),
+    ("staffLastUpdate", ""),
+    ("alreadyWarned", ""),
+    ("mode", "add"),
+    ("scheduleNextOfficeVisit", "N"),
+    ("fromJSP", "PPSS034A"),
+    ("OffenderAppointmentDt", ""),
+    ("OffenderApptBeginTime", ""),
+    ("OffenderApptStaff", ""),
+    ("fromApptSchedDetail", ""),
+    ("_forwardToServlet", ""),
+    ("_forwardToMethod", ""),
+    ("origContactDate", ""),
+    ("origContactTime", ""),
+    ("stdFormType", ""),
+    ("stdFormDatePrepared", ""),
+    ("stdFormTimePrepared", ""),
+    ("stdFormFramework", ""),
+    ("stdFormVersion", ""),
+    ("ScannedDocSeq", ""),
+    ("noParticipants", ""),
+    ("contactDate", "03/15/2030"),
+    ("contactDateDATE", "03/15/2030"),
+    ("contactTimeDisplay", "02:05:09 PM"),
+    ("contactTimePREV", "02:05:09 PM"),
+    ("contactTime", "14:05:09"),
+    ("contactOffice", "900000102"),
+    ("contactStaff", "900000301"),
+    ("contactType", "OV2"),
+    ("codeValueOnhelpFlag", '{"id":"contactType", "codeTable":"CDCNTTYP"}'),
+    ("contactMethod", "2"),
+    ("numCollateral", "0"),
+    ("contactDuration", "30"),
+    ("employmentStatus", "A"),
+    ("secondStaff", ""),
+    ("thirdStaff", ""),
+    ("relative", ""),
+    ("employer", ""),
+    ("agencyType", ""),
+    ("codeValueOnhelpFlag", '{"id":"agencyType", "codeTable":"ORGTYPE"}'),
+    ("SCRNEXTN_revisionNumber", "2499"),
+]
+# The fields FORM's add form posts after its contact codes, ahead of the uuid.
+FORM_FIELDS_AFTER_CODES = [
+    ("contactComments", EXPECTED_CONTACT_COMMENTS),
+    ("apptDate", ""),
+    ("apptDateDATE", "N"),
+    ("apptTimeDisplay", ""),
+    ("apptTimePREV", ""),
+    ("apptTime", ""),
+]
+
+# FORM with all five contact codes, as the detail page shows it once saved.
+DETAIL_PAGE_WITH_EVERY_CODE = contact_detail_html(
+    contact_date="03/15/2030",
+    contact_time="14:05:09",
+    contact_time_display="02:05:09 PM",
+    contact_office="900000102",
+    contact_staff="900000301",
+    contact_type="OV2",
+    contact_method="2",
+    contact_duration="30",
+    employment_status="A",
+    contact_comments=EXPECTED_CONTACT_COMMENTS,
+    contact_codes=[
+        FakeContactCode(
+            code="043",
+            revision_number="7100",
+            field_values={"verificationType": "6", "employerName": "Acme Diner"},
+        ),
+        FakeContactCode(
+            code="301",
+            revision_number="7101",
+            field_values={
+                "interviewNotes_301": "<p>Discussed goals for the next month.</p>"
+            },
+        ),
+        FakeContactCode(
+            code="101",
+            revision_number="7102",
+            field_values={
+                "briefSummary_101": "<p>Reviewed curfew &amp; travel rules.</p>"
+            },
+        ),
+        FakeContactCode(
+            code="035",
+            revision_number="7103",
+            field_values={
+                "dateServed_035": "03/15/2030",
+                "reason_035": "<p>Report to the office weekly.</p>",
+            },
+        ),
+        FakeContactCode(
+            code="008",
+            revision_number="7104",
+            field_values={"status_008": "002", "location_008": "Office"},
+        ),
+    ],
+)
+
+
+def _equipment_detail_page(*, contact_codes: list[FakeContactCode]) -> str:
+    """Returns FORM's detail page holding contact_codes."""
+    return contact_detail_html(
+        contact_date="03/15/2030",
+        contact_time="14:05:09",
+        contact_time_display="02:05:09 PM",
+        contact_office="900000102",
+        contact_staff="900000301",
+        contact_type="OV2",
+        contact_method="2",
+        contact_duration="30",
+        employment_status="A",
+        contact_comments=EXPECTED_CONTACT_COMMENTS,
+        contact_codes=contact_codes,
+    )
+
+
+def _posted_options(screens: _FakeContactScreens) -> list[str]:
+    """Returns the option of each POST screens received, in order."""
+    return [
+        dict(body)["option"] for method, _, body in screens.requests if method == "POST"
+    ]
+
+
+def _refresh_bodies(screens: _FakeContactScreens) -> list[list[tuple[str, str]]]:
+    """Returns the form body of each refreshSubextensions POST, in order."""
+    return [
+        body
+        for _, _, body in screens.requests
+        if ("option", "refreshSubextensions") in body
+    ]
+
+
+def _save_body(screens: _FakeContactScreens) -> list[tuple[str, str]]:
+    """Returns the form body of the one addAndPrepareToUpdate POST."""
+    (save_body,) = [
+        body
+        for _, _, body in screens.requests
+        if ("option", "addAndPrepareToUpdate") in body
+    ]
+    return save_body
+
+
+class TestUsCoSupervisionContactFormContactCodes(TestCase):
+    """Tests for the contact codes of UsCoSupervisionContactForm."""
+
+    def test_contact_code_form_values_put_each_code_in_its_slot(self) -> None:
+        form = attr.evolve(FORM, contact_codes=[EQUIPMENT, EMPLOYMENT_VERIFICATION])
+
+        self.assertEqual(
+            {
+                "SCRNEXTN_SUBEXTN_000_contactCodes_008_status_008": "002",
+                "SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008": "Office",
+                "SCRNEXTN_SUBEXTN_001_contactCodes_043_verificationType": "6",
+                "SCRNEXTN_SUBEXTN_001_contactCodes_043_employerName": "Acme Diner",
+            },
+            form.contact_code_form_values(slot_count=2),
+        )
+
+    def test_contact_code_form_values_leave_out_later_slots(self) -> None:
+        form = attr.evolve(FORM, contact_codes=[EQUIPMENT, EMPLOYMENT_VERIFICATION])
+
+        self.assertEqual(
+            {
+                "SCRNEXTN_SUBEXTN_000_contactCodes_008_status_008": "002",
+                "SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008": "Office",
+            },
+            form.contact_code_form_values(slot_count=1),
+        )
+
+    def test_repeated_contact_code_raises(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, r"^Contact codes \['008'\] appear more than once$"
+        ):
+            attr.evolve(
+                FORM,
+                contact_codes=[
+                    EQUIPMENT,
+                    UsCoContactCodeSubextension.equipment(
+                        status=UsCoEquipmentStatus.STRAP_BAD, location=None
+                    ),
+                ],
+            )
+
+
+class TestIsSaveFieldSafeToPrint(TestCase):
+    """Tests for is_save_field_safe_to_print."""
+
+    def test_codes_counts_and_revision_numbers_are_safe(self) -> None:
+        self.assertTrue(is_save_field_safe_to_print("contactType"))
+        self.assertTrue(is_save_field_safe_to_print("contactMethod"))
+        self.assertTrue(is_save_field_safe_to_print("contactDuration"))
+        self.assertTrue(is_save_field_safe_to_print("numCollateral"))
+        self.assertTrue(
+            is_save_field_safe_to_print("SCRNEXTN_SUBPARENT_000_contactCodes_043")
+        )
+        self.assertTrue(
+            is_save_field_safe_to_print("SCRNEXTN_SUBPARENT_001_contactCodes")
+        )
+        self.assertTrue(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_000_contactCodes_043_revisionNumber"
+            )
+        )
+        self.assertTrue(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType"
+            )
+        )
+        self.assertTrue(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_004_contactCodes_008_status_008"
+            )
+        )
+
+    def test_fields_that_can_hold_officer_text_or_ids_are_not_safe(self) -> None:
+        self.assertFalse(is_save_field_safe_to_print("contactComments"))
+        self.assertFalse(is_save_field_safe_to_print("contactStaff"))
+        self.assertFalse(is_save_field_safe_to_print("contactOffice"))
+        self.assertFalse(is_save_field_safe_to_print("uuid"))
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName"
+            )
+        )
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_001_contactCodes_301_interviewNotes_301"
+            )
+        )
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_002_contactCodes_101_briefSummary_101"
+            )
+        )
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_003_contactCodes_035_dateServed_035"
+            )
+        )
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_003_contactCodes_035_reason_035"
+            )
+        )
+        self.assertFalse(
+            is_save_field_safe_to_print(
+                "SCRNEXTN_SUBEXTN_004_contactCodes_008_location_008"
+            )
+        )
+
+
+class TestUsCoEomisContactClientContactCodes(_ContactClientTestCase):
+    """Tests for how UsCoEomisContactClient adds, saves and checks contact codes
+    against synthetic PPSS034 pages."""
+
+    def _prepare_save(
+        self, contact_codes: list[UsCoContactCodeSubextension]
+    ) -> tuple[_FakeContactScreens, UsCoContactSavePayload]:
+        """Returns the screens and the save prepare_contact_save builds for FORM
+        with contact_codes."""
+        screens = self._serve(pages_by_option=PAGES_BY_OPTION)
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            save_payload = self.client.prepare_contact_save(
+                attr.evolve(FORM, contact_codes=contact_codes)
+            )
+        return screens, save_payload
+
+    def test_employment_verification_alone(self) -> None:
+        screens, save_payload = self._prepare_save([EMPLOYMENT_VERIFICATION])
+
+        self.assertEqual(
+            [
+                [
+                    *FORM_FIELDS_BEFORE_OPTION,
+                    ("option", "refreshSubextensions"),
+                    *FORM_FIELDS_BEFORE_CODES,
+                    ("SCRNEXTN_SUBPARENT_000_contactCodes", "043"),
+                    *FORM_FIELDS_AFTER_CODES,
+                    ("uuid", FAKE_CONTACT_UUID),
+                    ("subExtnDetailBeanName", "detail"),
+                    ("subExtnCodeTable", "CO_CONTACTCODE"),
+                    ("subExtnCodeValue", "043"),
+                    ("subExtnCalledMethod", "contactTypeChosen"),
+                ]
+            ],
+            _refresh_bodies(screens),
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_043", "043"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_revisionNumber", "7100"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType", "6"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName", "Acme Diner"),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+        self.assertEqual(POST_URL, save_payload.referer)
+
+    def test_motivational_interview_alone(self) -> None:
+        screens, save_payload = self._prepare_save([MOTIVATIONAL_INTERVIEW])
+
+        self.assertEqual(
+            [
+                [
+                    *FORM_FIELDS_BEFORE_OPTION,
+                    ("option", "refreshSubextensions"),
+                    *FORM_FIELDS_BEFORE_CODES,
+                    ("SCRNEXTN_SUBPARENT_000_contactCodes", "301"),
+                    *FORM_FIELDS_AFTER_CODES,
+                    ("uuid", FAKE_CONTACT_UUID),
+                    ("subExtnDetailBeanName", "detail"),
+                    ("subExtnCodeTable", "CO_CONTACTCODE"),
+                    ("subExtnCodeValue", "301"),
+                    ("subExtnCalledMethod", "contactTypeChosen"),
+                ]
+            ],
+            _refresh_bodies(screens),
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_301", "301"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_301_revisionNumber", "7100"),
+                (
+                    "SCRNEXTN_SUBEXTN_000_contactCodes_301_interviewNotes_301",
+                    "<p>Discussed goals for the next month.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+
+    def test_verbal_review_of_rules_alone(self) -> None:
+        screens, save_payload = self._prepare_save([VERBAL_REVIEW_OF_RULES])
+
+        self.assertEqual(
+            [
+                [
+                    *FORM_FIELDS_BEFORE_OPTION,
+                    ("option", "refreshSubextensions"),
+                    *FORM_FIELDS_BEFORE_CODES,
+                    ("SCRNEXTN_SUBPARENT_000_contactCodes", "101"),
+                    *FORM_FIELDS_AFTER_CODES,
+                    ("uuid", FAKE_CONTACT_UUID),
+                    ("subExtnDetailBeanName", "detail"),
+                    ("subExtnCodeTable", "CO_CONTACTCODE"),
+                    ("subExtnCodeValue", "101"),
+                    ("subExtnCalledMethod", "contactTypeChosen"),
+                ]
+            ],
+            _refresh_bodies(screens),
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_101", "101"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_101_revisionNumber", "7100"),
+                (
+                    "SCRNEXTN_SUBEXTN_000_contactCodes_101_briefSummary_101",
+                    "<p>Reviewed curfew &amp; travel rules.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+
+    def test_directive_lawful_order_alone(self) -> None:
+        screens, save_payload = self._prepare_save([DIRECTIVE_LAWFUL_ORDER])
+
+        self.assertEqual(
+            [
+                [
+                    *FORM_FIELDS_BEFORE_OPTION,
+                    ("option", "refreshSubextensions"),
+                    *FORM_FIELDS_BEFORE_CODES,
+                    ("SCRNEXTN_SUBPARENT_000_contactCodes", "035"),
+                    *FORM_FIELDS_AFTER_CODES,
+                    ("uuid", FAKE_CONTACT_UUID),
+                    ("subExtnDetailBeanName", "detail"),
+                    ("subExtnCodeTable", "CO_CONTACTCODE"),
+                    ("subExtnCodeValue", "035"),
+                    ("subExtnCalledMethod", "contactTypeChosen"),
+                ]
+            ],
+            _refresh_bodies(screens),
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_035", "035"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_035_revisionNumber", "7100"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_035_dateServed_035", "03/15/2030"),
+                (
+                    "SCRNEXTN_SUBEXTN_000_contactCodes_035_dateServed_035DATE",
+                    "03/15/2030",
+                ),
+                (
+                    "SCRNEXTN_SUBEXTN_000_contactCodes_035_reason_035",
+                    "<p>Report to the office weekly.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+
+    def test_equipment_alone(self) -> None:
+        screens, save_payload = self._prepare_save([EQUIPMENT])
+
+        self.assertEqual(
+            [
+                [
+                    *FORM_FIELDS_BEFORE_OPTION,
+                    ("option", "refreshSubextensions"),
+                    *FORM_FIELDS_BEFORE_CODES,
+                    ("SCRNEXTN_SUBPARENT_000_contactCodes", "008"),
+                    *FORM_FIELDS_AFTER_CODES,
+                    ("uuid", FAKE_CONTACT_UUID),
+                    ("subExtnDetailBeanName", "detail"),
+                    ("subExtnCodeTable", "CO_CONTACTCODE"),
+                    ("subExtnCodeValue", "008"),
+                    ("subExtnCalledMethod", "contactTypeChosen"),
+                ]
+            ],
+            _refresh_bodies(screens),
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_008", "008"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_008_revisionNumber", "7100"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_008_status_008", "002"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008", "Office"),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+
+    def test_every_code_takes_one_refresh_each_carrying_earlier_codes(
+        self,
+    ) -> None:
+        screens, save_payload = self._prepare_save(
+            [
+                EMPLOYMENT_VERIFICATION,
+                MOTIVATIONAL_INTERVIEW,
+                VERBAL_REVIEW_OF_RULES,
+                DIRECTIVE_LAWFUL_ORDER,
+                EQUIPMENT,
+            ]
+        )
+
+        refresh_bodies = _refresh_bodies(screens)
+        self.assertEqual(
+            ["043", "301", "101", "035", "008"],
+            [dict(body)["subExtnCodeValue"] for body in refresh_bodies],
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "refreshSubextensions"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_043", "043"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_revisionNumber", "7100"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType", "6"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName", "Acme Diner"),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes_301", "301"),
+                ("SCRNEXTN_SUBEXTN_001_contactCodes_301_revisionNumber", "7101"),
+                (
+                    "SCRNEXTN_SUBEXTN_001_contactCodes_301_interviewNotes_301",
+                    "<p>Discussed goals for the next month.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_002_contactCodes_101", "101"),
+                ("SCRNEXTN_SUBEXTN_002_contactCodes_101_revisionNumber", "7102"),
+                (
+                    "SCRNEXTN_SUBEXTN_002_contactCodes_101_briefSummary_101",
+                    "<p>Reviewed curfew &amp; travel rules.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_003_contactCodes_035", "035"),
+                ("SCRNEXTN_SUBEXTN_003_contactCodes_035_revisionNumber", "7103"),
+                ("SCRNEXTN_SUBEXTN_003_contactCodes_035_dateServed_035", "03/15/2030"),
+                (
+                    "SCRNEXTN_SUBEXTN_003_contactCodes_035_dateServed_035DATE",
+                    "03/15/2030",
+                ),
+                (
+                    "SCRNEXTN_SUBEXTN_003_contactCodes_035_reason_035",
+                    "<p>Report to the office weekly.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_004_contactCodes", "008"),
+                *FORM_FIELDS_AFTER_CODES,
+                ("uuid", FAKE_CONTACT_UUID),
+                ("subExtnDetailBeanName", "detail"),
+                ("subExtnCodeTable", "CO_CONTACTCODE"),
+                ("subExtnCodeValue", "008"),
+                ("subExtnCalledMethod", "contactTypeChosen"),
+            ],
+            refresh_bodies[-1],
+        )
+        self.assertEqual(
+            [
+                *FORM_FIELDS_BEFORE_OPTION,
+                ("option", "addAndPrepareToUpdate"),
+                *FORM_FIELDS_BEFORE_CODES,
+                ("SCRNEXTN_SUBPARENT_000_contactCodes_043", "043"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_revisionNumber", "7100"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType", "6"),
+                ("SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName", "Acme Diner"),
+                ("SCRNEXTN_SUBPARENT_001_contactCodes_301", "301"),
+                ("SCRNEXTN_SUBEXTN_001_contactCodes_301_revisionNumber", "7101"),
+                (
+                    "SCRNEXTN_SUBEXTN_001_contactCodes_301_interviewNotes_301",
+                    "<p>Discussed goals for the next month.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_002_contactCodes_101", "101"),
+                ("SCRNEXTN_SUBEXTN_002_contactCodes_101_revisionNumber", "7102"),
+                (
+                    "SCRNEXTN_SUBEXTN_002_contactCodes_101_briefSummary_101",
+                    "<p>Reviewed curfew &amp; travel rules.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_003_contactCodes_035", "035"),
+                ("SCRNEXTN_SUBEXTN_003_contactCodes_035_revisionNumber", "7103"),
+                ("SCRNEXTN_SUBEXTN_003_contactCodes_035_dateServed_035", "03/15/2030"),
+                (
+                    "SCRNEXTN_SUBEXTN_003_contactCodes_035_dateServed_035DATE",
+                    "03/15/2030",
+                ),
+                (
+                    "SCRNEXTN_SUBEXTN_003_contactCodes_035_reason_035",
+                    "<p>Report to the office weekly.</p>",
+                ),
+                ("SCRNEXTN_SUBPARENT_004_contactCodes_008", "008"),
+                ("SCRNEXTN_SUBEXTN_004_contactCodes_008_revisionNumber", "7104"),
+                ("SCRNEXTN_SUBEXTN_004_contactCodes_008_status_008", "002"),
+                ("SCRNEXTN_SUBEXTN_004_contactCodes_008_location_008", "Office"),
+                ("SCRNEXTN_SUBPARENT_005_contactCodes", ""),
+                *FORM_FIELDS_AFTER_CODES,
+            ],
+            save_payload.fields,
+        )
+
+    def test_add_contact_with_every_code_checks_them_on_the_detail_page(
+        self,
+    ) -> None:
+        screens = self._serve(
+            pages_by_option={**PAGES_BY_OPTION, "detail": DETAIL_PAGE_WITH_EVERY_CODE}
+        )
+        form = attr.evolve(
+            FORM,
+            contact_codes=[
+                EMPLOYMENT_VERIFICATION,
+                MOTIVATIONAL_INTERVIEW,
+                VERBAL_REVIEW_OF_RULES,
+                DIRECTIVE_LAWFUL_ORDER,
+                EQUIPMENT,
+            ],
+        )
+
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            is_contact_added = self.client.add_contact(form)
+
+        self.assertTrue(is_contact_added)
+        self.assertEqual(
+            [
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "refreshSubextensions",
+                "refreshSubextensions",
+                "refreshSubextensions",
+                "refreshSubextensions",
+                "addAndPrepareToUpdate",
+                "logoffSystem",
+            ],
+            _posted_options(screens),
+        )
+
+    def test_add_contact_with_blank_rich_text_reads_back_none(self) -> None:
+        """eOMIS shows a rich-text field saved blank as a textarea holding None."""
+        self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "detail": _equipment_detail_page(
+                    contact_codes=[
+                        FakeContactCode(
+                            code="101",
+                            revision_number="7100",
+                            field_values={"briefSummary_101": ""},
+                        ),
+                    ]
+                ),
+            }
+        )
+        form = attr.evolve(
+            FORM,
+            contact_codes=[
+                UsCoContactCodeSubextension.verbal_review_of_rules(brief_summary=None)
+            ],
+        )
+
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            is_contact_added = self.client.add_contact(form)
+
+        self.assertTrue(is_contact_added)
+
+    def test_add_contact_with_punctuated_text_reads_back_what_was_posted(
+        self,
+    ) -> None:
+        """eOMIS removes text that looks like an HTML tag from a text input, so
+        the client posts the employer name without angle brackets and reads it
+        back with its quotes and ampersand."""
+        screens = self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "detail": _equipment_detail_page(
+                    contact_codes=[
+                        FakeContactCode(
+                            code="043",
+                            revision_number="7100",
+                            field_values={
+                                "verificationType": "6",
+                                "employerName": 'O\'Brien & Sons "Diner" Test',
+                            },
+                        ),
+                    ]
+                ),
+            }
+        )
+        form = attr.evolve(
+            FORM,
+            contact_codes=[
+                UsCoContactCodeSubextension.employment_verification(
+                    verification_type=UsCoEmploymentVerificationType.OTHER,
+                    employer_name='O\'Brien & Sons "Diner" <Test>',
+                )
+            ],
+        )
+
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            is_contact_added = self.client.add_contact(form)
+
+        self.assertTrue(is_contact_added)
+        self.assertEqual(
+            'O\'Brien & Sons "Diner" Test',
+            dict(_save_body(screens))[
+                "SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName"
+            ],
+        )
+
+    def _assert_add_contact_codes_fails_before_saving(
+        self,
+        *,
+        pages_by_option: dict[str, _Pages],
+        contact_codes: list[UsCoContactCodeSubextension],
+        expected_cause: str,
+        expected_posted_options: list[str],
+    ) -> None:
+        """Asserts that adding FORM with contact_codes against pages_by_option
+        fails at ADD_CONTACT_CODES with UNEXPECTED_PAGE, for expected_cause,
+        having posted only expected_posted_options."""
+        screens = self._serve(pages_by_option=pages_by_option)
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step \[ADD_CONTACT_CODES\] "
+            r"with category \[UNEXPECTED_PAGE\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(attr.evolve(FORM, contact_codes=contact_codes))
+
+        self.assertEqual(expected_cause, str(raised.exception.__cause__))
+        self.assertEqual(expected_posted_options, _posted_options(screens))
+
+    def test_refresh_answer_missing_a_code_field_raises_before_saving(self) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    body
+                ).replace(
+                    "name='SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008'",
+                    "name='location_008'",
+                ),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Form came back after adding code [008] without fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008']"
+            ),
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+        )
+
+    def test_refresh_answer_missing_the_revision_number_raises_before_saving(
+        self,
+    ) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    body
+                ).replace(
+                    "name='SCRNEXTN_SUBEXTN_000_contactCodes_008_revisionNumber'",
+                    "name='revisionNumber'",
+                ),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Form came back after adding code [008] without fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_008_revisionNumber']"
+            ),
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+        )
+
+    def test_refresh_answer_missing_the_next_slot_raises_before_saving(self) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    body
+                ).replace(
+                    "name='SCRNEXTN_SUBPARENT_001_contactCodes'", "name='contactCodes'"
+                ),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Form came back after adding code [008] without fields "
+                "['SCRNEXTN_SUBPARENT_001_contactCodes']"
+            ),
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+        )
+
+    def test_refresh_answer_with_another_code_raises_before_saving(self) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                # eOMIS answers as if 043 had been chosen instead of 008.
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    [(name, "043" if value == "008" else value) for name, value in body]
+                ),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause="Form came back without code [008] in slot [0]",
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+        )
+
+    def test_empty_code_select_not_offering_the_code_raises_before_refreshing(
+        self,
+    ) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "contactTypeChosen": contact_form_html(
+                    contact_type="OV2", revision_number="2499", contact_codes=[]
+                ).replace("<option value='008'>008-EQUIPMENT</option>", ""),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Form's dropdowns don't offer the posted value for fields "
+                "['SCRNEXTN_SUBPARENT_000_contactCodes']"
+            ),
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "logoffSystem",
+            ],
+        )
+
+    def test_code_select_not_offering_our_value_raises_before_saving(self) -> None:
+        self._assert_add_contact_codes_fails_before_saving(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    body
+                ).replace(
+                    "<option value='002'>Equipment Check - All Good</option>", ""
+                ),
+            },
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Form's dropdowns don't offer the posted value for fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_008_status_008']"
+            ),
+            expected_posted_options=[
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+        )
+
+    def test_refresh_answer_repeating_a_code_field_raises_before_saving(
+        self,
+    ) -> None:
+        screens = self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "refreshSubextensions": lambda body: contact_form_refresh_answer_html(
+                    body
+                ).replace(
+                    "</form>",
+                    "<input type='hidden' "
+                    "name='SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008' "
+                    "value=''></form>",
+                ),
+            }
+        )
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step \[SAVE_CONTACT\] "
+            r"with category \[UNEXPECTED_PAGE\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(attr.evolve(FORM, contact_codes=[EQUIPMENT]))
+
+        self.assertEqual(
+            "Form repeats fields "
+            "['SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008']",
+            str(raised.exception.__cause__),
+        )
+        self.assertEqual(
+            [
+                "fromLogon",
+                "prepareToAdd",
+                "contactTypeChosen",
+                "refreshSubextensions",
+                "logoffSystem",
+            ],
+            _posted_options(screens),
+        )
+
+    def _assert_saved_contact_check_fails(
+        self,
+        *,
+        detail_page: str,
+        contact_codes: list[UsCoContactCodeSubextension],
+        expected_cause: str,
+    ) -> None:
+        """Asserts that adding FORM with contact_codes, whose detail page is
+        detail_page, fails at CHECK_SAVED_CONTACT with UNKNOWN_OUTCOME, for
+        expected_cause."""
+        self._serve(pages_by_option={**PAGES_BY_OPTION, "detail": detail_page})
+
+        with self.assertRaisesRegex(
+            UsCoContactNoteWritebackError,
+            r"^US_CO contact note writeback failed at step \[CHECK_SAVED_CONTACT\] "
+            r"with category \[UNKNOWN_OUTCOME\]$",
+        ) as raised:
+            with self.client.offender_session(offender_id=OFFENDER_ID):
+                self.client.add_contact(attr.evolve(FORM, contact_codes=contact_codes))
+
+        self.assertEqual(expected_cause, str(raised.exception.__cause__))
+
+    def test_saved_contact_without_the_code_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(contact_codes=[]),
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Saved contact's detail page differs in fields ['contactCodes', "
+                "'SCRNEXTN_SUBEXTN_000_contactCodes_008_status_008', "
+                "'SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008']"
+            ),
+        )
+
+    def test_saved_contact_with_an_extra_code_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(
+                contact_codes=[
+                    FakeContactCode(
+                        code="008",
+                        revision_number="7100",
+                        field_values={"status_008": "002", "location_008": "Office"},
+                    ),
+                    FakeContactCode(
+                        code="301",
+                        revision_number="7101",
+                        field_values={"interviewNotes_301": "<p>Earlier notes.</p>"},
+                    ),
+                ]
+            ),
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Saved contact's detail page differs in fields ['contactCodes']"
+            ),
+        )
+
+    def test_saved_contact_with_codes_in_another_order_raises_unknown_outcome(
+        self,
+    ) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(
+                contact_codes=[
+                    FakeContactCode(
+                        code="008",
+                        revision_number="7100",
+                        field_values={"status_008": "002", "location_008": "Office"},
+                    ),
+                    FakeContactCode(
+                        code="043",
+                        revision_number="7101",
+                        field_values={
+                            "verificationType": "6",
+                            "employerName": "Acme Diner",
+                        },
+                    ),
+                ]
+            ),
+            contact_codes=[EMPLOYMENT_VERIFICATION, EQUIPMENT],
+            expected_cause=(
+                "Saved contact's detail page differs in fields ['contactCodes', "
+                "'SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType', "
+                "'SCRNEXTN_SUBEXTN_000_contactCodes_043_employerName', "
+                "'SCRNEXTN_SUBEXTN_001_contactCodes_008_status_008', "
+                "'SCRNEXTN_SUBEXTN_001_contactCodes_008_location_008']"
+            ),
+        )
+
+    def test_saved_code_input_mismatch_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(
+                contact_codes=[
+                    FakeContactCode(
+                        code="008",
+                        revision_number="7100",
+                        field_values={
+                            "status_008": "002",
+                            "location_008": "Front desk",
+                        },
+                    ),
+                ]
+            ),
+            contact_codes=[EQUIPMENT],
+            expected_cause=(
+                "Saved contact's detail page differs in fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_008_location_008']"
+            ),
+        )
+
+    def test_saved_code_date_mismatch_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(
+                contact_codes=[
+                    FakeContactCode(
+                        code="035",
+                        revision_number="7100",
+                        field_values={
+                            "dateServed_035": "03/16/2030",
+                            "reason_035": "<p>Report to the office weekly.</p>",
+                        },
+                    ),
+                ]
+            ),
+            contact_codes=[DIRECTIVE_LAWFUL_ORDER],
+            expected_cause=(
+                "Saved contact's detail page differs in fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_035_dateServed_035']"
+            ),
+        )
+
+    def test_saved_code_rich_text_mismatch_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=_equipment_detail_page(
+                contact_codes=[
+                    FakeContactCode(
+                        code="101",
+                        revision_number="7100",
+                        field_values={
+                            "briefSummary_101": "<p>Reviewed curfew & travel rules.</p>"
+                        },
+                    ),
+                ]
+            ),
+            contact_codes=[VERBAL_REVIEW_OF_RULES],
+            expected_cause=(
+                "Saved contact's detail page differs in fields "
+                "['SCRNEXTN_SUBEXTN_000_contactCodes_101_briefSummary_101']"
+            ),
+        )
+
+    def test_detail_page_repeating_a_textarea_raises_unknown_outcome(self) -> None:
+        self._assert_saved_contact_check_fails(
+            detail_page=DETAIL_PAGE.replace(
+                "</form>",
+                "<textarea name='contactComments'></textarea></form>",
+            ),
+            contact_codes=[],
+            expected_cause="Page repeats textareas ['contactComments']",
+        )
+
+    def test_detail_page_repeating_an_unchecked_textarea_saves(self) -> None:
+        self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "detail": DETAIL_PAGE.replace(
+                    "</form>",
+                    "<textarea name='otherNotes'>A</textarea>"
+                    "<textarea name='otherNotes'>B</textarea></form>",
+                ),
+            }
+        )
+
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            is_contact_added = self.client.add_contact(FORM)
+
+        self.assertTrue(is_contact_added)
+
+    def test_detail_page_textarea_with_data_name_attribute_is_not_compared(
+        self,
+    ) -> None:
+        self._serve(
+            pages_by_option={
+                **PAGES_BY_OPTION,
+                "detail": DETAIL_PAGE.replace(
+                    "</form>",
+                    "<textarea data-name='contactComments'>Other</textarea></form>",
+                ),
+            }
+        )
+
+        with self.client.offender_session(offender_id=OFFENDER_ID):
+            is_contact_added = self.client.add_contact(FORM)
+
+        self.assertTrue(is_contact_added)

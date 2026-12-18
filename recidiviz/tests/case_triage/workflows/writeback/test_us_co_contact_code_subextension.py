@@ -22,6 +22,7 @@ from recidiviz.case_triage.workflows.writeback.us_co_contact_code_subextension i
     UsCoContactCodeField,
     UsCoContactCodeFieldKind,
     UsCoContactCodeSubextension,
+    added_codes_by_slot,
     code_field_name,
     code_select_field_name,
     empty_code_select_field_name,
@@ -54,6 +55,21 @@ class TestContactCodeFieldNames(TestCase):
             "SCRNEXTN_SUBEXTN_012_contactCodes_008_revisionNumber",
             code_field_name(
                 slot=12, code=UsCoContactCode.EQUIPMENT, field="revisionNumber"
+            ),
+        )
+
+    def test_added_codes_by_slot_skips_display_copies_and_empty_slots(self) -> None:
+        self.assertEqual(
+            {0: "043", 1: "008"},
+            added_codes_by_slot(
+                [
+                    "SCRNEXTN_SUBPARENT_000_contactCodes_043ReadOnly",
+                    "SCRNEXTN_SUBPARENT_000_contactCodes_043",
+                    "SCRNEXTN_SUBEXTN_000_contactCodes_043_verificationType",
+                    "SCRNEXTN_SUBPARENT_001_contactCodes_008",
+                    "SCRNEXTN_SUBPARENT_002_contactCodes",
+                    "contactType",
+                ]
             ),
         )
 

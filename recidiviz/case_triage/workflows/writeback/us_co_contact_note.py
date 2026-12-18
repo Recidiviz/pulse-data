@@ -262,6 +262,7 @@ def build_contact_form(
             given_names=assert_type(request.author_given_names, str),
             surname=assert_type(request.author_surname, str),
         ),
+        contact_codes=[],
     )
 
 

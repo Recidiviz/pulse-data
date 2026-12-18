@@ -25,15 +25,21 @@ One write walks the same pages a person would, with no browser:
 4. POST that form with option=contactTypeChosen and our contact location. eOMIS
    answers with the form plus that location's screen extension. Check that the
    form's Office, Contact Method and Employment Status dropdowns offer our values.
-5. POST that form with option=addAndPrepareToUpdate to save, and check the
+5. For each contact code, in order, POST that form with
+   option=refreshSubextensions and the code chosen in the next empty slot. eOMIS
+   answers with the form plus that code's fields. Check that they are all there
+   and that the code's dropdowns offer our values.
+6. POST the last form with option=addAndPrepareToUpdate to save, and check the
    response for eOMIS's success message.
-6. GET the detail page (option=detail) of the contact at the posted date and
-   time, and check it holds our values and our note.
-7. Log out.
+7. GET the detail page (option=detail) of the contact at the posted date and
+   time, and check it holds our values, our note and our contact codes.
+8. Log out.
 
 Every POST sends the previous page's form the way a browser serializes it, with
-our values filled in, followed by the session uuid.
+our values filled in, followed by the session uuid. A refresh then sends four
+more fields naming the new code, which the screen's JavaScript appends.
 """
+import html
 import logging
 import re
 import threading
@@ -47,6 +53,16 @@ import attr
 import requests
 from bs4 import BeautifulSoup, Tag
 
+from recidiviz.case_triage.workflows.writeback.us_co_contact_code_subextension import (
+    CONTACT_CODES_FIELD,
+    REVISION_NUMBER_FIELD,
+    UsCoContactCodeSubextension,
+    added_codes_by_slot,
+    code_field_name,
+    code_select_field_name,
+    empty_code_select_field_name,
+    is_contact_code_field_safe_to_print,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteFailureCategory,
     UsCoContactNoteStep,
@@ -87,6 +103,7 @@ CONTACT_LISTING_BROWSE_PARAMS = {
 
 PREPARE_TO_ADD_OPTION = "prepareToAdd"
 CONTACT_TYPE_CHOSEN_OPTION = "contactTypeChosen"
+REFRESH_SUBEXTENSIONS_OPTION = "refreshSubextensions"
 ADD_AND_PREPARE_TO_UPDATE_OPTION = "addAndPrepareToUpdate"
 CONTACT_DETAIL_OPTION = "detail"
 
@@ -109,12 +126,27 @@ SAVE_SUCCESS_MARKER = (
     '"\\x3Cb\\x3ERecord\\x20added\\x20successfully\\x3C\\x2Fb\\x3E")'
 )
 
-# eOMIS echoes the stored comment into the textarea unescaped, so its raw body is
-# what we posted; parsing it as HTML would turn the <p> into a tag and &amp; into &.
-_CONTACT_COMMENTS_TEXTAREA_RE = re.compile(
-    r"<textarea\b[^>]*\bname=['\"]contactComments['\"][^>]*>(.*?)</textarea>",
+# A textarea and its raw body.
+_TEXTAREA_RE = re.compile(
+    r"<textarea\b[^>]*\sname=['\"]([^'\"]+)['\"][^>]*>(.*?)</textarea>",
     re.DOTALL | re.IGNORECASE,
 )
+
+# The fields the screen's JavaScript appends after the uuid when a person chooses
+# a contact code, which name the code to add.
+_SUBEXTENSION_DETAIL_BEAN_NAME_FIELD = "subExtnDetailBeanName"
+_SUBEXTENSION_CODE_TABLE_FIELD = "subExtnCodeTable"
+_SUBEXTENSION_CODE_VALUE_FIELD = "subExtnCodeValue"
+_SUBEXTENSION_CALLED_METHOD_FIELD = "subExtnCalledMethod"
+
+# The eOMIS code table that contact codes come from, and the screen's bean that
+# holds them, which a refresh names.
+_CONTACT_CODE_TABLE = "CO_CONTACTCODE"
+_SUBEXTENSION_DETAIL_BEAN_NAME = "detail"
+# The subExtnCalledMethod a browser posts on training when a person chooses a
+# code. It names contactTypeChosen, the option that added the location's screen
+# extension, not refreshSubextensions.
+_SUBEXTENSION_CALLED_METHOD = CONTACT_TYPE_CHOSEN_OPTION
 
 # Fields naming people present at the contact. The screen's JavaScript requires
 # numCollateral (# Others Present) to equal how many are filled in. Recidiviz
@@ -143,12 +175,13 @@ _CONTACT_METHOD_FIELD = "contactMethod"
 _CONTACT_DURATION_FIELD = "contactDuration"
 _NUM_COLLATERAL_FIELD = "numCollateral"
 _EMPLOYMENT_STATUS_FIELD = "employmentStatus"
+_CONTACT_COMMENTS_FIELD = "contactComments"
 _UUID_FIELD = "uuid"
 
-# Save fields whose values are eOMIS codes or counts, so they may be printed.
-# Every other field may hold the note, a PARTYID, the OFFENDERID or the session
-# uuid.
-SAVE_FIELDS_SAFE_TO_PRINT = frozenset(
+# Contact fields whose values are eOMIS codes or counts, so they may be printed.
+# Every other contact field may hold the note, a PARTYID, the OFFENDERID or the
+# session uuid.
+_CONTACT_FIELDS_SAFE_TO_PRINT = frozenset(
     {
         _CONTACT_TYPE_FIELD,
         _CONTACT_METHOD_FIELD,
@@ -169,6 +202,17 @@ _SAVED_FIELD_BY_POSTED_FIELD = {
     _CONTACT_DURATION_FIELD: _CONTACT_DURATION_FIELD,
     _EMPLOYMENT_STATUS_FIELD: _EMPLOYMENT_STATUS_FIELD,
 }
+
+
+def is_save_field_safe_to_print(field_name: str) -> bool:
+    """Returns whether the save field field_name holds only an eOMIS code, a count
+    or a revision number, so its value may be printed. Every other field may hold
+    note text, text an officer wrote for a contact code, a PARTYID, the
+    OFFENDERID or the session uuid."""
+    return field_name in _CONTACT_FIELDS_SAFE_TO_PRINT or (
+        is_contact_code_field_safe_to_print(field_name)
+    )
+
 
 _NON_SUBMITTED_INPUT_TYPES = frozenset({"submit", "button", "image", "reset", "file"})
 
@@ -235,6 +279,18 @@ class UsCoSupervisionContactForm:
     contact_comments: str = attr.ib(validator=attr_validators.is_non_empty_str)
     """The note as posted, built by format_contact_comments."""
 
+    contact_codes: list[UsCoContactCodeSubextension] = attr.ib(
+        validator=attr_validators.is_list_of(UsCoContactCodeSubextension)
+    )
+    """The contact codes to add, each with its fields, in the order eOMIS slots
+    them. Each code appears at most once."""
+
+    def __attrs_post_init__(self) -> None:
+        codes = [subextension.code.value for subextension in self.contact_codes]
+        repeated = sorted({code for code in codes if codes.count(code) > 1})
+        if repeated:
+            raise ValueError(f"Contact codes {repeated} appear more than once")
+
     @classmethod
     def build(
         cls,
@@ -248,6 +304,7 @@ class UsCoSupervisionContactForm:
         employment_status: UsCoEmploymentStatus | None,
         note_body: str,
         author_line: str,
+        contact_codes: list[UsCoContactCodeSubextension],
     ) -> "UsCoSupervisionContactForm":
         """Returns the form for a note, formatting note_body and author_line with
         format_contact_comments. Other arguments are as the fields."""
@@ -262,6 +319,7 @@ class UsCoSupervisionContactForm:
             contact_comments=format_contact_comments(
                 note_body=note_body, author_line=author_line
             ),
+            contact_codes=contact_codes,
         )
 
     @property
@@ -305,7 +363,16 @@ class UsCoSupervisionContactForm:
             _EMPLOYMENT_STATUS_FIELD: (
                 self.employment_status.value if self.employment_status else ""
             ),
-            "contactComments": self.contact_comments,
+            _CONTACT_COMMENTS_FIELD: self.contact_comments,
+        }
+
+    def contact_code_form_values(self, *, slot_count: int) -> dict[str, str]:
+        """Returns the fields of the contact codes in the first slot_count slots,
+        each in its slot, as posted. The contact fields are in form_values."""
+        return {
+            name: value
+            for slot, subextension in enumerate(self.contact_codes[:slot_count])
+            for name, value in subextension.form_values(slot).items()
         }
 
 
@@ -591,9 +658,10 @@ class UsCoEomisContactClient:
     ) -> UsCoContactSavePayload:
         """Returns the save add_contact would post for form, without posting it.
 
-        Opens the contacts listing, opens the add form (prepareToAdd) and chooses
-        form's contact location (contactTypeChosen). eOMIS only renders a page for
-        each, so nothing is written; the save that follows them is the only write.
+        Opens the contacts listing, opens the add form (prepareToAdd), chooses
+        form's contact location (contactTypeChosen) and adds each contact code
+        (refreshSubextensions). eOMIS only renders a page for each, so nothing is
+        written; the save that follows them is the only write.
         """
         with _failures_as(UsCoContactNoteStep.OPEN_CONTACT_LISTING, is_save_sent=False):
             listing_query = urlencode(
@@ -607,6 +675,7 @@ class UsCoEomisContactClient:
                 page_html=listing_html,
                 values={"option": PREPARE_TO_ADD_OPTION},
                 referer=listing_url,
+                fields_after_uuid=[],
             )
             _check_is_add_form(add_form.text)
 
@@ -617,6 +686,7 @@ class UsCoEomisContactClient:
                 page_html=add_form.text,
                 values={**form.form_values, "option": CONTACT_TYPE_CHOSEN_OPTION},
                 referer=add_form.url,
+                fields_after_uuid=[],
             )
             _check_is_add_form(location_form.text)
             if input_values(location_form.text)[_CONTACT_TYPE_FIELD] != (
@@ -627,29 +697,108 @@ class UsCoEomisContactClient:
                 )
             _check_dropdowns_offer(page_html=location_form.text, form=form)
 
+        codes_form = location_form
+        with _failures_as(UsCoContactNoteStep.ADD_CONTACT_CODES, is_save_sent=False):
+            for slot, subextension in enumerate(form.contact_codes):
+                codes_form = self._add_contact_code(
+                    codes_form=codes_form,
+                    form=form,
+                    subextension=subextension,
+                    slot=slot,
+                )
+
         with _failures_as(UsCoContactNoteStep.SAVE_CONTACT, is_save_sent=False):
             save_values = {
                 **form.form_values,
+                **form.contact_code_form_values(slot_count=len(form.contact_codes)),
                 "option": ADD_AND_PREPARE_TO_UPDATE_OPTION,
             }
             save_payload = _apply_screen_rules(
-                _with_values(browser_form_payload(location_form.text), save_values)
+                _with_values(browser_form_payload(codes_form.text), save_values)
             )
             _check_fields_appear_once(
                 payload=save_payload,
                 field_names={*save_values, *_NAMED_PARTICIPANT_FIELDS},
             )
-            return UsCoContactSavePayload(
-                fields=save_payload, referer=location_form.url
+            return UsCoContactSavePayload(fields=save_payload, referer=codes_form.url)
+
+    def _add_contact_code(
+        self,
+        *,
+        codes_form: requests.Response,
+        form: UsCoSupervisionContactForm,
+        subextension: UsCoContactCodeSubextension,
+        slot: int,
+    ) -> requests.Response:
+        """Adds subextension, form's contact code in slot, to codes_form, the add
+        form holding the codes in earlier slots, and returns eOMIS's answer: the add
+        form with this code's fields as well.
+
+        Posts codes_form with option=refreshSubextensions, the code chosen in the
+        slot's empty select and our values in the earlier codes' fields, as the
+        screen's JavaScript does when a person chooses a code. eOMIS adds only the
+        code the request names after the uuid.
+        """
+        code = subextension.code
+        _check_selects_offer(
+            page_html=codes_form.text,
+            posted_values={empty_code_select_field_name(slot): code.value},
+        )
+        refreshed = self._post_form(
+            page_html=codes_form.text,
+            values={
+                **form.form_values,
+                **form.contact_code_form_values(slot_count=slot),
+                empty_code_select_field_name(slot): code.value,
+                "option": REFRESH_SUBEXTENSIONS_OPTION,
+            },
+            referer=codes_form.url,
+            fields_after_uuid=[
+                (_SUBEXTENSION_DETAIL_BEAN_NAME_FIELD, _SUBEXTENSION_DETAIL_BEAN_NAME),
+                (_SUBEXTENSION_CODE_TABLE_FIELD, _CONTACT_CODE_TABLE),
+                (_SUBEXTENSION_CODE_VALUE_FIELD, code.value),
+                (_SUBEXTENSION_CALLED_METHOD_FIELD, _SUBEXTENSION_CALLED_METHOD),
+            ],
+        )
+        _check_is_add_form(refreshed.text)
+        added_select = code_select_field_name(slot=slot, code=code)
+        if input_values(refreshed.text).get(added_select) != code.value:
+            raise UnexpectedContactScreenPage(
+                f"Form came back without code [{code.value}] in slot [{slot}]"
             )
+        field_names = {name for name, _ in browser_form_payload(refreshed.text)}
+        missing = sorted(
+            {
+                *subextension.form_values(slot),
+                code_field_name(slot=slot, code=code, field=REVISION_NUMBER_FIELD),
+                empty_code_select_field_name(slot + 1),
+            }
+            - field_names
+        )
+        if missing:
+            raise UnexpectedContactScreenPage(
+                f"Form came back after adding code [{code.value}] without fields "
+                f"{missing}"
+            )
+        _check_selects_offer(
+            page_html=refreshed.text, posted_values=subextension.select_values(slot)
+        )
+        return refreshed
 
     def _post_form(
-        self, *, page_html: str, values: dict[str, str], referer: str
+        self,
+        *,
+        page_html: str,
+        values: dict[str, str],
+        referer: str,
+        fields_after_uuid: list[tuple[str, str]],
     ) -> requests.Response:
-        """Posts the form on page_html as a browser would, with values filled in."""
+        """Posts the form on page_html as a browser would, with values filled in,
+        then the session uuid, then fields_after_uuid."""
         payload = _with_values(browser_form_payload(page_html), values)
         return self._eomis.post_write(
-            [*payload, (_UUID_FIELD, self._eomis.uuid)], referer=referer
+            [*payload, (_UUID_FIELD, self._eomis.uuid), *fields_after_uuid],
+            referer=referer,
         )
 
 
@@ -667,20 +816,30 @@ def _check_dropdowns_offer(*, page_html: str, form: UsCoSupervisionContactForm) 
     """Raises UnexpectedContactScreenPage unless each of the form's dropdowns that
     form fills in (Office, Contact Method and, when set, Employment Status) offers
     the value form posts. The message names the fields, not the values."""
-    soup = BeautifulSoup(page_html, "html.parser")
-    posted_values = form.form_values
     fields = [_OFFICE_FIELD, _CONTACT_METHOD_FIELD]
     if form.employment_status is not None:
         fields.append(_EMPLOYMENT_STATUS_FIELD)
+    form_values = form.form_values
+    _check_selects_offer(
+        page_html=page_html,
+        posted_values={field: form_values[field] for field in fields},
+    )
+
+
+def _check_selects_offer(*, page_html: str, posted_values: dict[str, str]) -> None:
+    """Raises UnexpectedContactScreenPage unless the select named by each key of
+    posted_values offers that key's value. The message names the fields, not the
+    values."""
+    soup = BeautifulSoup(page_html, "html.parser")
     missing = []
-    for field in fields:
+    for field, posted_value in posted_values.items():
         select = soup.find("select", attrs={"name": field})
         offered = (
             {str(option.get("value", "")) for option in select.find_all("option")}
             if isinstance(select, Tag)
             else set()
         )
-        if posted_values[field] not in offered:
+        if posted_value not in offered:
             missing.append(field)
     if missing:
         raise UnexpectedContactScreenPage(
@@ -692,7 +851,8 @@ def _check_contact_detail(
     *, detail_html: str, form: UsCoSupervisionContactForm
 ) -> None:
     """Raises UnexpectedContactScreenPage unless detail_html, a contact's PPSS034B
-    detail page, holds what form posted."""
+    detail page, holds what form posted, contact codes included. The message
+    names the fields that differ, not their values."""
     saved_values = input_values(detail_html)
     if saved_values.get("mode") != _DETAIL_MODE:
         raise UnexpectedContactScreenPage(
@@ -705,10 +865,65 @@ def _check_contact_detail(
         for posted_field, saved_field in _SAVED_FIELD_BY_POSTED_FIELD.items()
         if saved_values.get(saved_field) != posted_values[posted_field]
     )
-    comments = _CONTACT_COMMENTS_TEXTAREA_RE.search(detail_html)
-    if comments is None or comments.group(1) != form.contact_comments:
-        mismatched.append("contactComments")
+    saved_textareas = _raw_textarea_values(
+        page_html=detail_html,
+        field_names={
+            _CONTACT_COMMENTS_FIELD,
+            *(
+                name
+                for slot, subextension in enumerate(form.contact_codes)
+                for name in subextension.detail_textarea_values(slot)
+            ),
+        },
+    )
+    # eOMIS writes the stored note into its textarea unescaped, so the raw body is
+    # the note as posted.
+    if saved_textareas.get(_CONTACT_COMMENTS_FIELD) != form.contact_comments:
+        mismatched.append(_CONTACT_COMMENTS_FIELD)
+    posted_codes_by_slot = {
+        slot: subextension.code.value
+        for slot, subextension in enumerate(form.contact_codes)
+    }
+    if added_codes_by_slot(saved_values) != posted_codes_by_slot:
+        mismatched.append(CONTACT_CODES_FIELD)
+    for slot, subextension in enumerate(form.contact_codes):
+        mismatched.extend(
+            name
+            for name, posted_value in subextension.detail_input_values(slot).items()
+            if saved_values.get(name) != posted_value
+        )
+        mismatched.extend(
+            name
+            for name, posted_value in subextension.detail_textarea_values(slot).items()
+            if _decoded_code_rich_text(saved_textareas.get(name)) != posted_value
+        )
     if mismatched:
         raise UnexpectedContactScreenPage(
             f"Saved contact's detail page differs in fields {mismatched}"
         )
+
+
+def _raw_textarea_values(*, page_html: str, field_names: set[str]) -> dict[str, str]:
+    """Returns the raw body of each textarea on page_html named in field_names,
+    keyed by name. Raises UnexpectedContactScreenPage if one of those names
+    appears more than once, since the page would then hold two values for one
+    field. Textareas with other names are ignored, repeated or not."""
+    textareas = [
+        (match.group(1), match.group(2))
+        for match in _TEXTAREA_RE.finditer(page_html)
+        if match.group(1) in field_names
+    ]
+    name_counts = Counter(name for name, _ in textareas)
+    repeated = sorted(name for name, count in name_counts.items() if count > 1)
+    if repeated:
+        raise UnexpectedContactScreenPage(f"Page repeats textareas {repeated}")
+    return dict(textareas)
+
+
+def _decoded_code_rich_text(raw_body: str | None) -> str | None:
+    """Returns a contact code rich-text field as stored, decoded from raw_body,
+    its textarea's raw body on the detail page, or None if the page has no such
+    textarea. Unlike the note, eOMIS escapes each & in a code's rich text once
+    more, so on training a stored <p>A &amp; B</p> arrives as
+    <p>A &amp;amp; B</p>."""
+    return None if raw_body is None else html.unescape(raw_body)

@@ -31,6 +31,8 @@ eOMIS fills in, and the slot's code select, which eOMIS renames to
 SCRNEXTN_SUBPARENT_001_contactCodes_008 once the code is added.
 """
 import datetime
+import re
+from collections.abc import Iterable
 from enum import Enum
 
 import attr
@@ -52,6 +54,8 @@ EOMIS_CODE_TEXT_INPUT_MAX_LENGTH = 50
 # SCRNEXTN_SUBEXTN_001_contactCodes, so 999 is the highest slot a name can hold.
 _MAX_SLOT = 999
 
+_CODE_SELECT_FIELD_PREFIX = "SCRNEXTN_SUBPARENT"
+_CODE_FIELD_PREFIX = "SCRNEXTN_SUBEXTN"
 CONTACT_CODES_FIELD = "contactCodes"
 # A code's field names as eOMIS's training form posts them. eOMIS ends some of
 # them with the code (status_008) and leaves others bare (employerName), so each
@@ -76,11 +80,28 @@ _DATE_FORMAT = "%m/%d/%Y"
 # can't be mistaken for this.
 DETAIL_BLANK_RICH_TEXT = "None"
 
+# The select of a slot that holds a code, such as
+# SCRNEXTN_SUBPARENT_001_contactCodes_008. The anchors leave out the detail page's
+# display copy, SCRNEXTN_SUBPARENT_001_contactCodes_008ReadOnly.
+_ADDED_CODE_SELECT_RE = re.compile(
+    rf"^{_CODE_SELECT_FIELD_PREFIX}_(\d{{3}})_{CONTACT_CODES_FIELD}_(\d{{3}})$"
+)
+# Any slot's code select, whether or not it holds a code.
+_ANY_CODE_SELECT_RE = re.compile(
+    rf"^{_CODE_SELECT_FIELD_PREFIX}_\d{{3}}_{CONTACT_CODES_FIELD}(?:_\d{{3}})?$"
+)
+# Code fields whose values are eOMIS codes or revision numbers. Every other code
+# field holds text an officer wrote.
+_CODE_FIELD_SAFE_TO_PRINT_RE = re.compile(
+    rf"^{_CODE_FIELD_PREFIX}_\d{{3}}_{CONTACT_CODES_FIELD}_\d{{3}}_"
+    rf"(?:{REVISION_NUMBER_FIELD}|{_VERIFICATION_TYPE_FIELD}|{_STATUS_FIELD})$"
+)
+
 
 def empty_code_select_field_name(slot: int) -> str:
     """Returns the name of the add form's code select for a slot that holds no
     code yet, such as SCRNEXTN_SUBPARENT_001_contactCodes."""
-    return f"SCRNEXTN_SUBPARENT_{_slot_str(slot)}_{CONTACT_CODES_FIELD}"
+    return f"{_CODE_SELECT_FIELD_PREFIX}_{_slot_str(slot)}_{CONTACT_CODES_FIELD}"
 
 
 def code_select_field_name(*, slot: int, code: UsCoContactCode) -> str:
@@ -93,8 +114,31 @@ def code_field_name(*, slot: int, code: UsCoContactCode, field: str) -> str:
     """Returns the full name of one of code's fields in slot, such as
     SCRNEXTN_SUBEXTN_001_contactCodes_008_status_008 for field status_008."""
     return (
-        f"SCRNEXTN_SUBEXTN_{_slot_str(slot)}_{CONTACT_CODES_FIELD}_"
+        f"{_CODE_FIELD_PREFIX}_{_slot_str(slot)}_{CONTACT_CODES_FIELD}_"
         f"{code.value}_{field}"
+    )
+
+
+def added_codes_by_slot(field_names: Iterable[str]) -> dict[int, str]:
+    """Returns the code each slot holds, read from the names of the slots' code
+    selects among field_names. For example, field names
+    SCRNEXTN_SUBPARENT_000_contactCodes_043,
+    SCRNEXTN_SUBPARENT_000_contactCodes_043ReadOnly and
+    SCRNEXTN_SUBPARENT_001_contactCodes_008 give {0: "043", 1: "008"}."""
+    codes_by_slot: dict[int, str] = {}
+    for field_name in field_names:
+        if match := _ADDED_CODE_SELECT_RE.match(field_name):
+            codes_by_slot[int(match.group(1))] = match.group(2)
+    return codes_by_slot
+
+
+def is_contact_code_field_safe_to_print(field_name: str) -> bool:
+    """Returns whether field_name is a contact code field whose value is an eOMIS
+    code or revision number, never text an officer wrote: a code select, a
+    revisionNumber, Verification Type (043) or Status (008)."""
+    return bool(
+        _ANY_CODE_SELECT_RE.match(field_name)
+        or _CODE_FIELD_SAFE_TO_PRINT_RE.match(field_name)
     )
 
 

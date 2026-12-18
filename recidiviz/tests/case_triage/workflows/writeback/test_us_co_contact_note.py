@@ -1221,6 +1221,7 @@ class TestUsCoContactNoteWritebackExecutorExecute(TestCase):
                     "<p>Routine check-in with client about a new job.</p><p><br></p>"
                     "<p>Entered via Recidiviz by J. Smithfield</p>"
                 ),
+                contact_codes=[],
             )
         )
 
