@@ -3196,6 +3196,8 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
         "officerExternalId": "STAFF01",
         "supervisorExternalId": "SUP99",
         "chargeIds": ["CHG789"],
+        "region": "District 1",
+        "workUnit": "Unit A",
         "narrative": "Released early per policy.",
     }
 
@@ -3280,6 +3282,62 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             ExternalSystemRequestStatus.SUCCESS
         )
         self.assertEqual(response.status_code, HTTPStatus.OK)
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    def test_submit_early_discharge_form_null_region_and_work_unit_success(
+        self,
+        mock_task_manager: MagicMock,
+        mock_executor: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_ia",
+            "po@ia.gov",
+            external_id="SUP99",
+            routes={"workflowsSupervision": True},
+            feature_variants={US_IA_EARLY_DISCHARGE_APPROVAL_FEATURE_VARIANT: {}},
+        )
+        body = {
+            "personExternalId": "A123456",
+            "officerExternalId": "STAFF01",
+            "supervisorExternalId": "SUP99",
+            "chargeIds": ["CHG789"],
+            "region": None,
+            "workUnit": None,
+            "narrative": "Released early per policy.",
+            "shouldQueueTask": False,
+        }
+        mock_executor.return_value.create_status_tracker.return_value.get_charges_blocking_resubmission.return_value = (
+            {}
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_IA/submit_early_discharge_form",
+                headers={"Origin": "http://localhost:3000"},
+                json=body,
+            )
+
+        self.assertEqual(response.status_code, HTTPStatus.OK)
+        mock_executor.assert_called_once_with(
+            UsIaEarlyDischargeRequestData(
+                person_external_id="A123456",
+                officer_external_id="STAFF01",
+                supervisor_external_id="SUP99",
+                charge_ids=["CHG789"],
+                region=None,
+                work_unit=None,
+                narrative="Released early per policy.",
+                should_queue_task=False,
+            )
+        )
+        mock_task_manager.return_value.create_task.assert_not_called()
+        mock_executor.return_value.execute.assert_called_once()
 
     @patch(
         "recidiviz.case_triage.workflows.workflows_routes.UsIaEarlyDischargeWritebackExecutor",

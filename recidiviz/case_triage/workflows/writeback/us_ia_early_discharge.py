@@ -138,6 +138,12 @@ class UsIaEarlyDischargeRequestData(WritebackRequestData):
     supervisor_external_id: str
     # List of charge ids submitted on the form
     charge_ids: list[str]
+    # District (region) associated with the supervision case, or None if the
+    # form did not include one.
+    region: str | None = None
+    # Work unit associated with the supervision case, or None if the form did
+    # not include one.
+    work_unit: str | None = None
     # Progress of Supervision/Restitution Status/Recommendations Narrative
     narrative: str
 
@@ -151,6 +157,13 @@ class UsIaEarlyDischargeRequestData(WritebackRequestData):
     def validate_non_empty_str(cls, v: str) -> str:
         if not v:
             raise ValueError("Field must be non-empty.")
+        return v
+
+    @field_validator("region", "work_unit")
+    @classmethod
+    def validate_optional_non_empty_str(cls, v: str | None) -> str | None:
+        if v is not None and not v:
+            raise ValueError("Field must be non-empty when provided.")
         return v
 
     @field_validator("charge_ids")
@@ -174,8 +187,13 @@ class McpEarlyDischargeXmlRequest(BaseModel):
     staff_supervisor_id: str
     # Charge IDs (one ChargeIdentification element per entry).
     charge_identification: list[str]
+    # Region name (JudicialOfficialFirm LocationLocale), omitted from the XML
+    # when None.
+    case_region: str | None
+    # Work unit name (JudicialOfficialFirm OrganizationUnitName), omitted from
+    # the XML when None.
+    case_work_unit: str | None
     # Narrative (CaseOfficialCaseStatusText).
-    # TODO(OBT-42080): Revise if narrative becomes optional on the IA early discharge form.
     case_status_notes: str
     # Unique message ID generated per submission.
     message_id: str
@@ -205,6 +223,8 @@ class McpEarlyDischargeXmlRequest(BaseModel):
             staff_manager_id=staff_manager_id,
             staff_supervisor_id=staff_supervisor_id,
             charge_identification=request_data.charge_ids,
+            case_region=request_data.region,
+            case_work_unit=request_data.work_unit,
             case_status_notes=request_data.narrative,
             message_id=str(uuid.uuid4()),
         )
@@ -235,14 +255,35 @@ class McpEarlyDischargeXmlRequest(BaseModel):
             ]),
         ])  # fmt: skip
 
+    def _judicial_official_firm_node(self) -> _XmlNode | None:
+        """Returns the JudicialOfficialFirm node holding the region and work
+        unit, or None when neither was provided."""
+        core, j = _NS_NIEM_CORE, _NS_J
+        firm_children: list[_XmlNode] = []
+        if self.case_region is not None:
+            firm_children.append(
+                (core, "OrganizationLocation", [
+                    (core, "LocationLocale", [
+                        (core, "LocaleDistrictName", self.case_region),
+                    ]),
+                ])
+            )  # fmt: skip
+        if self.case_work_unit is not None:
+            firm_children.append((core, "OrganizationUnitName", self.case_work_unit))
+        if not firm_children:
+            return None
+        return (j, "JudicialOfficialFirm", firm_children)
+
     def _case_official_node(self) -> _XmlNode:
         core, j = _NS_NIEM_CORE, _NS_J
+        firm_node = self._judicial_official_firm_node()
         children: list[_XmlNode] = [
             (core, "RoleOfPerson", [
                 (core, "PersonHumanResourceIdentification", [
                     (core, "IdentificationID", self.staff_manager_id),
                 ]),
             ]),
+            *([firm_node] if firm_node is not None else []),
             (j, "CaseOfficialCaseStatusText", self.case_status_notes),
         ]  # fmt: skip
         return (j, "CaseOfficial", children)

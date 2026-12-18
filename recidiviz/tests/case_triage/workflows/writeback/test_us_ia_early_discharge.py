@@ -58,6 +58,8 @@ PERSON_EXTERNAL_ID = "A123456"
 STAFF_ID = "STAFF01"
 STAFF_SUPERVISOR_ID = "SUP99"
 CHARGE_IDENTIFICATION = ["CHG789", "CHG790"]
+CASE_REGION = "District 1"
+CASE_WORK_UNIT = "Unit A"
 _TEST_MESSAGE_ID = "test-message-id-1234"
 
 
@@ -100,6 +102,8 @@ def _make_request_data(**overrides: object) -> UsIaEarlyDischargeRequestData:
             "officer_external_id": STAFF_ID,
             "supervisor_external_id": STAFF_SUPERVISOR_ID,
             "charge_ids": CHARGE_IDENTIFICATION,
+            "region": CASE_REGION,
+            "work_unit": CASE_WORK_UNIT,
             "narrative": "Released early per policy.",
             **overrides,
         }
@@ -128,6 +132,8 @@ class TestUsIaEarlyDischargeRequestData(TestCase):
                 "officerExternalId": STAFF_ID,
                 "supervisorExternalId": STAFF_SUPERVISOR_ID,
                 "chargeIds": CHARGE_IDENTIFICATION,
+                "region": CASE_REGION,
+                "workUnit": CASE_WORK_UNIT,
                 "narrative": "Released early per policy.",
             }
         )
@@ -141,6 +147,8 @@ class TestUsIaEarlyDischargeRequestData(TestCase):
                 "officer_external_id": STAFF_ID,
                 "supervisor_external_id": STAFF_SUPERVISOR_ID,
                 "charge_ids": CHARGE_IDENTIFICATION,
+                "region": CASE_REGION,
+                "work_unit": CASE_WORK_UNIT,
                 "narrative": "Released early per policy.",
             }
         )
@@ -165,11 +173,26 @@ class TestUsIaEarlyDischargeRequestData(TestCase):
             "person_external_id",
             "officer_external_id",
             "supervisor_external_id",
+            "region",
+            "work_unit",
             "narrative",
         ):
             with self.subTest(field=field):
                 with self.assertRaises(ValidationError):
                     _make_request_data(**{field: ""})
+
+    def test_region_and_work_unit_optional(self) -> None:
+        data = UsIaEarlyDischargeRequestData.model_validate(
+            {
+                "personExternalId": PERSON_EXTERNAL_ID,
+                "officerExternalId": STAFF_ID,
+                "supervisorExternalId": STAFF_SUPERVISOR_ID,
+                "chargeIds": CHARGE_IDENTIFICATION,
+                "narrative": "Released early per policy.",
+            }
+        )
+        self.assertIsNone(data.region)
+        self.assertIsNone(data.work_unit)
 
     def test_empty_charge_ids_raises(self) -> None:
         with self.assertRaises(ValidationError):
@@ -251,6 +274,35 @@ class TestMcpEarlyDischargeXmlRequest(TestCase):
         )
         self.assertEqual([el.text for el in charge_id_els], CHARGE_IDENTIFICATION)
 
+    def test_case_region_and_work_unit(self) -> None:
+        root = self._build_and_parse()
+        district = root.find(f".//{{{_NS_NIEM_CORE}}}LocaleDistrictName")
+        unit = root.find(f".//{{{_NS_NIEM_CORE}}}OrganizationUnitName")
+        self.assertIsNotNone(district)
+        self.assertEqual(district.text, CASE_REGION)  # type: ignore[union-attr]
+        self.assertIsNotNone(unit)
+        self.assertEqual(unit.text, CASE_WORK_UNIT)  # type: ignore[union-attr]
+
+    def test_judicial_official_firm_omitted_without_region_and_work_unit(
+        self,
+    ) -> None:
+        root = self._build_and_parse(region=None, work_unit=None)
+        self.assertIsNone(root.find(f".//{{{_NS_J}}}JudicialOfficialFirm"))
+
+    def test_only_region_provided(self) -> None:
+        root = self._build_and_parse(work_unit=None)
+        district = root.find(f".//{{{_NS_NIEM_CORE}}}LocaleDistrictName")
+        self.assertIsNotNone(district)
+        self.assertEqual(district.text, CASE_REGION)  # type: ignore[union-attr]
+        self.assertIsNone(root.find(f".//{{{_NS_NIEM_CORE}}}OrganizationUnitName"))
+
+    def test_only_work_unit_provided(self) -> None:
+        root = self._build_and_parse(region=None)
+        unit = root.find(f".//{{{_NS_NIEM_CORE}}}OrganizationUnitName")
+        self.assertIsNotNone(unit)
+        self.assertEqual(unit.text, CASE_WORK_UNIT)  # type: ignore[union-attr]
+        self.assertIsNone(root.find(f".//{{{_NS_NIEM_CORE}}}OrganizationLocation"))
+
     def test_narrative_present_when_provided(self) -> None:
         root = self._build_and_parse(narrative="Good behavior noted.")
         status_text = root.find(f".//{{{_NS_J}}}CaseOfficialCaseStatusText")
@@ -324,21 +376,32 @@ class TestMcpEarlyDischargeXmlRequest(TestCase):
         reason="xmllint not installed or full MCP SSP package not present",
     )
     def test_xml_validates_against_mcp_schema(self) -> None:
-        xml_str = McpEarlyDischargeXmlRequest.from_request_data(
-            _make_request_data(charge_ids=["CHG001", "CHG002"]),
-            use_test_ids=False,
-        ).to_xml()
-        result = subprocess.run(
-            ["xmllint", "--noout", "--schema", self._WRITE_DOC_XSD, "-"],
-            input=xml_str.encode("utf-8"),
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(
-            result.returncode,
-            0,
-            f"Schema validation failed:\n{result.stderr.decode()}",
-        )
+        for region, work_unit in (
+            (CASE_REGION, CASE_WORK_UNIT),
+            (None, None),
+            (CASE_REGION, None),
+            (None, CASE_WORK_UNIT),
+        ):
+            with self.subTest(region=region, work_unit=work_unit):
+                xml_str = McpEarlyDischargeXmlRequest.from_request_data(
+                    _make_request_data(
+                        charge_ids=["CHG001", "CHG002"],
+                        region=region,
+                        work_unit=work_unit,
+                    ),
+                    use_test_ids=False,
+                ).to_xml()
+                result = subprocess.run(
+                    ["xmllint", "--noout", "--schema", self._WRITE_DOC_XSD, "-"],
+                    input=xml_str.encode("utf-8"),
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    result.returncode,
+                    0,
+                    f"Schema validation failed:\n{result.stderr.decode()}",
+                )
 
 
 # ---------------------------------------------------------------------------
