@@ -46,7 +46,7 @@ output_schema:
       not_applicable_when_value:
         primary_status: [inactive]
 
-    # Nested ARRAY_OF_STRUCT with primary_keys and an applicable_when_value
+    # Nested ARRAY_OF_STRUCT with pairing_keys and an applicable_when_value
     # constraint; its sub-fields exercise a per-field minimum_confidence_level
     # override and an applicable_when_nonnull constraint at the inner scope.
     - name: assignments
@@ -54,7 +54,7 @@ output_schema:
       description: Assignments mentioned in the document.
       applicable_when_value:
         primary_status: [active]
-      primary_keys: [assignment_name]
+      pairing_keys: [assignment_name]
       fields:
         - name: assignment_name
           type: STRING

@@ -195,7 +195,7 @@ class ReservedFieldNamesTest(TestCase):
                 _field(
                     "jobs",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["employer"],
+                    pairing_keys=["employer"],
                     fields=[_field("employer"), _field("source_array_index")],
                 )
             )
@@ -216,7 +216,7 @@ class ReservedFieldNamesTest(TestCase):
                 _field(
                     "jobs",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["employer"],
+                    pairing_keys=["employer"],
                     fields=[
                         _field("employer"),
                         _field("is_relevant", field_type="BOOLEAN"),
@@ -247,7 +247,7 @@ class ReservedFieldNamesTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["employer_name"],
+                    pairing_keys=["employer_name"],
                     fields=[
                         _field("employer_name"),
                         _field(ENTRY_NUMS_FIELD_NAME, field_type="INTEGER"),
@@ -343,7 +343,7 @@ class ConstraintResolutionTest(TestCase):
                 _field(
                     "assignments",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["assignment_name"],
+                    pairing_keys=["assignment_name"],
                     fields=[_field("assignment_name")],
                 ),
                 _field("assignment_note", applicable_when_nonnull="assignments"),
@@ -441,7 +441,7 @@ class ConstraintResolutionTest(TestCase):
                 _field(
                     "assignments",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["assignment_name"],
+                    pairing_keys=["assignment_name"],
                     fields=[_field("assignment_name")],
                     required_value_when_nonnull={
                         "condition_field": "employer_name",
@@ -814,24 +814,24 @@ class TypeInvariantsTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["name"],
+                    pairing_keys=["name"],
                     fields=[
                         _field("name"),
                         _field(
                             "history",
                             field_type="ARRAY_OF_STRUCT",
-                            primary_keys=["role"],
+                            pairing_keys=["role"],
                             fields=[_field("role")],
                         ),
                     ],
                 )
             )
 
-    def test_array_of_struct_primary_keys_not_among_sub_fields_raises(self) -> None:
+    def test_array_of_struct_pairing_keys_not_among_sub_fields_raises(self) -> None:
         with self.assertRaisesRegex(
             ValueError,
             re.escape(
-                "ARRAY_OF_STRUCT field [employers] declares primary_keys ['ghost'] "
+                "ARRAY_OF_STRUCT field [employers] declares pairing_keys ['ghost'] "
                 "that are not among its sub-fields: ['name']."
             ),
         ):
@@ -839,7 +839,7 @@ class TypeInvariantsTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["ghost"],
+                    pairing_keys=["ghost"],
                     fields=[_field("name")],
                 )
             )
@@ -850,7 +850,7 @@ class TypeInvariantsTest(TestCase):
             _field(
                 "employers",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["name"],
+                pairing_keys=["name"],
                 fields=[
                     _field(
                         "employment_type",
@@ -885,7 +885,7 @@ class TypeInvariantsTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["name"],
+                    pairing_keys=["name"],
                     fields=[
                         _field("name", applicable_when_value={"status": ["employed"]})
                     ],
@@ -897,7 +897,7 @@ class TypeInvariantsTest(TestCase):
             _field(
                 "employers",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["name"],
+                pairing_keys=["name"],
                 fields=[_field("name")],
             )
         )
@@ -968,7 +968,7 @@ class EnumHelpersTest(TestCase):
             _field(
                 "a",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["s"],
+                pairing_keys=["s"],
                 fields=[_field("s")],
             ),
         )
@@ -1008,7 +1008,7 @@ class ScalarValuedFieldTest(TestCase):
             _field(
                 "a",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["s"],
+                pairing_keys=["s"],
                 fields=[_field("s")],
             ),
         )
@@ -1053,7 +1053,7 @@ class IsInferredFieldTest(TestCase):
             _field(
                 "jobs",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["employer"],
+                pairing_keys=["employer"],
                 fields=[
                     _field("employer", field_mode="STRUCTURAL"),
                     _field("pay_rate", field_type="FLOAT"),
@@ -1067,7 +1067,7 @@ class IsInferredFieldTest(TestCase):
                 "jobs",
                 field_type="ARRAY_OF_STRUCT",
                 field_mode="STRUCTURAL",
-                primary_keys=["employer"],
+                pairing_keys=["employer"],
                 fields=[_field("employer", field_mode="STRUCTURAL")],
             ),
         )
@@ -1247,7 +1247,7 @@ class ArrayFieldTypeTest(TestCase):
                     scalar_type=LLMOutputFieldType.STRING,
                 )
             ],
-            primary_keys=["a"],
+            pairing_keys=["a"],
         )
         self.assertIsNone(field.min_items)
 
@@ -1273,7 +1273,7 @@ class ArrayFieldTypeTest(TestCase):
                         scalar_type=LLMOutputFieldType.STRING,
                     )
                 ],
-                primary_keys=["a"],
+                pairing_keys=["a"],
                 min_items=-1,
             )
 

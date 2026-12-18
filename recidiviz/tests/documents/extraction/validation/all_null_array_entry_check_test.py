@@ -156,7 +156,7 @@ class AllNullArrayEntryCheckFirstOrderTest(FirstOrderValidationTestCase):
             self._issues([_assignment_entry(rate_amount=15.5)]),
         )
 
-    def test_entry_with_only_a_primary_key_passes(self) -> None:
+    def test_entry_with_only_a_pairing_key_passes(self) -> None:
         self.assertEqual(
             [],
             self._issues([_assignment_entry(assignment_name="Dish duty")]),

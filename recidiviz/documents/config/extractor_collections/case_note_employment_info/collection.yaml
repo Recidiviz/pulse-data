@@ -93,7 +93,7 @@ output_schema:
         employment — do not include.
       applicable_when_value:
         primary_status: [employed]
-      primary_keys:
+      pairing_keys:
         [
           employer_name,
           employer_location,
@@ -206,7 +206,7 @@ output_schema:
         etc.), one entry per change event. A change is distinct from current
         status: if someone was fired but has since started a new job,
         primary_status is 'employed' based on the current job.
-      primary_keys: [employment_change_type, employment_change_date]
+      pairing_keys: [employment_change_type, employment_change_date]
       fields:
         - name: employment_change_type
           type: ENUM

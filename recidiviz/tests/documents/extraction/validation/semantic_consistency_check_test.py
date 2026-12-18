@@ -125,7 +125,7 @@ def _semantic_consistency_test_schema() -> LLMRequestOutputSchema:
                     "assignments",
                     field_type="ARRAY_OF_STRUCT",
                     applicable_when_value={"employment_status": ["employed"]},
-                    primary_keys=["assignment_type"],
+                    pairing_keys=["assignment_type"],
                     fields=[
                         _sc_field(
                             "assignment_type",

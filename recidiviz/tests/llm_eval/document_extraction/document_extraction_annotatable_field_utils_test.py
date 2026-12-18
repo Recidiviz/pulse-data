@@ -79,7 +79,7 @@ def _schema_with_structural_only_array() -> LLMRequestOutputSchema:
                         scalar_type=LLMOutputFieldType.STRING,
                     )
                 ],
-                primary_keys=["note_text"],
+                pairing_keys=["note_text"],
                 min_items=None,
             ),
         ],

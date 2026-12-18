@@ -101,6 +101,32 @@ def _document(**overrides: Any) -> GoldenEvalDocument:
     return GoldenEvalDocument(**kwargs)
 
 
+def _expected_assignment(
+    name: str | None, kind: str, rate: float, period: str
+) -> dict[str, Any]:
+    """Returns one expected element of the `assignments` field."""
+    return {
+        "assignment_name": name,
+        "assignment_type": kind,
+        "rate_amount": rate,
+        "rate_period": period,
+    }
+
+
+def _null_name_assignment_result_json(
+    kind: str, rate: float, period: str
+) -> dict[str, Any]:
+    """Returns one element of the `assignments` field's JSON whose
+    `assignment_name`, the field's only pairing key, is null.
+    """
+    return {
+        "assignment_name": build_null_inferred_field_result_json(),
+        "assignment_type": build_inferred_field_result_json(kind),
+        "rate_amount": build_inferred_field_result_json(rate),
+        "rate_period": build_inferred_field_result_json(period),
+    }
+
+
 def _actual_output_json(**overrides: Any) -> dict[str, Any]:
     """Returns the output JSON the extractor produced, defaulting to output that
     matches `_expected_values()` exactly and overriding it key by key.
@@ -580,7 +606,7 @@ class LLMDocumentExtractionGoldenEvalScorerTest(TestCase):
             [s for s in actual_only_scores if s.field_name.startswith("assignments")],
         )
 
-    def test_array_pairs_on_primary_key_regardless_of_element_order(self) -> None:
+    def test_array_pairs_on_pairing_key_regardless_of_element_order(self) -> None:
         document = _document(
             expected_values=_expected_values(
                 assignments=[
@@ -626,7 +652,7 @@ class LLMDocumentExtractionGoldenEvalScorerTest(TestCase):
         )
         self.assertTrue(all(score.is_correct for score in scores.values()))
 
-    def test_array_pairs_on_fuzzily_matched_string_primary_key(self) -> None:
+    def test_array_pairs_on_fuzzily_matched_string_pairing_key(self) -> None:
         document = _document(
             expected_values=_expected_values(
                 assignments=[
@@ -647,7 +673,7 @@ class LLMDocumentExtractionGoldenEvalScorerTest(TestCase):
         self.assertTrue(scores[("assignments", None)].is_correct)
         self.assertTrue(scores[("assignments.assignment_name", 0)].is_correct)
 
-    def test_array_pairs_duplicate_primary_keys_one_to_one(self) -> None:
+    def test_array_pairs_duplicate_pairing_keys_one_to_one(self) -> None:
         document = _document(
             expected_values=_expected_values(
                 assignments=[
@@ -677,7 +703,217 @@ class LLMDocumentExtractionGoldenEvalScorerTest(TestCase):
         self.assertEqual("12.5", scores[("assignments.rate_amount", 0)].actual_value)
         self.assertEqual("9.0", scores[("assignments.rate_amount", 1)].actual_value)
 
-    def test_array_pairs_null_primary_key_with_null(self) -> None:
+    def test_array_pairs_duplicate_pairing_keys_by_best_match(self) -> None:
+        # Pairing each expected element with the first unpaired actual element
+        # that shares its key would mismatch every non-key sub-field.
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[
+                    _expected_assignment("Dish duty", "internal", 12.5, "hourly"),
+                    _expected_assignment("Dish duty", "external", 9.0, "monthly"),
+                ]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "external", 9.0, "monthly"
+                    ),
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "internal", 12.5, "hourly"
+                    ),
+                ]
+            ),
+        )
+
+        self.assertTrue(all(score.is_correct for score in scores))
+
+    def test_array_pairs_duplicate_pairing_keys_by_best_partial_match(self) -> None:
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[
+                    _expected_assignment("Dish duty", "internal", 12.5, "hourly"),
+                    _expected_assignment("Dish duty", "external", 9.0, "monthly"),
+                ]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    # Agrees with expected[0] on 2 sub-fields, expected[1] on 3.
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "external", 9.0, "hourly"
+                    ),
+                    # Agrees with expected[0] on 3 sub-fields, expected[1] on 1.
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "internal", 12.0, "hourly"
+                    ),
+                ]
+            ),
+        )
+
+        self.assertEqual(
+            _scores(
+                ("assignments", None, "count:2", "count:2", True),
+                ("assignments.assignment_name", 0, "Dish duty", "Dish duty", True),
+                ("assignments.assignment_type", 0, "internal", "internal", True),
+                ("assignments.rate_amount", 0, "12.5", "12.0", False),
+                ("assignments.rate_period", 0, "hourly", "hourly", True),
+                ("assignments.assignment_name", 1, "Dish duty", "Dish duty", True),
+                ("assignments.assignment_type", 1, "external", "external", True),
+                ("assignments.rate_amount", 1, "9.0", "9.0", True),
+                ("assignments.rate_period", 1, "monthly", "hourly", False),
+            ),
+            [score for score in scores if score.field_name.startswith("assignments")],
+        )
+
+    def test_array_breaks_best_match_ties_by_actual_element_order(self) -> None:
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[
+                    _expected_assignment("Dish duty", "internal", 12.5, "hourly"),
+                ]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    # Each actual element agrees with the expected one on 3
+                    # sub-fields, so the earlier one pairs.
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "internal", 9.0, "hourly"
+                    ),
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "external", 12.5, "hourly"
+                    ),
+                ]
+            ),
+        )
+
+        self.assertEqual(
+            _scores(
+                ("assignments", None, "count:1", "count:2", False),
+                ("assignments.assignment_name", 0, "Dish duty", "Dish duty", True),
+                ("assignments.assignment_type", 0, "internal", "internal", True),
+                ("assignments.rate_amount", 0, "12.5", "9.0", False),
+                ("assignments.rate_period", 0, "hourly", "hourly", True),
+                # Element 1: returned but unpaired.
+                ("assignments.assignment_name", 1, None, "Dish duty", False),
+                ("assignments.assignment_type", 1, None, "external", False),
+                ("assignments.rate_amount", 1, None, "12.5", False),
+                ("assignments.rate_period", 1, None, "hourly", False),
+            ),
+            [score for score in scores if score.field_name.startswith("assignments")],
+        )
+
+    def test_array_leaves_the_worst_match_unpaired_when_a_key_is_short(self) -> None:
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[
+                    _expected_assignment("Dish duty", "internal", 12.5, "hourly"),
+                    _expected_assignment("Dish duty", "external", 9.0, "monthly"),
+                    _expected_assignment("Dish duty", "other", 7.0, "hourly"),
+                ]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "other", 7.0, "hourly"
+                    ),
+                    build_fake_extractor_assignment_result_json(
+                        "Dish duty", "internal", 12.5, "hourly"
+                    ),
+                ]
+            ),
+        )
+
+        self.assertEqual(
+            _scores(
+                ("assignments", None, "count:3", "count:2", False),
+                ("assignments.assignment_name", 0, "Dish duty", "Dish duty", True),
+                ("assignments.assignment_type", 0, "internal", "internal", True),
+                ("assignments.rate_amount", 0, "12.5", "12.5", True),
+                ("assignments.rate_period", 0, "hourly", "hourly", True),
+                # Element 1: expected but unpaired.
+                ("assignments.assignment_name", 1, "Dish duty", None, False),
+                ("assignments.assignment_type", 1, "external", None, False),
+                ("assignments.rate_amount", 1, "9.0", None, False),
+                ("assignments.rate_period", 1, "monthly", None, False),
+                ("assignments.assignment_name", 2, "Dish duty", "Dish duty", True),
+                ("assignments.assignment_type", 2, "other", "other", True),
+                ("assignments.rate_amount", 2, "7.0", "7.0", True),
+                ("assignments.rate_period", 2, "hourly", "hourly", True),
+            ),
+            [score for score in scores if score.field_name.startswith("assignments")],
+        )
+
+    def test_array_pairs_several_null_pairing_keys_by_best_match(self) -> None:
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[
+                    _expected_assignment(None, "internal", 12.5, "hourly"),
+                    _expected_assignment(None, "external", 9.0, "monthly"),
+                ]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    _null_name_assignment_result_json("external", 9.0, "monthly"),
+                    _null_name_assignment_result_json("internal", 12.5, "hourly"),
+                ]
+            ),
+        )
+
+        self.assertTrue(all(score.is_correct for score in scores))
+
+    def test_array_does_not_pair_elements_that_agree_only_on_nulls(self) -> None:
+        document = _document(
+            expected_values=_expected_values(
+                assignments=[_expected_assignment(None, "internal", 12.5, "hourly")]
+            )
+        )
+
+        scores = self._score_one(
+            document=document,
+            actual_output_json=_actual_output_json(
+                assignments=[
+                    _null_name_assignment_result_json("external", 9.0, "monthly")
+                ]
+            ),
+        )
+
+        self.assertEqual(
+            _scores(
+                ("assignments", None, "count:1", "count:1", False),
+                # Element 0: expected but unpaired.
+                ("assignments.assignment_name", 0, None, None, False),
+                ("assignments.assignment_type", 0, "internal", None, False),
+                ("assignments.rate_amount", 0, "12.5", None, False),
+                ("assignments.rate_period", 0, "hourly", None, False),
+                # Element 1: returned but unpaired.
+                ("assignments.assignment_name", 1, None, None, False),
+                ("assignments.assignment_type", 1, None, "external", False),
+                ("assignments.rate_amount", 1, None, "9.0", False),
+                ("assignments.rate_period", 1, None, "monthly", False),
+            ),
+            [score for score in scores if score.field_name.startswith("assignments")],
+        )
+
+    def test_array_pairs_null_pairing_key_with_null(self) -> None:
         document = _document(
             expected_values=_expected_values(
                 assignments=[
@@ -716,7 +952,7 @@ class LLMDocumentExtractionGoldenEvalScorerTest(TestCase):
         )
         self.assertTrue(all(score.is_correct for score in scores.values()))
 
-    def test_array_null_primary_key_does_not_pair_with_non_null(self) -> None:
+    def test_array_null_pairing_key_does_not_pair_with_non_null(self) -> None:
         document = _document(
             expected_values=_expected_values(
                 assignments=[{"assignment_name": None, "rate_amount": 12.5}]

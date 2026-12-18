@@ -393,7 +393,7 @@ class ArrayOfStructSchemaTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["employer_name"],
+                    pairing_keys=["employer_name"],
                     fields=[
                         _field("employer_name", required=True),
                         _field("job_title"),
@@ -558,7 +558,7 @@ class ArrayOfStructMinItemsTest(TestCase):
             required=True,
             inferred_field_config=None,
             fields=[_structural_scalar("a")],
-            primary_keys=["a"],
+            pairing_keys=["a"],
             min_items=min_items,
         )
         return _relevant_branch(

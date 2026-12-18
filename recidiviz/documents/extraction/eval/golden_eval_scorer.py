@@ -17,6 +17,7 @@
 """The pure golden eval scorer: compares an extractor's actual output against a
 GoldenEvalDocument's expected values, field by field.
 """
+from collections import defaultdict
 from typing import Any, Sequence
 
 from recidiviz.documents.extraction.eval.golden_eval_document import GoldenEvalDocument
@@ -47,16 +48,15 @@ from recidiviz.documents.extraction.models.llm_request_output_values import (
 # non-null.
 _ABSENT_COMPARISON_KEY = None
 
-# The pairing key of one ARRAY_OF_STRUCT element: its primary-key sub-field
+# The pairing key of one ARRAY_OF_STRUCT element: its pairing-key sub-field
 # values, each reduced to its comparison key.
 _ElementPairingKey = tuple[Any, ...]
 
 
-def field_comparison_key(*, field: LLMRequestOutputSchemaField, value: Any) -> Any:
+def _field_comparison_key(*, field: LLMRequestOutputSchemaField, value: Any) -> Any:
     """Returns the key two values of |field| are compared by. String-valued fields
     (STRING and ENUM) compare fuzzily — case-insensitive and whitespace-normalized;
-    every other type compares exactly. Also read by the golden eval sheet parser,
-    so it detects expected array elements that this scorer could not tell apart.
+    every other type compares exactly.
     """
     if value is None:
         return _ABSENT_COMPARISON_KEY
@@ -71,7 +71,7 @@ class LLMDocumentExtractionGoldenEvalScorer:
 
     Flat fields score by fuzzy match (string-valued fields: case-insensitive,
     whitespace-normalized) or exact comparison (every other type).
-    ARRAY_OF_STRUCT fields pair elements on the field's `primary_keys`, score
+    ARRAY_OF_STRUCT fields pair elements on the field's `pairing_keys`, score
     each paired element's sub-fields, score unmatched expected elements as misses
     and unmatched actual elements as false positives, and emit an array-level
     score recording whether the counts matched and every element paired.
@@ -359,9 +359,9 @@ class LLMDocumentExtractionGoldenEvalScorer:
         """Returns whether |expected_value| and |actual_value| compare equal
         under |field|'s comparison key.
         """
-        return field_comparison_key(
+        return _field_comparison_key(
             field=field, value=expected_value
-        ) == field_comparison_key(field=field, value=actual_value)
+        ) == _field_comparison_key(field=field, value=actual_value)
 
     @classmethod
     def _element_pairs(
@@ -372,29 +372,169 @@ class LLMDocumentExtractionGoldenEvalScorer:
         actual_elements: list[dict[str, Any]],
     ) -> list[tuple[dict[str, Any] | None, dict[str, Any] | None]]:
         """Returns every array element of |field| to score as an (expected,
-        actual) pair, in score order. An (<element>, <element>) tuple indicates an
-        actual value that matched an expected value via their pairing keys.
-        (<element>, None) indicates a missing expected value. (None, <element>)
-        indicates an extra actual value.
+        actual) pair, in score order: every expected element in its own order,
+        then every unpaired actual element in its own order. An (<element>,
+        <element>) tuple indicates an actual value that matched an expected
+        value. (<element>, None) indicates a missing expected value. (None,
+        <element>) indicates an extra actual value.
+
+        An expected and an actual element can pair only if they have the same
+        pairing key, and a null key value matches only another null. When
+        several elements share a pairing key, they pair by best match, as
+        _best_element_matches picks it. For example, with pairing_keys ["key"]:
+
+            expected: [{key: a, value: 1}, {key: a, value: 2}, {key: b, value: 3}]
+            actual:   [{key: a, value: 2}, {key: a, value: 1}, {key: c, value: 4}]
+
+        ...returns:
+
+            ({key: a, value: 1}, {key: a, value: 1})
+            ({key: a, value: 2}, {key: a, value: 2})
+            ({key: b, value: 3}, None)
+            (None, {key: c, value: 4})
         """
-        unpaired_actuals = [
-            (cls._element_pairing_key(field=field, element=element), element)
-            for element in actual_elements
-        ]
-        pairs: list[tuple[dict[str, Any] | None, dict[str, Any] | None]] = []
-        for expected_element in document.expected_array_elements(field.name):
-            expected_key = cls._element_pairing_key(
-                field=field, element=expected_element
+        expected_elements = document.expected_array_elements(field.name)
+
+        # Group each side by pairing key. Each group holds the positions of its
+        # elements in the input list, so the output can follow input order.
+        expected_indexes_by_key = cls._element_indexes_by_pairing_key(
+            field=field, elements=expected_elements
+        )
+        actual_indexes_by_key = cls._element_indexes_by_pairing_key(
+            field=field, elements=actual_elements
+        )
+
+        # Pair the elements within each group, and record each pair by its
+        # positions in expected_elements and actual_elements.
+        actual_index_by_expected_index: dict[int, int] = {}
+        for pairing_key, expected_indexes in expected_indexes_by_key.items():
+            # A pairing key that no actual element has leaves every expected
+            # element in its group unpaired.
+            actual_indexes = actual_indexes_by_key.get(pairing_key, [])
+            for group_expected_index, group_actual_index in cls._best_element_matches(
+                field=field,
+                expected_elements=[expected_elements[i] for i in expected_indexes],
+                actual_elements=[actual_elements[i] for i in actual_indexes],
+            ):
+                actual_index_by_expected_index[
+                    expected_indexes[group_expected_index]
+                ] = actual_indexes[group_actual_index]
+
+        pairs: list[tuple[dict[str, Any] | None, dict[str, Any] | None]] = [
+            (
+                expected_element,
+                (
+                    actual_elements[actual_index_by_expected_index[expected_index]]
+                    if expected_index in actual_index_by_expected_index
+                    else None
+                ),
             )
-            paired_actual = None  # No key match: an (expected, None) miss.
-            for index, (actual_key, _) in enumerate(unpaired_actuals):
-                if actual_key == expected_key:
-                    paired_actual = unpaired_actuals.pop(index)[1]
-                    break
-            pairs.append((expected_element, paired_actual))
-        # Add unmatched actual elements in order as false positives
-        pairs.extend((None, element) for _, element in unpaired_actuals)
+            for expected_index, expected_element in enumerate(expected_elements)
+        ]
+        paired_actual_indexes = set(actual_index_by_expected_index.values())
+        pairs.extend(
+            (None, actual_element)
+            for actual_index, actual_element in enumerate(actual_elements)
+            if actual_index not in paired_actual_indexes
+        )
         return pairs
+
+    @classmethod
+    def _element_indexes_by_pairing_key(
+        cls,
+        *,
+        field: ArrayOfStructLLMRequestOutputSchemaField,
+        elements: list[dict[str, Any]],
+    ) -> dict[_ElementPairingKey, list[int]]:
+        """Returns the positions of |elements|, grouped by pairing key, each group
+        in input order.
+        """
+        indexes_by_key: dict[_ElementPairingKey, list[int]] = defaultdict(list)
+        for index, element in enumerate(elements):
+            indexes_by_key[
+                cls._element_pairing_key(field=field, element=element)
+            ].append(index)
+        return indexes_by_key
+
+    @classmethod
+    def _best_element_matches(
+        cls,
+        *,
+        field: ArrayOfStructLLMRequestOutputSchemaField,
+        expected_elements: list[dict[str, Any]],
+        actual_elements: list[dict[str, Any]],
+    ) -> list[tuple[int, int]]:
+        """Returns tuples of ints where the first int is an index in `expected_elements`
+        and the second is an index in `actual_elements`, representing the best matches
+        between the two lists.
+
+        Pairs are chosen by repeatedly taking the pair of still-unpaired elements
+        that match on the most sub-fields of `field`. Ties go to earlier values. A pair
+        must match on at least one non-null sub-field.
+
+        For example, with these elements, which all share the pairing key `a`:
+
+            expected: [{key: a, value: 1}, {key: a, value: 2}]
+            actual:   [{key: a, value: 2}, {key: a, value: 1}]
+
+        ...the counts of matching fields are:
+
+                          actual[0]  actual[1]
+            expected[0]       1          2
+            expected[1]       2          1
+
+        ...so this returns [(0, 1), (1, 0)].
+        """
+        # Sorting puts the most agreeing pairs first, and the indexes break ties.
+        candidate_pairs = sorted(
+            (-agreement_count, expected_index, actual_index)
+            for expected_index, expected_element in enumerate(expected_elements)
+            for actual_index, actual_element in enumerate(actual_elements)
+            if (
+                agreement_count := cls._sub_field_agreement_count(
+                    field=field,
+                    expected_element=expected_element,
+                    actual_element=actual_element,
+                )
+            )
+            > 0
+        )
+        best_matched_pairs: list[tuple[int, int]] = []
+        # Walk candidates and take the first pair where both indexes are still unpaired.
+        for _, expected_index, actual_index in candidate_pairs:
+            if not any(
+                expected_index == paired_expected_index
+                or actual_index == paired_actual_index
+                for paired_expected_index, paired_actual_index in best_matched_pairs
+            ):
+                best_matched_pairs.append((expected_index, actual_index))
+        return best_matched_pairs
+
+    @classmethod
+    def _sub_field_agreement_count(
+        cls,
+        *,
+        field: ArrayOfStructLLMRequestOutputSchemaField,
+        expected_element: dict[str, Any],
+        actual_element: dict[str, Any],
+    ) -> int:
+        """Returns how many sub-fields of |field| |expected_element| and
+        |actual_element| agree on, where a null agrees with a null. Returns 0
+        when every agreeing value is null, so two elements that agree only on
+        blank sub-fields cannot pair.
+        """
+        agreeing_expected_values = [
+            expected_element.get(sub_field.name)
+            for sub_field in field.fields
+            if cls._values_match(
+                field=sub_field,
+                expected_value=expected_element.get(sub_field.name),
+                actual_value=actual_element[sub_field.name],
+            )
+        ]
+        if all(value is None for value in agreeing_expected_values):
+            return 0
+        return len(agreeing_expected_values)
 
     @classmethod
     def _element_pairing_key(
@@ -407,8 +547,8 @@ class LLMDocumentExtractionGoldenEvalScorer:
         both holding one plain scalar value per present sub-field name.
         """
         return tuple(
-            field_comparison_key(
-                field=field.get_field(primary_key), value=element.get(primary_key)
+            _field_comparison_key(
+                field=field.get_field(pairing_key), value=element.get(pairing_key)
             )
-            for primary_key in field.primary_keys
+            for pairing_key in field.pairing_keys
         )

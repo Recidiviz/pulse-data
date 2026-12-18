@@ -45,7 +45,7 @@ class DuplicateEntityCheck:
         sharing identical canonical entity-field values, or an empty list when
         every emitted entity is distinct.
         """
-        entity_field_names = output.output_schema.entities_field.primary_keys
+        entity_field_names = output.output_schema.entities_field.pairing_keys
         entity_indexes_by_values: dict[tuple[Any, ...], list[int]] = defaultdict(list)
         for index, entity in enumerate(output.resolved_entities()):
             values = tuple(entity[field_name] for field_name in entity_field_names)

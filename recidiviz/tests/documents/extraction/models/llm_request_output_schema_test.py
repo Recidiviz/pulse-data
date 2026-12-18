@@ -189,14 +189,14 @@ class LLMRequestOutputSchemaTest(TestCase):
                     field_type="ARRAY_OF_STRUCT",
                     field_mode="STRUCTURAL",
                     fields=[_field("employer_name", field_mode="STRUCTURAL")],
-                    primary_keys=["employer_name"],
+                    pairing_keys=["employer_name"],
                 )
             ),
             relevance_criteria=None,
         )
         entities_field = schema.entities_field
         self.assertEqual(ENTITIES_FIELD_NAME, entities_field.name)
-        self.assertEqual(["employer_name"], entities_field.primary_keys)
+        self.assertEqual(["employer_name"], entities_field.pairing_keys)
 
     def test_entities_field_on_relevance_bearing_schema_raises(self) -> None:
         # A first-order schema is relevance-bearing, so reading resolved
@@ -279,7 +279,7 @@ class LLMRequestOutputSchemaTest(TestCase):
                 _structural_field("employer_name", LLMOutputFieldType.STRING),
                 _structural_field(ENTRY_NUMS_FIELD_NAME, LLMOutputFieldType.INTEGER),
             ],
-            primary_keys=["employer_name"],
+            pairing_keys=["employer_name"],
         )
         schema = LLMRequestOutputSchema(
             full_batch_description=_DESCRIPTION,
@@ -358,7 +358,7 @@ class FieldTypeAccessorsTest(TestCase):
             _field(
                 "jobs",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["employer"],
+                pairing_keys=["employer"],
                 fields=[_field("employer")],
             ),
             _field("b", field_type="ENUM", values=_enum_values("x", "y")),

@@ -26,11 +26,9 @@ built from a real result, which carries the confidence and citation metadata a
 golden eval sheet does not, so each one becomes reusable only once it can read
 bare values. Every check here is therefore written to be retired on its own.
 
-One check will outlive the rest: the scorer pairs expected and actual array
-elements on a field's primary_keys, which is a golden eval concern the pipeline
-has no equivalent of. Field coverage (one "__expected" column per field the
-schema declares) is enforced up front by GoldenEvalDocumentParser.column_issues,
-so every document read here carries a value (possibly None) for every field.
+Field coverage (one "__expected" column per field the schema declares) is
+enforced up front by GoldenEvalDocumentParser.column_issues, so every document
+read here carries a value (possibly None) for every field.
 """
 import abc
 import json
@@ -47,7 +45,6 @@ from recidiviz.documents.extraction.eval.golden_eval_document import (
 from recidiviz.documents.extraction.eval.golden_eval_document_parser import (
     expected_value_column_name,
 )
-from recidiviz.documents.extraction.eval.golden_eval_scorer import field_comparison_key
 from recidiviz.documents.extraction.llm_extraction_view_graph_stage import (
     LLMExtractionViewGraphStage,
 )
@@ -428,11 +425,6 @@ class GoldenEvalFirstOrderDocumentValidator(GoldenEvalDocumentValidator):
             ) is not None:
                 return issue
 
-        if (
-            pairing_key_issue := cls._pairing_key_issue(field=field, elements=value)
-        ) is not None:
-            return pairing_key_issue
-
         if field.min_items is not None and len(value) < field.min_items:
             return cls._field_level_issue(
                 field_name=field.name,
@@ -509,55 +501,6 @@ class GoldenEvalFirstOrderDocumentValidator(GoldenEvalDocumentValidator):
                         f"{null_sub_field_names} of field [{field.name}]"
                     ),
                 )
-        return None
-
-    @classmethod
-    def _pairing_key_issue(
-        cls,
-        *,
-        field: ArrayOfStructLLMRequestOutputSchemaField,
-        elements: list[Any],
-    ) -> GoldenEvalDocumentIssue | None:
-        """Returns the first issue that would stop the scorer pairing the expected
-        elements of ARRAY_OF_STRUCT |field| with the extractor's actual ones, or
-        None when every element pairs cleanly. The scorer pairs on the field's
-        primary_keys, and a null key value pairs only with a null, so an element
-        whose keys are all null is identified by nothing, and duplicate keys make
-        the scorer's greedy pairing, and therefore the score, depend on element
-        order.
-        """
-        element_index_by_pairing_key: dict[tuple[Any, ...], int] = {}
-        for element_index, element in enumerate(elements):
-            if all(
-                element.get(primary_key) is None for primary_key in field.primary_keys
-            ):
-                return cls._element_level_issue(
-                    field_name=field.name,
-                    element_index=element_index,
-                    detail=(
-                        f"is null for every primary key sub-field "
-                        f"{field.primary_keys} of field [{field.name}], which "
-                        f"expected and actual elements pair on"
-                    ),
-                )
-            pairing_key = tuple(
-                field_comparison_key(
-                    field=field.get_field(primary_key), value=element.get(primary_key)
-                )
-                for primary_key in field.primary_keys
-            )
-            if pairing_key in element_index_by_pairing_key:
-                return cls._element_level_issue(
-                    field_name=field.name,
-                    element_index=element_index,
-                    detail=(
-                        f"has the same primary key values as element "
-                        f"[{element_index_by_pairing_key[pairing_key]}], so the two "
-                        f"cannot be told apart when pairing on "
-                        f"{field.primary_keys} of field [{field.name}]"
-                    ),
-                )
-            element_index_by_pairing_key[pairing_key] = element_index
         return None
 
 

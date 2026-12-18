@@ -720,7 +720,7 @@ class LLMRequestOutputSchemaField(abc.ABC):
                     field_yamls=yaml_dict.pop_dicts("fields"),
                     default_minimum_confidence_level=default_minimum_confidence_level,
                 ),
-                primary_keys=yaml_dict.pop_list("primary_keys", str),
+                pairing_keys=yaml_dict.pop_list("pairing_keys", str),
             )
         else:
             raise ValueError(f"Unexpected field_type: [{field_type}]")
@@ -1000,7 +1000,7 @@ class ArrayOfStructLLMRequestOutputSchemaField(LLMRequestOutputSchemaField):
                     f"only one level of nesting is supported."
                 )
 
-    primary_keys: list[str] = attr.ib(
+    pairing_keys: list[str] = attr.ib(
         validator=[attr_validators.is_non_empty_list, attr_validators.is_list_of(str)]
     )
     """Sub-field names used to pair expected vs. actual array elements during
@@ -1040,9 +1040,9 @@ class ArrayOfStructLLMRequestOutputSchemaField(LLMRequestOutputSchemaField):
     def __attrs_post_init__(self) -> None:
         super().__attrs_post_init__()
 
-        if unknown_keys := set(self.primary_keys) - set(self.fields_by_name):
+        if unknown_keys := set(self.pairing_keys) - set(self.fields_by_name):
             raise ValueError(
-                f"ARRAY_OF_STRUCT field [{self.name}] declares primary_keys "
+                f"ARRAY_OF_STRUCT field [{self.name}] declares pairing_keys "
                 f"{sorted(unknown_keys)} that are not among its sub-fields: "
                 f"{sorted(self.fields_by_name)}."
             )

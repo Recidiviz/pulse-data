@@ -227,18 +227,10 @@ class GoldenEvalFirstOrderDocumentValidatorTest(TestCase):
             ["primary_status"], self._field_paths(_document(primary_status=None))
         )
 
-    def test_element_with_its_only_primary_key_null_is_flagged(self) -> None:
-        self.assertEqual(
-            ["assignments[0]"],
-            self._field_paths(
-                _document(assignments=[{**_DISH_DUTY_ELEMENT, "assignment_name": None}])
-            ),
-        )
-
 
 def _events_output_schema() -> LLMRequestOutputSchema:
     """Returns a minimal output schema declaring an ARRAY_OF_STRUCT field that
-    pairs on two primary keys.
+    pairs on two pairing keys.
     """
     return LLMRequestOutputSchema(
         full_batch_description="Fictional event records for a batch of documents.",
@@ -250,7 +242,7 @@ def _events_output_schema() -> LLMRequestOutputSchema:
                 description="The events the document mentions.",
                 required=False,
                 inferred_field_config=None,
-                primary_keys=["event_type", "event_date"],
+                pairing_keys=["event_type", "event_date"],
                 min_items=None,
                 fields=[
                     PrimitiveScalarLLMRequestOutputSchemaField(
@@ -287,9 +279,9 @@ def _events_document(events: list[dict[str, Any]]) -> GoldenEvalDocument:
     )
 
 
-class GoldenEvalFirstOrderDocumentValidatorMultiPrimaryKeyTest(TestCase):
-    """Tests for GoldenEvalFirstOrderDocumentValidator's pairing-key check against
-    a field that pairs on more than one primary key.
+class GoldenEvalFirstOrderDocumentValidatorMultiPairingKeyTest(TestCase):
+    """Tests that GoldenEvalFirstOrderDocumentValidator accepts any pairing key
+    values on a field that pairs on more than one pairing key.
     """
 
     def setUp(self) -> None:
@@ -301,7 +293,7 @@ class GoldenEvalFirstOrderDocumentValidatorMultiPrimaryKeyTest(TestCase):
         """Returns the path of each value the validator flags in |document|."""
         return [issue.field_path for issue in self.validator.issues(document=document)]
 
-    def test_element_with_one_of_two_primary_keys_null_is_legal(self) -> None:
+    def test_element_with_one_of_two_pairing_keys_null_is_legal(self) -> None:
         self.assertEqual(
             [],
             self._field_paths(
@@ -309,27 +301,25 @@ class GoldenEvalFirstOrderDocumentValidatorMultiPrimaryKeyTest(TestCase):
             ),
         )
 
-    def test_element_omitting_one_primary_key_is_legal(self) -> None:
+    def test_element_omitting_one_pairing_key_is_legal(self) -> None:
         self.assertEqual(
             [], self._field_paths(_events_document([{"event_type": "fired"}]))
         )
 
-    def test_element_with_every_primary_key_null_is_flagged(self) -> None:
+    def test_element_with_every_pairing_key_null_is_legal(self) -> None:
         self.assertEqual(
-            ["events[0]"],
+            [],
             self._field_paths(
                 _events_document([{"event_type": None, "event_date": None}])
             ),
         )
 
-    def test_element_omitting_every_primary_key_is_flagged(self) -> None:
-        self.assertEqual(["events[0]"], self._field_paths(_events_document([{}])))
+    def test_element_omitting_every_pairing_key_is_legal(self) -> None:
+        self.assertEqual([], self._field_paths(_events_document([{}])))
 
-    def test_elements_sharing_a_pairing_key_with_a_null_value_are_flagged(self) -> None:
-        # A null key value still identifies the element, so two elements whose
-        # keys are identical-including-nulls cannot be told apart.
+    def test_elements_sharing_pairing_key_values_are_legal(self) -> None:
         self.assertEqual(
-            ["events[1]"],
+            [],
             self._field_paths(
                 _events_document(
                     [

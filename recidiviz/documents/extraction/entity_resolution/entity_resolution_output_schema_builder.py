@@ -175,7 +175,7 @@ def build_entity_resolution_output_schema(
         # An entity is identified by its canonical entity-field values (the same
         # values the duplicate-entity check forbids two entities from sharing),
         # so those are what pair expected vs. actual entities during golden eval.
-        primary_keys=[field.name for field in entity_fields],
+        pairing_keys=[field.name for field in entity_fields],
         min_items=1,
     )
     # Every generated description names the entity type through the group's

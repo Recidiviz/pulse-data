@@ -276,7 +276,7 @@ def _visits_output_schema() -> LLMRequestOutputSchema:
                 description="The visits the document mentions.",
                 required=False,
                 inferred_field_config=None,
-                primary_keys=["visit_name"],
+                pairing_keys=["visit_name"],
                 min_items=1,
                 fields=[
                     PrimitiveScalarLLMRequestOutputSchemaField(
@@ -904,46 +904,6 @@ class GoldenEvalDocumentReaderTest(TestCase):
                 )
             ],
             self._read_one_visits_row_issues(_visits_cells(visits__expected=cell)),
-        )
-
-    def test_read_document_array_element_all_primary_keys_null(self) -> None:
-        cell = '[{"assignment_type": "internal"}]'
-
-        self.assertEqual(
-            [
-                _one_cell_issue(
-                    column_name="assignments__expected",
-                    value=cell,
-                    reason=(
-                        "element [0] is null for every primary key sub-field "
-                        "['assignment_name'] of field [assignments], which "
-                        "expected and actual elements pair on"
-                    ),
-                )
-            ],
-            self._read_one_row_issues(_cells(assignments__expected=cell)),
-        )
-
-    def test_read_document_array_elements_share_a_primary_key(self) -> None:
-        # The pairing key is normalized the way the scorer's comparison key is,
-        # so two spellings of one name are duplicates here too.
-        cell = (
-            '[{"assignment_name": "Dish duty"}, {"assignment_name": "  dish   DUTY "}]'
-        )
-
-        self.assertEqual(
-            [
-                _one_cell_issue(
-                    column_name="assignments__expected",
-                    value=cell,
-                    reason=(
-                        "element [1] has the same primary key values as element [0], "
-                        "so the two cannot be told apart when pairing on "
-                        "['assignment_name'] of field [assignments]"
-                    ),
-                )
-            ],
-            self._read_one_row_issues(_cells(assignments__expected=cell)),
         )
 
     def test_read_document_array_element_missing_required_sub_field(self) -> None:

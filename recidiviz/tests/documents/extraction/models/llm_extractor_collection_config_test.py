@@ -99,7 +99,7 @@ def _output_schema() -> LLMRequestOutputSchema:
                     {
                         "name": "employers",
                         "type": "ARRAY_OF_STRUCT",
-                        "primary_keys": ["employer_name"],
+                        "pairing_keys": ["employer_name"],
                         "description": _DESCRIPTION,
                         "fields": [
                             {
@@ -242,7 +242,7 @@ class ParseAllCollectionConfigsTest(TestCase):
         # Per-field minimum_confidence_level override on a nested sub-field.
         assignments = schema.get_field("assignments")
         assert isinstance(assignments, ArrayOfStructLLMRequestOutputSchemaField)
-        self.assertEqual(["assignment_name"], assignments.primary_keys)
+        self.assertEqual(["assignment_name"], assignments.pairing_keys)
         self.assertEqual(
             ConfidenceLevel.EXPLICIT,
             assignments.get_field("rate_amount").minimum_confidence_level,

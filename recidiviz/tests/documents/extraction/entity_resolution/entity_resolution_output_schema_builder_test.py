@@ -209,13 +209,13 @@ class SynthesizedSchemaStructureTest(TestCase):
                 self.assertIn(group.entity_descriptor.singular, description)
                 self.assertNotIn(f"[{group.name}]", description)
 
-    def test_primary_keys_are_entity_field_names(self) -> None:
+    def test_pairing_keys_are_entity_field_names(self) -> None:
         schema = build_entity_resolution_output_schema(
             entity_group=_entity_group("assignment")
         )
         self.assertEqual(
             ["assignment_name", "assignment_type"],
-            _entities_field(schema).primary_keys,
+            _entities_field(schema).pairing_keys,
         )
 
 

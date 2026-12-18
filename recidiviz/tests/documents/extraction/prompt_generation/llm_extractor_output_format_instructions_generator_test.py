@@ -173,7 +173,7 @@ class GenerateTest(TestCase):
                 field_type="ARRAY_OF_STRUCT",
                 applicable_when_value={"primary_status": ["employed"]},
                 required_when_value={"primary_status": ["employed"]},
-                primary_keys=["employer_name"],
+                pairing_keys=["employer_name"],
                 fields=[
                     _field("employer_name", required=True),
                     _field("pay_rate_amount", field_type="FLOAT"),
@@ -257,7 +257,7 @@ class RequiredInferredFieldsSentenceTest(TestCase):
                 _field(
                     "employers",
                     field_type="ARRAY_OF_STRUCT",
-                    primary_keys=["employer_name"],
+                    pairing_keys=["employer_name"],
                     fields=[
                         _field("employer_name", required=True),
                         _field("job_title"),
@@ -292,7 +292,7 @@ class OutputFieldsDescriptionTest(TestCase):
             _field(
                 "employers",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["employer_name"],
+                pairing_keys=["employer_name"],
                 fields=[
                     _field("employer_name"),
                     _field("pay_rate_amount", field_type="FLOAT"),
@@ -351,7 +351,7 @@ class SemanticConsistencyConstraintsTest(TestCase):
             _field(
                 "employers",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["employer_name"],
+                pairing_keys=["employer_name"],
                 fields=[
                     _field("employer_name", required=True),
                     _field("pay_rate_amount", field_type="FLOAT"),
@@ -400,14 +400,14 @@ class SemanticConsistencyConstraintsTest(TestCase):
                 field_type="ARRAY_OF_STRUCT",
                 applicable_when_value={"status": ["employed"]},
                 required_when_value={"status": ["employed"]},
-                primary_keys=["employer_name"],
+                pairing_keys=["employer_name"],
                 fields=[_field("employer_name", required=True)],
             ),
             _field(
                 "certifications",
                 field_type="ARRAY_OF_STRUCT",
                 required_when_nonnull="status",
-                primary_keys=["certification_name"],
+                pairing_keys=["certification_name"],
                 fields=[_field("certification_name", required=True)],
             ),
             relevance_criteria="Whether the document mentions employment",
@@ -453,7 +453,7 @@ class MetadataWrapperExceptionsTest(TestCase):
             _field(
                 "employers",
                 field_type="ARRAY_OF_STRUCT",
-                primary_keys=["employer_name"],
+                pairing_keys=["employer_name"],
                 fields=[_field("employer_name")],
             ),
         )

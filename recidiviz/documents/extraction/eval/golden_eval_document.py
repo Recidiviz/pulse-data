@@ -70,7 +70,7 @@ class GoldenEvalDocument:
     not expected to be present. An ARRAY_OF_STRUCT field's value is a list of
     per-element dicts, each mapping sub-field name to expected scalar value; the
     list's order carries no meaning, since elements pair on the field's
-    `primary_keys`, and a sub-field absent from an element is not expected to be
+    `pairing_keys`, and a sub-field absent from an element is not expected to be
     present.
     """
 
