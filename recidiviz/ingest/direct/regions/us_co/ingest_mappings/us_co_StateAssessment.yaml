@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=./../../../ingest_mappings/yaml_schema/1.0.0/schema.json
-# This file associates the columns outputted from the query in `view_security_assessment` to
-# corresponding Ingest Object fields.
+# This file associates the columns outputted from the query in `view_StateAssessment`
+# to corresponding Ingest Object fields.
 manifest_language: 1.0.0
 input_columns:
   OFFENDERID: STRING
@@ -9,8 +9,30 @@ input_columns:
   RISKASSESSMENTCODE: STRING
   RISKASSESSMENTTYPE: STRING
   RISKASMTFACILITY: STRING
-  RISKLEVELSCORE1: STRING
-  RISKLEVELOFNEED1: STRING
+  assessment_score: STRING
+  assessment_level: STRING
+  assessment_max_score: INTEGER
+  domain_criminal_history: STRING
+  domain_criminal_history_max: INTEGER
+  domain_criminal_history_level: STRING
+  domain_education_employment_financial: STRING
+  domain_education_employment_financial_max: INTEGER
+  domain_education_employment_financial_level: STRING
+  domain_family_social_support: STRING
+  domain_family_social_support_max: INTEGER
+  domain_family_social_support_level: STRING
+  domain_neighborhood_problems: STRING
+  domain_neighborhood_problems_max: INTEGER
+  domain_neighborhood_problems_level: STRING
+  domain_substance_abuse_mental_health: STRING
+  domain_substance_abuse_mental_health_max: INTEGER
+  domain_substance_abuse_mental_health_level: STRING
+  domain_peer_associations: STRING
+  domain_peer_associations_max: INTEGER
+  domain_peer_associations_level: STRING
+  domain_criminal_attitudes_behavioral_patterns: STRING
+  domain_criminal_attitudes_behavioral_patterns_max: INTEGER
+  domain_criminal_attitudes_behavioral_patterns_level: STRING
 unused_columns: []
 output:
   StatePerson:
@@ -46,19 +68,60 @@ output:
                 StateAssessmentType.INTERNAL_UNKNOWN:
                   - PIT Interview Guide
                   - CST Interview Guide
-          assessment_score: RISKLEVELSCORE1
+          assessment_score: assessment_score
           assessment_level:
             $enum_mapping:
-              $raw_text: RISKLEVELOFNEED1
+              $raw_text: assessment_level
+              # The labels are from eomis_codevaluedesc, DATANAME = 'RskAsmtCategory'.
               $mappings:
-                StateAssessmentLevel.INTERNAL_UNKNOWN:
-                  - "0"
-                StateAssessmentLevel.HIGH:
-                  - "H"
-                StateAssessmentLevel.MEDIUM:
-                  - "M"
                 StateAssessmentLevel.LOW:
-                  - "L"
+                  - Low
+                StateAssessmentLevel.LOW_MODERATE:
+                  - Low/Moderate
+                StateAssessmentLevel.MODERATE:
+                  - Moderate
+                StateAssessmentLevel.MEDIUM_HIGH:
+                  - Mod/High
+                StateAssessmentLevel.HIGH:
+                  - High
+                StateAssessmentLevel.VERY_HIGH:
+                  - Very High
+                StateAssessmentLevel.INTERNAL_UNKNOWN:
+                  - Unassigned
+                  # Interview guides, and a few scoring tools, carry category 0,
+                  # which has no label.
+                  - "0"
           assessment_metadata:
             $normalized_values_json_dict:
-              security_score: RISKASMTFACILITY
+              # The facility where the assessment was given.
+              ASSESSMENT_FACILITY: RISKASMTFACILITY
+              # The time of day the assessment was given, which orders a person's
+              # assessments on the same day.
+              ASSESSMENT_TIME: RISKASSESSMENTTIME
+              # The most points the scoring tool allows, the sum of its domain
+              # maximums. Empty on interview guides.
+              ASSESSMENT_MAX_SCORE: assessment_max_score
+              # Each domain's score, maximum and level of need (Low, Moderate or
+              # High). Empty for domains the tool does not score. The domain keys
+              # follow the DOMAIN_<NAME> pattern the LSI-R assessments use.
+              DOMAIN_CRIMINAL_HISTORY: domain_criminal_history
+              DOMAIN_CRIMINAL_HISTORY_MAX: domain_criminal_history_max
+              DOMAIN_CRIMINAL_HISTORY_LEVEL: domain_criminal_history_level
+              DOMAIN_EDUCATION_EMPLOYMENT_FINANCIAL: domain_education_employment_financial
+              DOMAIN_EDUCATION_EMPLOYMENT_FINANCIAL_MAX: domain_education_employment_financial_max
+              DOMAIN_EDUCATION_EMPLOYMENT_FINANCIAL_LEVEL: domain_education_employment_financial_level
+              DOMAIN_FAMILY_SOCIAL_SUPPORT: domain_family_social_support
+              DOMAIN_FAMILY_SOCIAL_SUPPORT_MAX: domain_family_social_support_max
+              DOMAIN_FAMILY_SOCIAL_SUPPORT_LEVEL: domain_family_social_support_level
+              DOMAIN_NEIGHBORHOOD_PROBLEMS: domain_neighborhood_problems
+              DOMAIN_NEIGHBORHOOD_PROBLEMS_MAX: domain_neighborhood_problems_max
+              DOMAIN_NEIGHBORHOOD_PROBLEMS_LEVEL: domain_neighborhood_problems_level
+              DOMAIN_SUBSTANCE_ABUSE_MENTAL_HEALTH: domain_substance_abuse_mental_health
+              DOMAIN_SUBSTANCE_ABUSE_MENTAL_HEALTH_MAX: domain_substance_abuse_mental_health_max
+              DOMAIN_SUBSTANCE_ABUSE_MENTAL_HEALTH_LEVEL: domain_substance_abuse_mental_health_level
+              DOMAIN_PEER_ASSOCIATIONS: domain_peer_associations
+              DOMAIN_PEER_ASSOCIATIONS_MAX: domain_peer_associations_max
+              DOMAIN_PEER_ASSOCIATIONS_LEVEL: domain_peer_associations_level
+              DOMAIN_CRIMINAL_ATTITUDES_BEHAVIORAL_PATTERNS: domain_criminal_attitudes_behavioral_patterns
+              DOMAIN_CRIMINAL_ATTITUDES_BEHAVIORAL_PATTERNS_MAX: domain_criminal_attitudes_behavioral_patterns_max
+              DOMAIN_CRIMINAL_ATTITUDES_BEHAVIORAL_PATTERNS_LEVEL: domain_criminal_attitudes_behavioral_patterns_level
