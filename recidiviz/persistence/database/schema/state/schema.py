@@ -404,6 +404,7 @@ state_incarceration_period_housing_unit_type = Enum(
     state_enum_strings.state_incarceration_period_housing_unit_type_other_solitary_confinement,
     state_enum_strings.state_incarceration_period_housing_unit_type_mental_health_solitary_confinement,
     state_enum_strings.state_incarceration_period_housing_unit_type_hospital,
+    state_enum_strings.state_incarceration_period_housing_unit_type_reception,
     state_enum_strings.state_incarceration_period_housing_unit_type_general,
     state_enum_strings.state_incarceration_period_housing_unit_type_permanent_solitary,
     state_enum_strings.internal_unknown,

@@ -267,6 +267,7 @@ state_incarceration_period_housing_unit_type_mental_health_solitary_confinement 
     "MENTAL_HEALTH_SOLITARY_CONFINEMENT"
 )
 state_incarceration_period_housing_unit_type_hospital = "HOSPITAL"
+state_incarceration_period_housing_unit_type_reception = "RECEPTION"
 state_incarceration_period_housing_unit_type_general = "GENERAL"
 ## TODO(#22252): Remove this once we have deprecated PERMANENT_SOLITARY_CONFINEMENT
 state_incarceration_period_housing_unit_type_permanent_solitary = (

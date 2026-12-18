@@ -496,6 +496,9 @@ class StateIncarcerationPeriodHousingUnitType(StateEntityEnum):
         state_enum_strings.state_incarceration_period_housing_unit_type_mental_health_solitary_confinement
     )
     HOSPITAL = state_enum_strings.state_incarceration_period_housing_unit_type_hospital
+    RECEPTION = (
+        state_enum_strings.state_incarceration_period_housing_unit_type_reception
+    )
     GENERAL = state_enum_strings.state_incarceration_period_housing_unit_type_general
     ## TODO(#22252): Remove this once we have deprecated PERMANENT_SOLITARY_CONFINEMENT
     PERMANENT_SOLITARY_CONFINEMENT = (
@@ -523,6 +526,7 @@ _STATE_INCARCERATION_PERIOD_HOUSING_UNIT_TYPE_VALUE_DESCRIPTIONS: Dict[
     StateIncarcerationPeriodHousingUnitType.OTHER_SOLITARY_CONFINEMENT: "This person is placed in a restrictive housing unit that is not temporary but does not fit into the other categories.",
     StateIncarcerationPeriodHousingUnitType.MENTAL_HEALTH_SOLITARY_CONFINEMENT: "This person is placed in restrictive housing because of their mental health status.",
     StateIncarcerationPeriodHousingUnitType.HOSPITAL: "This person is placed in a hospital unit for medical attention.",
+    StateIncarcerationPeriodHousingUnitType.RECEPTION: "This person is in a reception unit, where people newly admitted to prison are assessed and classified before they are assigned to a facility and a housing unit. States also call these reception and diagnostic units or intake units.",
     StateIncarcerationPeriodHousingUnitType.GENERAL: "This person is in a non-specialty housing unit. Incarceration periods will generally be assigned this value by default.",
     ## TODO(#22252): Remove this once we have deprecated PERMANENT_SOLITARY_CONFINEMENT
     StateIncarcerationPeriodHousingUnitType.PERMANENT_SOLITARY_CONFINEMENT: "This person has been permanently assigned to a solitary confinement unit for an indeterminate amount of time.",
