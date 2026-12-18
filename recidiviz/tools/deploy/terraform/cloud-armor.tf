@@ -105,7 +105,30 @@ locals {
     ]
   }
 
+  # ------------------------------------------------
+  # Hosting-provider ASNs
+  # ------------------------------------------------
+  # Rented-server networks that send scanner traffic and no known user
+  # traffic. Hetzner (24940) is left out because an uptime monitor we use runs
+  # there.
+  vps_hosting_asns = [
+    51167,  # Contabo GmbH
+    40021,  # Contabo Inc.
+    16276,  # OVH
+    12876,  # Scaleway
+    63949,  # Akamai Connected Cloud (Linode)
+    14061,  # DigitalOcean
+    20473,  # Vultr
+    9009,   # M247, which also hosts commercial VPN exits
+    397423, # Tier.Net
+  ]
 
+  # The rules language reference caps an expression at five subexpressions,
+  # so each ASN rule matches at most five ASNs.
+  vps_hosting_asn_chunks = chunklist(local.vps_hosting_asns, 5)
+
+  # The public Pathways dashboards are meant to be readable from anywhere.
+  public_pathways_host_regex = "^pathways-app(-staging)?[.]recidiviz[.]org$"
 }
 
 # Default WAF policy
@@ -205,6 +228,40 @@ resource "google_compute_security_policy" "recidiviz-waf-policy" {
     match {
       expr {
         expression = "request.path.matches(\"^/workflows/external_request/US_(?:ID|TX)/email_user$\") && (request.body.contains('(') || request.body.contains(')'))"
+      }
+    }
+  }
+
+  # ----------------------------------------------
+  # Origin rules (preview)
+  # ----------------------------------------------
+  # These run in preview, so Cloud Armor logs a match in previewSecurityPolicy
+  # and enforces nothing. Their priorities sit above the 900-range allow rules,
+  # because an allow match ends evaluation and would hide those requests from
+  # the preview log.
+  rule {
+    description = "Preview: deny requests from outside the US, except to public Pathways"
+    action      = "deny(403)"
+    priority    = "800"
+    preview     = true
+    match {
+      expr {
+        expression = "origin.region_code != 'US' && !request.headers['host'].matches('${local.public_pathways_host_regex}')"
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = local.vps_hosting_asn_chunks
+    content {
+      description = "Preview: deny requests from hosting-provider ASNs (group ${rule.key + 1})"
+      action      = "deny(403)"
+      priority    = tostring(810 + rule.key)
+      preview     = true
+      match {
+        expr {
+          expression = join(" || ", [for asn in rule.value : "origin.asn == ${asn}"])
+        }
       }
     }
   }
