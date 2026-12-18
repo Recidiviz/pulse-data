@@ -271,7 +271,6 @@ METRICS_BY_POPULATION_TYPE: dict[MetricPopulationType, list[AggregatedMetric]] =
         DAYS_IN_COMMUNITY_365,
         DAYS_INCARCERATED_365,
         ## Workflows
-        # TODO(#21261): Automatically pull in all incarceration related TES metrics when we have a param in TES to distinguish
         *AVG_DAILY_POPULATION_TASK_ELIGIBLE_METRICS_INCARCERATION,
         *LATE_OPPORTUNITY_METRICS_INCARCERATION,
         *PERSON_DAYS_TASK_ELIGIBLE_METRICS_INCARCERATION,
