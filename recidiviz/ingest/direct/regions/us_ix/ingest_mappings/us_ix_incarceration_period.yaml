@@ -302,6 +302,8 @@ output:
                   - Work Release
                 StateIncarcerationPeriodHousingUnitType.HOSPITAL:
                   - Medical
+                StateIncarcerationPeriodHousingUnitType.RECEPTION:
+                  - Reception and Diagnostic Unit
                 StateIncarcerationPeriodHousingUnitType.PROTECTIVE_CUSTODY:
                   - Protective Custody
                 StateIncarcerationPeriodHousingUnitType.TEMPORARY_SOLITARY_CONFINEMENT:
@@ -310,7 +312,6 @@ output:
                   - Long Term Restrictive Housing
                   - Segregation # Inactive legacy bed type
                 StateIncarcerationPeriodHousingUnitType.INTERNAL_UNKNOWN:
-                  - Reception and Diagnostic Unit
                   - Mental Health
                   - Death Row
                   # Inactive legacy program bed types
