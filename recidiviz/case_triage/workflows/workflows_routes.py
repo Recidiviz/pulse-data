@@ -30,7 +30,7 @@ import werkzeug.wrappers
 from flask import Response, current_app, g, jsonify, make_response, request
 from flask_smorest import Blueprint
 from flask_wtf.csrf import generate_csrf
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -158,8 +158,10 @@ from recidiviz.utils.user_hash import normalized_email_hash
 from recidiviz.workflows.querier.querier import WorkflowsQuerier
 from recidiviz.workflows.types import OpportunityConfigResponse, WorkflowsSystemType
 
+# requires_pydantic_schema logs validation errors, so they leave out the input:
+# a contact note request holds the note and, for US_CO, contact code text.
 _contact_note_adapter: TypeAdapter[ContactNoteRequestData] = TypeAdapter(
-    ContactNoteRequest
+    ContactNoteRequest, config=ConfigDict(hide_input_in_errors=True)
 )
 
 

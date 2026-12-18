@@ -27,6 +27,7 @@ import responses
 from flask import Flask
 from flask.testing import FlaskClient
 from freezegun import freeze_time
+from pydantic.version import version_short
 from werkzeug.test import TestResponse
 
 from recidiviz.case_triage.error_handlers import register_error_handlers
@@ -52,10 +53,13 @@ from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
 )
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
     UsCoContactNoteRequestData,
+    UsCoDirectiveLawfulOrderRequestData,
+    UsCoEquipmentRequestData,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
     UsCoContactLocation,
     UsCoContactMethod,
+    UsCoEquipmentStatus,
 )
 from recidiviz.case_triage.workflows.writeback.us_ia_early_discharge import (
     UsIaEarlyDischargeRequestData,
@@ -1017,6 +1021,140 @@ class TestWorkflowsRoutes(WorkflowsBlueprintTestCase):
             )
         )
         mock_interface.return_value.execute.assert_not_called()
+
+    @patch(
+        "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",
+        autospec=True,
+    )
+    @patch(
+        "recidiviz.case_triage.workflows.writeback.route_helpers.SingleCloudTaskQueueManager"
+    )
+    @freeze_time("2023-01-01 01:23:45")
+    def test_insert_contact_note_us_co_enqueues_contact_codes(
+        self,
+        mock_task_manager: MagicMock,
+        mock_interface: MagicMock,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co",
+            external_id=STAFF_ID,
+            routes={"workflowsSupervision": True},
+            first_name="Jane",
+            last_name="Smith",
+        )
+
+        with self.test_app.test_request_context():
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                    "contactCodes": [
+                        {"code": "008", "status": "002", "location": "Office"},
+                        {
+                            "code": "035",
+                            "dateServed": "2022-12-30",
+                            "reason": "Report weekly.",
+                        },
+                    ],
+                },
+            )
+
+        self.assertEqual(HTTPStatus.OK, response.status_code)
+        mock_task_manager.return_value.create_task.assert_called_once()
+        mock_interface.assert_called_once_with(
+            UsCoContactNoteRequestData(
+                state_code="US_CO",
+                should_queue_task=True,
+                person_external_id=PERSON_EXTERNAL_ID,
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id=STAFF_ID,
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime.datetime(2022, 12, 31, 18, 0, 0),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                note_body="Test note body",
+                author_given_names="Jane",
+                author_surname="Smith",
+                contact_codes=[
+                    UsCoEquipmentRequestData(
+                        code="008",
+                        status=UsCoEquipmentStatus.EQUIPMENT_CHECK_ALL_GOOD,
+                        location="Office",
+                    ),
+                    UsCoDirectiveLawfulOrderRequestData(
+                        code="035",
+                        date_served=datetime.date(2022, 12, 30),
+                        reason="Report weekly.",
+                    ),
+                ],
+            )
+        )
+        mock_interface.return_value.execute.assert_not_called()
+
+    def test_insert_contact_note_us_co_invalid_contact_code_logs_no_input(
+        self,
+    ) -> None:
+        self.mock_authorization_handler.side_effect = self.auth_side_effect(
+            "us_co", external_id=STAFF_ID, routes={"workflowsSupervision": True}
+        )
+
+        with self.test_app.test_request_context(), self.assertLogs(
+            level="ERROR"
+        ) as logs:
+            response = self.test_client.post(
+                "/workflows/external_request/US_CO/insert_contact_note",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "stateCode": "US_CO",
+                    "personExternalId": PERSON_EXTERNAL_ID,
+                    "personExternalIdType": "US_CO_OFFENDERID",
+                    "staffId": STAFF_ID,
+                    "staffIdType": "US_CO_PARTYID",
+                    "contactOffice": "100000001",
+                    "contactNoteDateTime": "2022-12-31T18:00:00",
+                    "contactLocation": "OV2",
+                    "contactMethod": "2",
+                    "contactDurationMinutes": 30,
+                    "noteBody": "Test note body",
+                    "contactCodes": [
+                        {
+                            "code": "043",
+                            "employerName": (
+                                "Synthetic Employer Name That Runs Past Fifty Chars!"
+                            ),
+                        },
+                    ],
+                },
+            )
+
+        self.assertEqual(HTTPStatus.BAD_REQUEST, response.status_code)
+        self.assertEqual(
+            [
+                "ERROR:root:Schema validation failed: 1 validation error for "
+                "tagged-union[UsAzContactNoteRequestData,UsCoContactNoteRequestData,"
+                "function-after[validate_contact_note_id(), "
+                "UsTnContactNoteRequestData]]\n"
+                "US_CO.contactCodes.0.043.employerName\n"
+                "  Value error, Employer name has [51] characters; eOMIS allows at "
+                "most [50]. [type=value_error]\n"
+                "    For further information visit "
+                f"https://errors.pydantic.dev/{version_short()}/v/value_error"
+            ],
+            logs.output,
+        )
 
     @patch(
         "recidiviz.case_triage.workflows.workflows_routes.UsCoContactNoteWritebackExecutor",

@@ -16,15 +16,17 @@
 # =============================================================================
 """Tests for the generic contact code logic."""
 
-from typing import Annotated, Union
 from unittest import TestCase
 
 import freezegun
-from pydantic import Discriminator, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from recidiviz.case_triage.workflows.writeback.contact_note import (
     author_line,
     name_in_title_case,
+)
+from recidiviz.case_triage.workflows.writeback.contact_note_request import (
+    ContactNoteRequest,
 )
 from recidiviz.case_triage.workflows.writeback.us_az_contact_note import (
     UsAzContactNoteRequestData,
@@ -36,14 +38,6 @@ from recidiviz.case_triage.workflows.writeback.us_tn_contact_note import (
     UsTnContactNoteRequestData,
 )
 
-ContactNoteRequest = Annotated[
-    Union[
-        UsTnContactNoteRequestData,
-        UsCoContactNoteRequestData,
-        UsAzContactNoteRequestData,
-    ],
-    Discriminator("state_code"),
-]
 _contact_note_adapter: TypeAdapter = TypeAdapter(ContactNoteRequest)
 
 

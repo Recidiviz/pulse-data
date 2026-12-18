@@ -15,17 +15,30 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """Tests for the US_CO contact note request model, status tracker and executor."""
-from datetime import datetime
+from datetime import date, datetime
+from typing import get_args
 from unittest import TestCase
 from unittest.mock import patch
 
 from pydantic import ValidationError
 
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
+from recidiviz.case_triage.workflows.writeback.us_co_contact_code_subextension import (
+    UsCoContactCodeField,
+    UsCoContactCodeFieldKind,
+    UsCoContactCodeSubextension,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note import (
+    UsCoContactCodeRequestData,
     UsCoContactNoteRequestData,
     UsCoContactNoteStatusTracker,
     UsCoContactNoteWritebackExecutor,
+    UsCoDirectiveLawfulOrderRequestData,
+    UsCoEmploymentVerificationRequestData,
+    UsCoEquipmentRequestData,
+    UsCoMotivationalInterviewRequestData,
+    UsCoVerbalReviewOfRulesRequestData,
+    build_contact_form,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteFailureCategory,
@@ -36,9 +49,12 @@ from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import
     UsCoSupervisionContactForm,
 )
 from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
+    UsCoContactCode,
     UsCoContactLocation,
     UsCoContactMethod,
     UsCoEmploymentStatus,
+    UsCoEmploymentVerificationType,
+    UsCoEquipmentStatus,
 )
 from recidiviz.cloud_storage.gcsfs_path import GcsfsBucketPath
 from recidiviz.common.constants.states import StateCode
@@ -922,6 +938,539 @@ class TestUsCoContactNoteRequestData(TestCase):
             )
 
 
+# A request body with no contact codes. Tests of contactCodes add it to this body.
+_REQUEST_BODY_WITHOUT_CODES = {
+    "stateCode": "US_CO",
+    "personExternalId": "456",
+    "personExternalIdType": "US_CO_OFFENDERID",
+    "staffId": "789",
+    "staffIdType": "US_CO_PARTYID",
+    "contactOffice": "100000001",
+    "contactNoteDateTime": "2026-01-15T09:30:00",
+    "contactLocation": "OV2",
+    "contactMethod": "2",
+    "contactDurationMinutes": 30,
+    "noteBody": "Routine check-in with client.",
+}
+
+
+class TestUsCoContactNoteRequestDataContactCodes(TestCase):
+    """Tests for the contactCodes of UsCoContactNoteRequestData."""
+
+    def test_parses_every_code(self) -> None:
+        self.assertEqual(
+            [
+                UsCoEmploymentVerificationRequestData(
+                    code="043",
+                    verification_type=UsCoEmploymentVerificationType.OTHER,
+                    employer_name="Acme Diner",
+                ),
+                UsCoMotivationalInterviewRequestData(
+                    code="301", interview_notes="Discussed goals for the next month."
+                ),
+                UsCoVerbalReviewOfRulesRequestData(
+                    code="101", brief_summary="Reviewed curfew and travel rules."
+                ),
+                UsCoDirectiveLawfulOrderRequestData(
+                    code="035",
+                    date_served=date(2026, 12, 10),
+                    reason="Report to the office weekly.",
+                ),
+                UsCoEquipmentRequestData(
+                    code="008",
+                    status=UsCoEquipmentStatus.EQUIPMENT_CHECK_ALL_GOOD,
+                    location="Office",
+                ),
+            ],
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {
+                            "code": "043",
+                            "verificationType": "6",
+                            "employerName": "Acme Diner",
+                        },
+                        {
+                            "code": "301",
+                            "interviewNotes": "Discussed goals for the next month.",
+                        },
+                        {
+                            "code": "101",
+                            "briefSummary": "Reviewed curfew and travel rules.",
+                        },
+                        {
+                            "code": "035",
+                            "dateServed": "2026-12-10",
+                            "reason": "Report to the office weekly.",
+                        },
+                        {"code": "008", "status": "002", "location": "Office"},
+                    ],
+                }
+            ).contact_codes,
+        )
+
+    def test_parses_codes_with_only_their_required_fields(self) -> None:
+        self.assertEqual(
+            [
+                UsCoEmploymentVerificationRequestData(
+                    code="043", verification_type=None, employer_name=None
+                ),
+                UsCoMotivationalInterviewRequestData(code="301", interview_notes=None),
+                UsCoVerbalReviewOfRulesRequestData(code="101", brief_summary=None),
+                UsCoDirectiveLawfulOrderRequestData(
+                    code="035", date_served=date(2026, 12, 10), reason=None
+                ),
+                UsCoEquipmentRequestData(
+                    code="008", status=UsCoEquipmentStatus.BOX_BAD, location=None
+                ),
+            ],
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {"code": "043"},
+                        {"code": "301"},
+                        {"code": "101"},
+                        {"code": "035", "dateServed": "2026-12-10"},
+                        {"code": "008", "status": "001"},
+                    ],
+                }
+            ).contact_codes,
+        )
+
+    def test_omitted_contact_codes_parse_as_an_empty_list(self) -> None:
+        self.assertEqual(
+            [],
+            UsCoContactNoteRequestData.model_validate(
+                _REQUEST_BODY_WITHOUT_CODES
+            ).contact_codes,
+        )
+
+    def test_counts_employer_name_length_after_transliteration(self) -> None:
+        """A decomposed accent is two characters in the request and one, the
+        unaccented letter, once posted."""
+        self.assertEqual(
+            [
+                UsCoEmploymentVerificationRequestData(
+                    code="043",
+                    verification_type=None,
+                    employer_name="Cafe\u0301 Diner and Grill on Main Street, Pueblo, Colo.",
+                ),
+            ],
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {
+                            "code": "043",
+                            "employerName": (
+                                "Cafe\u0301 Diner and Grill on Main Street, Pueblo, Colo."
+                            ),
+                        },
+                    ],
+                }
+            ).contact_codes,
+        )
+
+    def test_rejects_repeated_code(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\n"
+            r"  Value error, Contact codes \['008'\] appear more than once\. "
+            r"\[type=value_error, input_value=\[\{'code': '008', 'status'\.\.\."
+            r"'008', 'status': '005'\}\], input_type=list\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {"code": "008", "status": "002"},
+                        {"code": "008", "status": "005"},
+                    ],
+                }
+            )
+
+    def test_rejects_unsupported_code(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\n"
+            r"  Input tag '031' found using 'code' does not match any of the expected "
+            r"tags: '043', '301', '101', '035', '008' \[type=union_tag_invalid, "
+            r"input_value=\{'code': '031'\}, input_type=dict\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/union_tag_invalid$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {**_REQUEST_BODY_WITHOUT_CODES, "contactCodes": [{"code": "031"}]}
+            )
+
+    def test_request_models_cover_every_contact_code(self) -> None:
+        request_models = get_args(get_args(UsCoContactCodeRequestData)[0])
+        model_codes = [
+            get_args(model.model_fields["code"].annotation)[0]
+            for model in request_models
+        ]
+        self.assertCountEqual([code.value for code in UsCoContactCode], model_codes)
+
+    def test_blank_code_fields_parse_as_omitted(self) -> None:
+        self.assertEqual(
+            [
+                UsCoEmploymentVerificationRequestData(
+                    code="043", verification_type=None, employer_name=None
+                ),
+                UsCoMotivationalInterviewRequestData(code="301", interview_notes=None),
+                UsCoDirectiveLawfulOrderRequestData(
+                    code="035", date_served=date(2026, 12, 10), reason=None
+                ),
+            ],
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {"code": "043", "verificationType": "", "employerName": " \n"},
+                        {"code": "301", "interviewNotes": "  \n "},
+                        {"code": "035", "dateServed": "2026-12-10", "reason": ""},
+                    ],
+                }
+            ).contact_codes,
+        )
+
+    def test_rejects_unknown_code_field(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.301\.interviewNote\n"
+            r"  Extra inputs are not permitted \[type=extra_forbidden, "
+            r"input_value='Discussed goals\.', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/extra_forbidden$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {"code": "301", "interviewNote": "Discussed goals."}
+                    ],
+                }
+            )
+
+    def test_rejects_location_longer_than_the_eomis_input(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.008\.location\n"
+            r"  Value error, Location has \[51\] characters; eOMIS allows at most "
+            r"\[50\]\. \[type=value_error, input_value='Front desk at the parole\.\.\."
+            r"ice, second floor, rm 2', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {
+                            "code": "008",
+                            "status": "002",
+                            "location": (
+                                "Front desk at the parole office, second floor, rm 2"
+                            ),
+                        }
+                    ],
+                }
+            )
+
+    def test_accepts_brief_summary_at_the_limit(self) -> None:
+        self.assertEqual(
+            [UsCoVerbalReviewOfRulesRequestData(code="101", brief_summary="a" * 1000)],
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "101", "briefSummary": "a" * 1000}],
+                }
+            ).contact_codes,
+        )
+
+    def test_rejects_over_limit_brief_summary(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.101\.briefSummary\n"
+            r"  Value error, Brief summary has \[1001\] characters; at most \[1000\] "
+            r"are allowed\. \[type=value_error, "
+            r"input_value='aaaaaaaaaaaaaaaaaaaaaaaa\.\.\.aaaaaaaaaaaaaaaaaaaaaaa', "
+            r"input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "101", "briefSummary": "a" * 1001}],
+                }
+            )
+
+    def test_rejects_missing_date_served(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Field required \[type=missing, input_value=\{'code': '035', "
+            r"'reason': 'Report weekly\.'\}, input_type=dict\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "035", "reason": "Report weekly."}],
+                }
+            )
+
+    def test_rejects_date_served_that_is_not_iso(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Value error, Date served must be an ISO date such as 2026-12-10\. "
+            r"\[type=value_error, input_value='12/10/2026', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "035", "dateServed": "12/10/2026"}],
+                }
+            )
+
+    def test_rejects_date_served_that_is_a_number(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Value error, Date served must be an ISO date string such as "
+            r"2026-12-10, not \[int\]\. "
+            r"\[type=value_error, input_value=0, input_type=int\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "035", "dateServed": 0}],
+                }
+            )
+
+    def test_rejects_date_served_that_is_zero_as_a_string(self) -> None:
+        """Pydantic reads a string of digits as a Unix timestamp unless the
+        validator stops it, so "0" would save as 1970-01-01."""
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Value error, Date served must be an ISO date such as 2026-12-10\. "
+            r"\[type=value_error, input_value='0', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "035", "dateServed": "0"}],
+                }
+            )
+
+    def test_rejects_date_served_that_is_a_unix_timestamp_string(self) -> None:
+        """Pydantic would otherwise read "1733788800" as 2024-12-10."""
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Value error, Date served must be an ISO date such as 2026-12-10\. "
+            r"\[type=value_error, input_value='1733788800', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "035", "dateServed": "1733788800"}],
+                }
+            )
+
+    def test_rejects_date_served_that_is_a_datetime_string(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.035\.dateServed\n"
+            r"  Value error, Date served must be an ISO date such as 2026-12-10\. "
+            r"\[type=value_error, input_value='2026-12-10T00:00:00', "
+            r"input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/value_error$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [
+                        {"code": "035", "dateServed": "2026-12-10T00:00:00"}
+                    ],
+                }
+            )
+
+    def test_rejects_missing_equipment_status(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.008\.status\n"
+            r"  Field required \[type=missing, input_value=\{'code': '008', "
+            r"'location': 'Office'\}, input_type=dict\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/missing$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "008", "location": "Office"}],
+                }
+            )
+
+    def test_rejects_unknown_equipment_status(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.008\.status\n"
+            r"  Input should be '001', '002', '003', '004' or '005' \[type=enum, "
+            r"input_value='009', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/enum$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "008", "status": "009"}],
+                }
+            )
+
+    def test_rejects_unknown_verification_type(self) -> None:
+        with self.assertRaisesRegex(
+            ValidationError,
+            r"^1 validation error for UsCoContactNoteRequestData\n"
+            r"contactCodes\.0\.043\.verificationType\n"
+            r"  Input should be '1', '2', '3', '4', '5' or '6' \[type=enum, "
+            r"input_value='7', input_type=str\]\n"
+            r"    For further information visit "
+            r"https://errors\.pydantic\.dev/[0-9.]+/v/enum$",
+        ):
+            UsCoContactNoteRequestData.model_validate(
+                {
+                    **_REQUEST_BODY_WITHOUT_CODES,
+                    "contactCodes": [{"code": "043", "verificationType": "7"}],
+                }
+            )
+
+
+class TestBuildContactForm(TestCase):
+    """Tests for build_contact_form."""
+
+    def test_converts_each_contact_code_to_its_fields(self) -> None:
+        request = UsCoContactNoteRequestData.model_validate(
+            {
+                **_REQUEST_BODY_WITHOUT_CODES,
+                "authorGivenNames": "Jane",
+                "authorSurname": "Smith",
+                "contactCodes": [
+                    {"code": "008", "status": "002", "location": "Front desk – north"},
+                    {"code": "043", "verificationType": "4"},
+                    {"code": "301", "interviewNotes": "Goals & next steps."},
+                    {"code": "101", "briefSummary": "Reviewed curfew."},
+                    {
+                        "code": "035",
+                        "dateServed": "2026-12-10",
+                        "reason": "Report weekly.",
+                    },
+                ],
+            }
+        )
+
+        self.assertEqual(
+            [
+                UsCoContactCodeSubextension(
+                    code=UsCoContactCode.EQUIPMENT,
+                    fields=[
+                        UsCoContactCodeField(
+                            name="status_008",
+                            kind=UsCoContactCodeFieldKind.SELECT,
+                            value="002",
+                        ),
+                        UsCoContactCodeField(
+                            name="location_008",
+                            kind=UsCoContactCodeFieldKind.TEXT,
+                            value="Front desk - north",
+                        ),
+                    ],
+                ),
+                UsCoContactCodeSubextension(
+                    code=UsCoContactCode.EMPLOYMENT_VERIFICATION,
+                    fields=[
+                        UsCoContactCodeField(
+                            name="verificationType",
+                            kind=UsCoContactCodeFieldKind.SELECT,
+                            value="4",
+                        ),
+                        UsCoContactCodeField(
+                            name="employerName",
+                            kind=UsCoContactCodeFieldKind.TEXT,
+                            value="",
+                        ),
+                    ],
+                ),
+                UsCoContactCodeSubextension(
+                    code=UsCoContactCode.MOTIVATIONAL_INTERVIEW,
+                    fields=[
+                        UsCoContactCodeField(
+                            name="interviewNotes_301",
+                            kind=UsCoContactCodeFieldKind.RICH_TEXT,
+                            value="<p>Goals &amp; next steps.</p>",
+                        ),
+                    ],
+                ),
+                UsCoContactCodeSubextension(
+                    code=UsCoContactCode.VERBAL_REVIEW_OF_RULES,
+                    fields=[
+                        UsCoContactCodeField(
+                            name="briefSummary_101",
+                            kind=UsCoContactCodeFieldKind.RICH_TEXT,
+                            value="<p>Reviewed curfew.</p>",
+                        ),
+                    ],
+                ),
+                UsCoContactCodeSubextension(
+                    code=UsCoContactCode.DIRECTIVE_LAWFUL_ORDER,
+                    fields=[
+                        UsCoContactCodeField(
+                            name="dateServed_035",
+                            kind=UsCoContactCodeFieldKind.DATE,
+                            value="12/10/2026",
+                        ),
+                        UsCoContactCodeField(
+                            name="reason_035",
+                            kind=UsCoContactCodeFieldKind.RICH_TEXT,
+                            value="<p>Report weekly.</p>",
+                        ),
+                    ],
+                ),
+            ],
+            build_contact_form(request).contact_codes,
+        )
+
+
 class TestUsCoContactNoteStatusTracker(TestCase):
     """Tests for UsCoContactNoteStatusTracker."""
 
@@ -969,6 +1518,78 @@ class TestUsCoContactNoteWritebackExecutor(TestCase):
                 contact_duration_minutes=30,
                 employment_status=UsCoEmploymentStatus.FULL_TIME,
                 note_body="Routine check-in with client.",
+            ),
+            UsCoContactNoteRequestData.model_validate(executor.to_cloud_task_payload()),
+        )
+
+    def test_cloud_task_payload_with_contact_codes_round_trips(self) -> None:
+        executor = UsCoContactNoteWritebackExecutor(
+            UsCoContactNoteRequestData(
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                contact_codes=[
+                    UsCoEmploymentVerificationRequestData(
+                        code="043",
+                        verification_type=UsCoEmploymentVerificationType.OTHER,
+                        employer_name="Acme Diner",
+                    ),
+                    UsCoMotivationalInterviewRequestData(
+                        code="301", interview_notes="Discussed goals."
+                    ),
+                    UsCoVerbalReviewOfRulesRequestData(code="101", brief_summary=None),
+                    UsCoDirectiveLawfulOrderRequestData(
+                        code="035", date_served=date(2026, 12, 10), reason=None
+                    ),
+                    UsCoEquipmentRequestData(
+                        code="008",
+                        status=UsCoEquipmentStatus.STRAP_BAD,
+                        location=None,
+                    ),
+                ],
+            )
+        )
+        self.assertEqual(
+            UsCoContactNoteRequestData(
+                should_queue_task=False,
+                person_external_id="456",
+                person_external_id_type="US_CO_OFFENDERID",
+                staff_id="789",
+                staff_id_type="US_CO_PARTYID",
+                contact_office="100000001",
+                contact_note_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=None,
+                note_body="Routine check-in with client.",
+                contact_codes=[
+                    UsCoEmploymentVerificationRequestData(
+                        code="043",
+                        verification_type=UsCoEmploymentVerificationType.OTHER,
+                        employer_name="Acme Diner",
+                    ),
+                    UsCoMotivationalInterviewRequestData(
+                        code="301", interview_notes="Discussed goals."
+                    ),
+                    UsCoVerbalReviewOfRulesRequestData(code="101", brief_summary=None),
+                    UsCoDirectiveLawfulOrderRequestData(
+                        code="035", date_served=date(2026, 12, 10), reason=None
+                    ),
+                    UsCoEquipmentRequestData(
+                        code="008",
+                        status=UsCoEquipmentStatus.STRAP_BAD,
+                        location=None,
+                    ),
+                ],
             ),
             UsCoContactNoteRequestData.model_validate(executor.to_cloud_task_payload()),
         )
@@ -1222,6 +1843,67 @@ class TestUsCoContactNoteWritebackExecutorExecute(TestCase):
                     "<p>Entered via Recidiviz by J. Smithfield</p>"
                 ),
                 contact_codes=[],
+            )
+        )
+
+    def test_posts_the_requested_contact_codes(self) -> None:
+        UsCoContactNoteWritebackExecutor(
+            _REQUEST.model_copy(
+                update={
+                    "contact_codes": [
+                        UsCoEquipmentRequestData(
+                            code="008",
+                            status=UsCoEquipmentStatus.EQUIPMENT_PICKUP,
+                            location="Office",
+                        ),
+                        UsCoVerbalReviewOfRulesRequestData(
+                            code="101", brief_summary="Reviewed curfew."
+                        ),
+                    ]
+                }
+            )
+        ).execute()
+
+        self.client.add_contact.assert_called_once_with(
+            UsCoSupervisionContactForm(
+                contact_date_time=datetime(2026, 1, 15, 9, 30),
+                contact_office_party_id="900000456",
+                contact_staff_party_id="900000123",
+                contact_location=UsCoContactLocation.OFFICE,
+                contact_method=UsCoContactMethod.OFFENDER_FTF,
+                contact_duration_minutes=30,
+                employment_status=UsCoEmploymentStatus.FULL_TIME,
+                contact_comments=(
+                    "<p>Routine check-in with client about a new job.</p><p><br></p>"
+                    "<p>Entered via Recidiviz by J. Smithfield</p>"
+                ),
+                contact_codes=[
+                    UsCoContactCodeSubextension(
+                        code=UsCoContactCode.EQUIPMENT,
+                        fields=[
+                            UsCoContactCodeField(
+                                name="status_008",
+                                kind=UsCoContactCodeFieldKind.SELECT,
+                                value="003",
+                            ),
+                            UsCoContactCodeField(
+                                name="location_008",
+                                kind=UsCoContactCodeFieldKind.TEXT,
+                                value="Office",
+                            ),
+                        ],
+                    ),
+                    UsCoContactCodeSubextension(
+                        code=UsCoContactCode.VERBAL_REVIEW_OF_RULES,
+                        fields=[
+                            UsCoContactCodeField(
+                                name="briefSummary_101",
+                                kind=UsCoContactCodeFieldKind.RICH_TEXT,
+                                value="<p>Reviewed curfew.</p>",
+                            ),
+                        ],
+                    ),
+                ],
             )
         )
 

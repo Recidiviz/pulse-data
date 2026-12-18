@@ -15,12 +15,13 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # =============================================================================
 """US_CO contact note writeback, which saves a Supervision Contact in eOMIS."""
+import datetime
 import logging
-from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal, Union
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, field_validator
+from pydantic.alias_generators import to_camel
 
 from recidiviz.case_triage.workflows.constants import ExternalSystemRequestStatus
 from recidiviz.case_triage.workflows.writeback.base import (
@@ -32,6 +33,10 @@ from recidiviz.case_triage.workflows.writeback.contact_note import (
     ContactNoteRequestData,
     author_line,
 )
+from recidiviz.case_triage.workflows.writeback.us_co_contact_code_subextension import (
+    EOMIS_CODE_TEXT_INPUT_MAX_LENGTH,
+    UsCoContactCodeSubextension,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_contact_note_writeback_error import (
     UsCoContactNoteFailureCategory,
     UsCoContactNoteWritebackError,
@@ -40,10 +45,15 @@ from recidiviz.case_triage.workflows.writeback.us_co_eomis_contact_client import
     UsCoEomisContactClient,
     UsCoSupervisionContactForm,
 )
+from recidiviz.case_triage.workflows.writeback.us_co_eomis_text_formatting import (
+    format_plain_text,
+)
 from recidiviz.case_triage.workflows.writeback.us_co_supervision_contact_options import (
     UsCoContactLocation,
     UsCoContactMethod,
     UsCoEmploymentStatus,
+    UsCoEmploymentVerificationType,
+    UsCoEquipmentStatus,
 )
 from recidiviz.cloud_storage.gcs_file_system import GCSFileSystem
 from recidiviz.cloud_storage.gcsfs_factory import GcsfsFactory
@@ -69,6 +79,12 @@ US_CO_TIME_ZONE = ZoneInfo("America/Denver")
 MAX_EOMIS_COMMENT_CHARS = 10000
 MAX_NOTE_BODY_CHARS = MAX_EOMIS_COMMENT_CHARS - AUTHOR_LINE_MAX_LENGTH
 
+# Longest text Recidiviz will post in a contact code's rich-text field (Interview
+# Notes, Brief Summary or Reason). Like MAX_EOMIS_COMMENT_CHARS, it keeps requests
+# to eOMIS a reasonable size rather than matching an eOMIS limit.
+# TODO(CO-1000): Agree on a realistic limit with the meetings team.
+MAX_CONTACT_CODE_RICH_TEXT_CHARS = 1000
+
 # Longest contact duration eOMIS accepts, since its duration field holds three digits.
 MAX_CONTACT_DURATION_MINUTES = 999
 
@@ -76,6 +92,207 @@ MAX_CONTACT_DURATION_MINUTES = 999
 # TODO(CO-1002): Switch to CDOC's separate contact notes writeback account once
 # CDOC provisions it.
 US_CO_CONTACT_NOTE_EOMIS_ACCOUNT = SERVICE_ACCOUNT
+
+
+# Contact code request data accepts camelCase and snake_case field names like
+# WritebackRequestData. Unlike the request itself, it rejects keys it doesn't
+# recognize. Without that, pydantic would drop a misspelled optional field such
+# as "Reason" and fill in None, so the contact would save in eOMIS without the
+# officer's text and nothing would report an error. A misspelled required field
+# already fails, because pydantic reports it as missing.
+_CONTACT_CODE_MODEL_CONFIG = ConfigDict(
+    alias_generator=to_camel, populate_by_name=True, frozen=True, extra="forbid"
+)
+
+
+def _validate_code_text_input(*, value: str | None, label: str) -> str | None:
+    """Returns value, or None if it is blank once format_plain_text transliterates
+    it. The eOMIS client sends an empty string for a blank field and for an omitted
+    one alike, so treating blank as omitted changes nothing in eOMIS. Raises ValueError, naming label and the length but never the text, if the
+    transliterated value is longer than the maxlength eOMIS sets on the input. The
+    length is measured as posted because that maxlength applies to the posted
+    text."""
+    if value is None:
+        return None
+    formatted_length = len(format_plain_text(value))
+    if not formatted_length:
+        return None
+    if formatted_length > EOMIS_CODE_TEXT_INPUT_MAX_LENGTH:
+        raise ValueError(
+            f"{label} has [{formatted_length}] characters; eOMIS allows at most "
+            f"[{EOMIS_CODE_TEXT_INPUT_MAX_LENGTH}]."
+        )
+    return value
+
+
+def _validate_code_rich_text(*, value: str | None, label: str) -> str | None:
+    """Returns value, or None if it is blank. The eOMIS client sends an empty string
+    for a blank field and for an omitted one alike, so treating blank as omitted
+    changes nothing in eOMIS. Raises ValueError, naming label and the length but
+    never the text, if value as the officer wrote it is longer than
+    MAX_CONTACT_CODE_RICH_TEXT_CHARS, which is not an eOMIS limit."""
+    if value is None or not value.strip():
+        return None
+    if len(value) > MAX_CONTACT_CODE_RICH_TEXT_CHARS:
+        raise ValueError(
+            f"{label} has [{len(value)}] characters; at most "
+            f"[{MAX_CONTACT_CODE_RICH_TEXT_CHARS}] are allowed."
+        )
+    return value
+
+
+class UsCoEmploymentVerificationRequestData(BaseModel):
+    """Contact code 043 (Employment Verification) in a contact note request, such
+    as {"code": "043", "verificationType": "6", "employerName": "Acme Diner"}.
+    Both fields may be omitted."""
+
+    model_config = _CONTACT_CODE_MODEL_CONFIG
+
+    code: Literal["043"]
+    verification_type: UsCoEmploymentVerificationType | None = None
+    employer_name: str | None = None
+
+    @field_validator("verification_type", mode="before")
+    @classmethod
+    def validate_verification_type(cls, v: object) -> object:
+        """Returns None for an empty string, which a select left blank sends."""
+        return None if v == "" else v
+
+    @field_validator("employer_name")
+    @classmethod
+    def validate_employer_name(cls, v: str | None) -> str | None:
+        return _validate_code_text_input(value=v, label="Employer name")
+
+    def to_subextension(self) -> UsCoContactCodeSubextension:
+        """Returns the fields the eOMIS client posts for this code."""
+        return UsCoContactCodeSubextension.employment_verification(
+            verification_type=self.verification_type,
+            employer_name=self.employer_name,
+        )
+
+
+class UsCoMotivationalInterviewRequestData(BaseModel):
+    """Contact code 301 (Motivational Interview) in a contact note request, such
+    as {"code": "301", "interviewNotes": "Discussed goals."}. interviewNotes may
+    be omitted."""
+
+    model_config = _CONTACT_CODE_MODEL_CONFIG
+
+    code: Literal["301"]
+    interview_notes: str | None = None
+
+    @field_validator("interview_notes")
+    @classmethod
+    def validate_interview_notes(cls, v: str | None) -> str | None:
+        return _validate_code_rich_text(value=v, label="Interview notes")
+
+    def to_subextension(self) -> UsCoContactCodeSubextension:
+        """Returns the fields the eOMIS client posts for this code."""
+        return UsCoContactCodeSubextension.motivational_interview(
+            interview_notes=self.interview_notes
+        )
+
+
+class UsCoVerbalReviewOfRulesRequestData(BaseModel):
+    """Contact code 101 (Verbal Review of Rules) in a contact note request, such
+    as {"code": "101", "briefSummary": "Reviewed curfew."}. briefSummary may be
+    omitted."""
+
+    model_config = _CONTACT_CODE_MODEL_CONFIG
+
+    code: Literal["101"]
+    brief_summary: str | None = None
+
+    @field_validator("brief_summary")
+    @classmethod
+    def validate_brief_summary(cls, v: str | None) -> str | None:
+        return _validate_code_rich_text(value=v, label="Brief summary")
+
+    def to_subextension(self) -> UsCoContactCodeSubextension:
+        """Returns the fields the eOMIS client posts for this code."""
+        return UsCoContactCodeSubextension.verbal_review_of_rules(
+            brief_summary=self.brief_summary
+        )
+
+
+class UsCoDirectiveLawfulOrderRequestData(BaseModel):
+    """Contact code 035 (Directive/Lawful Order) in a contact note request, such
+    as {"code": "035", "dateServed": "2026-12-10", "reason": "Report weekly."}.
+    dateServed is required, as eOMIS requires it; reason may be omitted."""
+
+    model_config = _CONTACT_CODE_MODEL_CONFIG
+
+    code: Literal["035"]
+    date_served: datetime.date
+    reason: str | None = None
+
+    @field_validator("date_served", mode="before")
+    @classmethod
+    def validate_date_served(cls, v: object) -> datetime.date:
+        """Returns v parsed as an ISO date, such as "2026-12-10", or v itself if it
+        is already a date. Raises ValueError for anything else, including a number
+        or a string of digits, which pydantic would otherwise read as a Unix
+        timestamp, so "0" would become 1970-01-01."""
+        if isinstance(v, datetime.date) and not isinstance(v, datetime.datetime):
+            return v
+        if not isinstance(v, str):
+            raise ValueError(
+                f"Date served must be an ISO date string such as 2026-12-10, not "
+                f"[{type(v).__name__}]."
+            )
+        try:
+            return datetime.date.fromisoformat(v)
+        except ValueError as e:
+            raise ValueError(
+                "Date served must be an ISO date such as 2026-12-10."
+            ) from e
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, v: str | None) -> str | None:
+        return _validate_code_rich_text(value=v, label="Reason")
+
+    def to_subextension(self) -> UsCoContactCodeSubextension:
+        """Returns the fields the eOMIS client posts for this code."""
+        return UsCoContactCodeSubextension.directive_lawful_order(
+            date_served=self.date_served, reason=self.reason
+        )
+
+
+class UsCoEquipmentRequestData(BaseModel):
+    """Contact code 008 (Equipment) in a contact note request, such as
+    {"code": "008", "status": "002", "location": "Office"}. status is required,
+    as eOMIS requires it; location may be omitted."""
+
+    model_config = _CONTACT_CODE_MODEL_CONFIG
+
+    code: Literal["008"]
+    status: UsCoEquipmentStatus
+    location: str | None = None
+
+    @field_validator("location")
+    @classmethod
+    def validate_location(cls, v: str | None) -> str | None:
+        return _validate_code_text_input(value=v, label="Location")
+
+    def to_subextension(self) -> UsCoContactCodeSubextension:
+        """Returns the fields the eOMIS client posts for this code."""
+        return UsCoContactCodeSubextension.equipment(
+            status=self.status, location=self.location
+        )
+
+
+# One entry of a contact note request's contactCodes, chosen by its code.
+UsCoContactCodeRequestData = Annotated[
+    Union[
+        UsCoEmploymentVerificationRequestData,
+        UsCoMotivationalInterviewRequestData,
+        UsCoVerbalReviewOfRulesRequestData,
+        UsCoDirectiveLawfulOrderRequestData,
+        UsCoEquipmentRequestData,
+    ],
+    Discriminator("code"),
+]
 
 
 class UsCoContactNoteRequestData(ContactNoteRequestData):
@@ -95,7 +312,14 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
             "contactOffice": "100000001",
             "contactDurationMinutes": 30,
             "employmentStatus": "A",
-            "noteBody": "Met with client at the office."
+            "noteBody": "Met with client at the office.",
+            "contactCodes": [
+                {"code": "043", "verificationType": "6", "employerName": "Acme Diner"},
+                {"code": "301", "interviewNotes": "Discussed goals for next month."},
+                {"code": "101", "briefSummary": "Reviewed curfew and travel rules."},
+                {"code": "035", "dateServed": "2026-12-10", "reason": "Report weekly."},
+                {"code": "008", "status": "002", "location": "Office"}
+            ]
         }
 
     staffId is the officer's eOMIS PARTYID, which the executor posts as Contact
@@ -106,6 +330,10 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
     and the model converts it to Colorado local time. A time with no offset is
     already Colorado local time. employmentStatus may be omitted.
 
+    contactCodes lists the eOMIS contact codes to add, in the order eOMIS adds
+    them, each at most once. It may be empty or omitted. Each code's free-text
+    fields are posted apart from noteBody.
+
     The frontend does not send author_given_names or author_surname. The
     insert_contact_note route sets both from the caller's Auth0 token, replacing
     anything the request sent, and they travel with the request when it is queued.
@@ -114,9 +342,6 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
     state_code: Literal["US_CO"] = StateCode.US_CO.value
     person_external_id_type: Literal["US_CO_OFFENDERID"]
     staff_id_type: Literal["US_CO_PARTYID"]
-    # TODO(CO-1028): Accept eOMIS contact codes, such as 031, 101, 043, and 301. Each
-    # code requires its own extra fields, so add them once we decide which codes
-    # to support.
     # TODO(CO-1029): Accept a Number of Others Present above 0, along with the Others
     # Present fields (2nd staff, relative, and so on) that eOMIS checks it against.
     contact_location: UsCoContactLocation
@@ -133,6 +358,7 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
     # None until the insert_contact_note route sets it. An empty string means the
     # caller's token has no surname, or the caller is a Recidiviz user.
     author_surname: str | None = None
+    contact_codes: list[UsCoContactCodeRequestData] = []
 
     @field_validator("person_external_id")
     @classmethod
@@ -150,7 +376,9 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
 
     @field_validator("contact_note_date_time")
     @classmethod
-    def validate_and_convert_contact_note_date_time(cls, v: datetime) -> datetime:
+    def validate_and_convert_contact_note_date_time(
+        cls, v: datetime.datetime
+    ) -> datetime.datetime:
         """Returns the contact time as Colorado local time with no offset and no
         fraction of a second. A time with an offset is converted, so
         2026-01-15T16:30:00Z becomes 2026-01-15T09:30:00. eOMIS records contact
@@ -202,6 +430,17 @@ class UsCoContactNoteRequestData(ContactNoteRequestData):
             )
         return v
 
+    @field_validator("contact_codes")
+    @classmethod
+    def validate_contact_codes(
+        cls, v: list[UsCoContactCodeRequestData]
+    ) -> list[UsCoContactCodeRequestData]:
+        codes = [contact_code.code for contact_code in v]
+        repeated = sorted({code for code in codes if codes.count(code) > 1})
+        if repeated:
+            raise ValueError(f"Contact codes {repeated} appear more than once.")
+        return v
+
     def with_author_name(
         self,
         *,
@@ -246,9 +485,9 @@ def build_contact_form(
     request: UsCoContactNoteRequestData,
 ) -> UsCoSupervisionContactForm:
     """Returns the Supervision Contact form the executor posts for request: the
-    requested office, officer and contact details, and the note with its author
-    line. The insert_contact_note route sets the author name before the request
-    reaches the executor."""
+    requested office, officer and contact details, the note with its author line,
+    and the contact codes. The insert_contact_note route sets the author name
+    before the request reaches the executor."""
     return UsCoSupervisionContactForm.build(
         contact_date_time=request.contact_note_date_time,
         contact_office_party_id=request.contact_office,
@@ -262,7 +501,9 @@ def build_contact_form(
             given_names=assert_type(request.author_given_names, str),
             surname=assert_type(request.author_surname, str),
         ),
-        contact_codes=[],
+        contact_codes=[
+            contact_code.to_subextension() for contact_code in request.contact_codes
+        ],
     )
 
 
