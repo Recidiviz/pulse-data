@@ -71,10 +71,6 @@ class UsTnIncarcerationNormalizationDelegate(
         sorted_incarceration_periods: List[StateIncarcerationPeriod],
     ) -> bool:
         """There are no parole board hold incarceration periods in US_TN."""
-        # TODO(#10294): It's unclear whether there are IPs in TN that represent time
-        #  spent in a parole board hold. We need to get more information from US_TN,
-        #  and then update this logic accordingly to classify the parole board periods
-        #  if they do exist.
         return False
 
     def get_incarceration_admission_violation_type(
