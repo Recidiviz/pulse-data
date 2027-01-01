@@ -12,7 +12,7 @@
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
     "@dagrejs/dagre": "^3.1.4",
-    "@recidiviz/design-system": "^5.11.0",
+    "@recidiviz/design-system": "^5.11.1",
     "@xyflow/react": "^12.12.1",
     "antd": "^4.24.16",
     "auto-text-size": "^0.2.3",

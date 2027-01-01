@@ -2075,10 +2075,10 @@
     "@react-spring/shared" "~9.7.5"
     "@react-spring/types" "~9.7.5"
 
-"@recidiviz/design-system@^5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@recidiviz/design-system/-/design-system-5.11.0.tgz#d17d6602ebed2fc0706b42405acd6c976c513bb8"
-  integrity sha512-iRYGW7XMkk/EZOoUogXPLbk5VkkjRtx8NOnt8iOouxxrmu/qAvSObAm7i1ZBryakLKITf742BzW8R6Yu3IG1Ng==
+"@recidiviz/design-system@^5.11.1":
+  version "5.11.1"
+  resolved "https://registry.yarnpkg.com/@recidiviz/design-system/-/design-system-5.11.1.tgz#bdf9e99d03ff66783c949b12fd01023c2bb61a8c"
+  integrity sha512-clDBZU2FgqBs+xd7MDgUBNcphXIBvmmS65myUNMYZFIQnf8X4etfA/i3aBOTTU/9CKWZ8HL8xsP7sh3a9fLvBg==
   dependencies:
     "@fontsource/libre-baskerville" "^4.1.0"
     "@fontsource/public-sans" "^4.5.3"
